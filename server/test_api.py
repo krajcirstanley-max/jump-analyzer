@@ -204,7 +204,29 @@ def test_chat_needs_a_token_passes_the_owner_and_maps_errors():
     assert c.post("/chat", headers=h, json={"boom": "bad"}).status_code == 400
     r = c.post("/chat", headers=h, json={"boom": "down"})
     assert r.status_code == 502 and "skús znova" in r.json()["detail"]
-    assert c.post("/chat", headers=h, content=b"x" * 70000).status_code == 413
+    assert c.post("/chat", headers=h, content=b"x" * 300_001).status_code == 413
+
+
+def test_chat_start_hands_an_id_and_the_result_comes_later_for_its_owner_only():
+    calls = {}
+    def start(owner, payload):
+        if payload.get("boom") == "bad":
+            raise ValueError("Chýba otázka.")
+        calls["c1"] = owner
+        return "c1"
+    def poll(owner, cid):
+        if calls.get(cid) != owner:
+            raise KeyError(cid)
+        return {"state": "done", "answer": "ok"}
+    e = Env()
+    c = TestClient(A.create_api(jobs=e.jobs, clips_dir=e.path, commit_clips=lambda: None, start_job=lambda *a: None, warm=lambda: None,
+                                tokens={"stanley": "tok-s", "miska": "tok-m"}, chat_start=start, chat_poll=poll), raise_server_exceptions=False)
+    hs, hm = {"Authorization": "Bearer tok-s"}, {"Authorization": "Bearer tok-m"}
+    assert c.post("/chat/start", json={}).status_code == 401
+    assert c.post("/chat/start", headers=hs, json={"boom": "bad"}).status_code == 400
+    assert c.post("/chat/start", headers=hs, json={"messages": [{"role": "user", "text": "a"}]}).json() == {"id": "c1"}
+    assert c.get("/chat/result/c1", headers=hs).json() == {"state": "done", "answer": "ok"}
+    assert c.get("/chat/result/c1", headers=hm).status_code == 404
 
 
 def test_push_subscribe_dedupes_and_validates():

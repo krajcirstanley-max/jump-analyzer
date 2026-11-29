@@ -115,7 +115,7 @@ HOLD_STALE_S = 45   # no heartbeat for this long: the hold is gone, start a new 
 HOLD_BOOT_S = 240   # a new hold's claim covers the GPU's cold start (~3 min) before its first beat
 
 
-def create_api(jobs, clips_dir, commit_clips, start_job, warm, tokens, push_key="", now=time.time, hold=None, chat=None, start_recap=None, reload_clips=None):
+def create_api(jobs, clips_dir, commit_clips, start_job, warm, tokens, push_key="", now=time.time, hold=None, chat=None, start_recap=None, reload_clips=None, chat_start=None, chat_poll=None):
     from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
     from fastapi.responses import FileResponse
     from fastapi.concurrency import run_in_threadpool
@@ -183,6 +183,34 @@ def create_api(jobs, clips_dir, commit_clips, start_job, warm, tokens, push_key=
         except Exception as e:
             print("chat failed:", type(e).__name__, str(e)[:200])
             raise HTTPException(502, str(e) if isinstance(e, RuntimeError) else "Odpoveď sa nepodarilo získať, skús znova.")
+
+    # The same question answered on the server's own time (Stanley 2026-11-29: "keď zavriem appku nech
+    # sa to stále dokončí odpoveď"): /chat/start hands back an id at once, the answer is fetched with
+    # /chat/result/<id> whenever the app is open again.
+    @api.post("/chat/start")
+    async def ask_start(request: Request, who=Depends(user)):
+        if chat_start is None:
+            raise HTTPException(503, "Chat nie je na serveri zapnutý.")
+        raw = await request.body()
+        if len(raw) > 300_000:
+            raise HTTPException(413, "Otázka je príliš dlhá.")
+        try:
+            payload = json.loads(raw or b"{}")
+        except ValueError:
+            raise HTTPException(400, "Zlá požiadavka.")
+        try:
+            return {"id": await run_in_threadpool(chat_start, who, payload)}
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @api.get("/chat/result/{cid}")
+    async def ask_result(cid: str, who=Depends(user)):
+        if chat_poll is None:
+            raise HTTPException(503, "Chat nie je na serveri zapnutý.")
+        try:
+            return await run_in_threadpool(chat_poll, who, cid)
+        except KeyError:
+            raise HTTPException(404, "Táto odpoveď sa na serveri nenašla.")
 
     @api.post("/cool")
     def cool(_=Depends(user)):

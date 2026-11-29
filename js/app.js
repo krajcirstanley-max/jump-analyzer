@@ -24,14 +24,14 @@ import { analysisSteps } from './progress-steps.js';
 import { initRecap, recapButtons } from './recap-view.js';
 import { sessionContext, fitContext } from './session-ctx.js';
 import { CLOUD_URL } from './config.js';
-import { cloudReady, getCloudToken, setCloudToken, analyzeInCloud, enableNotifications, pendingCloudJob, resumeCloudJob, warmCloud, askAboutJump } from './cloud.js';
+import { cloudReady, getCloudToken, setCloudToken, analyzeInCloud, enableNotifications, pendingCloudJob, resumeCloudJob, warmCloud, askAboutJump, askStart, askResult } from './cloud.js';
 import { whatIf, bestAngle } from './analysis/whatif.js';
 import { jumpTimeline, hudOverlay } from './hud.js';
 import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.42.0';
+const APP_VERSION = '0.43.0';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -199,7 +199,7 @@ document.addEventListener('change', e => {
 // result, a sprint or RSI analysis, the settings. A detail screen has a back button.
 let tab = 'train', backTo = 'train';
 const tabScroll = {};
-const TABS = ['train', 'history', 'progress'], DETAILS = ['result', 'detail', 'settings', 'chat'];
+const TABS = ['train', 'history', 'chats', 'progress'], DETAILS = ['result', 'detail', 'settings', 'chat'];
 function showTab(name) {
   if (name === tab) return;
   tabScroll[tab] = scrollY;
@@ -213,6 +213,7 @@ function showTab(name) {
   $('gear').classList.toggle('hidden', DETAILS.includes(name));
   if (name === 'train' || name === 'history') refreshFeeds();
   if (name === 'progress') renderLists();
+  if (name === 'chats') drawThreads();
   if (name === 'history' && histFilter === 'freelap') freelapView.shown();
   document.querySelectorAll('.tab').forEach(b => {
     const on = b.dataset.tab === name;
@@ -1193,7 +1194,8 @@ async function feedItems() {
 async function refreshFeeds() {
   const items = await feedItems();
   // "Video z tréningu" for every athlete who jumped that day
-  const recapOf = day => sessionButton(items, day) + recapButtons(items, day);
+  // the training review and the training video: small buttons on the day's line (2026-11-29: "nie takto veľké")
+  const recapOf = day => { const h = sessionButton(items, day) + recapButtons(items, day); return h ? `<div class="day-acts">${h}</div>` : ''; };
   $('today').innerHTML = todayHtml(items, recapOf, { who: whoF, bar: whoBarHtml(ATHLETES, whoF, sel.on) });
   $('hist-who').innerHTML = whoBarHtml(ATHLETES, whoF, sel.on);
   if (histFilter !== 'freelap') $('hist-list').innerHTML = listHtml(items, histFilter, recapOf, whoF);
@@ -1690,7 +1692,7 @@ async function chatContext() {
   };
 }
 function chatSuggestions() {
-  if (chat.kind === 'session') return ['Čo bolo dnes najlepšie?', 'Ako sme na tom oproti minulým?', 'Čo na budúci tréning?'];
+  if (chat.kind === 'session') return ['Zhodnoť celý tréning a porovnaj ho s predošlými.', 'Ako sme na tom oproti minulým tréningom?', 'Čo na budúci tréning?'];
   if (chat.kind === 'sprint') {
     const c = sprintView.contextOf(chat.id)?.ctx, t = c?.tens ?? [], out = [];
     if (t.length >= 2 && t[1].time > t[0].time + 0.015) out.push('Prečo bola druhá desiatka pomalšia?');
@@ -1729,38 +1731,145 @@ function openSprintChat(id) {
   showTab('chat');
   drawChat();
 }
-// "Zhodnotiť tréning" (Stanley, 2026-11-29): the whole day for Claude, every jump, sprint, run-up, drop
-// jump and Freelap time of both athletes and the earlier training days (session-ctx.js); the answer
-// comes at once and the chat stays open for any question. Kept per day on the phone.
-const SESSION_CHATS = 'jump.session.chats';
-const sessionChats = () => { try { return JSON.parse(localStorage.getItem(SESSION_CHATS) || '{}'); } catch { return {}; } };
-function saveSessionChat(day, messages) {
-  try { const all = sessionChats(); all[day] = messages.slice(-30); localStorage.setItem(SESSION_CHATS, JSON.stringify(all)); } catch { /* storage full: the chat still works */ }
+// ---------- Chat: its own tab (Stanley, 2026-11-29) ----------
+// "Chatbot má mať vlastný tab a má tam byť aj história ... viem začať nový chat alebo pokračovať v starom
+// a povedať mu čo chcem". A chat sees one training day whole (every jump, sprint, run-up, drop jump and
+// Freelap time of both athletes, session-ctx.js) and the earlier days; the day can be changed. The
+// answer is made on the server and fetched whenever the app is open (askStart / askResult), so closing
+// the app doesn't lose it. Chats are kept on the phone, newest first.
+const CHATS = 'jump.chats', SESSION_CHATS = 'jump.session.chats';
+const loadThreads = () => { try { return JSON.parse(localStorage.getItem(CHATS) || '[]'); } catch { return []; } };
+const saveThreads = l => { try { localStorage.setItem(CHATS, JSON.stringify(l.slice(0, 60))); } catch { /* storage full: the chat still works */ } };
+const putThread = t => { const l = loadThreads().filter(x => x.id !== t.id); l.unshift({ ...t, updated: Date.now() }); saveThreads(l); };
+// the training reviews of 0.40 (one per day) become chats of the list, once
+(() => {
+  try {
+    const old = JSON.parse(localStorage.getItem(SESSION_CHATS) || 'null');
+    if (!old) return;
+    const l = loadThreads();
+    for (const [day, messages] of Object.entries(old)) if (messages?.length && !l.some(t => t.id === `day-${day}`)) l.push({ id: `day-${day}`, day, title: `Hodnotenie tréningu ${dayLabel(day)}`, created: Date.parse(`${day}T20:00:00`), updated: Date.parse(`${day}T20:00:00`), messages });
+    l.sort((x, y) => (y.updated ?? 0) - (x.updated ?? 0));
+    saveThreads(l); localStorage.removeItem(SESSION_CHATS);
+  } catch { /* nothing to move */ }
+})();
+function dayLabel(day) { const d = new Date(`${day}T12:00:00`); return `${d.getDate()}. ${d.getMonth() + 1}.`; }
+async function trainingDays() {
+  return [...new Set((await feedItems()).map(it => new Date(it.at).toLocaleDateString('sv-SE')))].sort().reverse();
 }
+async function drawThreads() {
+  const l = loadThreads();
+  $('ch-threads').innerHTML = l.length ? l.map(t => {
+    const last = t.messages.at(-1);
+    const sub = t.pending ? '◌ odpoveď sa píše…' : t.error ? `⚠ ${t.error}` : last ? `${last.role === 'user' ? 'Ty: ' : ''}${last.text.replace(/\s+/g, ' ').slice(0, 70)}` : 'prázdny';
+    return `<button class="feed-item ch-thread" data-thread="${esc(t.id)}"><span class="feed-ic">✦</span><span class="feed-t"><b>${esc(t.title || 'Nový chat')}</b><small>${esc(sub)}</small></span><span class="feed-v"><small>${esc(dayLabel(new Date(t.updated ?? t.created).toLocaleDateString('sv-SE')))}</small></span></button>`;
+  }).join('') : '<p class="note">Zatiaľ žiadny chat. Začni nový a napíš, čo chceš vedieť: zhodnotiť tréning, porovnať s minulými, čo ďalej.</p>';
+}
+let chatBack = 'result';
+async function openThread(id) {
+  const t = loadThreads().find(x => x.id === id);
+  if (!t) return;
+  if (!(chat?.id === id && chat.busy)) chat = { id, kind: 'session', day: t.day, messages: t.messages, busy: !!t.pending, error: t.error ?? null, thread: true };
+  $('ch-title').textContent = t.title || 'Nový chat';
+  $('ch-sub').textContent = '';
+  const days = await trainingDays();
+  if (!days.includes(t.day)) days.unshift(t.day);
+  $('ch-ctx').innerHTML = `Vidí tréning <select id="ch-day" aria-label="Tréning">${days.slice(0, 30).map(d => `<option value="${d}"${d === t.day ? ' selected' : ''}>${new Date(`${d}T12:00:00`).toLocaleDateString('sk-SK', { weekday: 'short', day: 'numeric', month: 'numeric' })}</option>`).join('')}</select> celý, predošlé tréningy a tvoje poznámky.`;
+  chatBack = 'chats';
+  showTab('chat');
+  drawChat();
+  if (t.pending) pollThread(t.id);
+}
+async function newThread(day = null, ask = null) {
+  const d = day ?? (await trainingDays())[0] ?? new Date().toLocaleDateString('sv-SE');
+  const t = { id: `c${Date.now()}`, day: d, title: '', created: Date.now(), messages: [] };
+  putThread(t);
+  await openThread(t.id);
+  if (ask) sendChat(ask);
+}
+$('ch-new').addEventListener('click', () => newThread());
+document.addEventListener('click', e => { const b = e.target.closest('[data-thread]'); if (b) openThread(b.dataset.thread); });
+document.addEventListener('change', e => {
+  if (e.target.id !== 'ch-day' || !chat?.thread) return;
+  const t = loadThreads().find(x => x.id === chat.id);
+  if (t) { t.day = chat.day = e.target.value; putThread(t); }
+});
+// "Zhodnotiť tréning" on a day: that day's review chat, made and asked the first time
 function sessionButton(items, day) {
   const n = items.filter(it => new Date(it.at).toLocaleDateString('sv-SE') === day).length;
   if (!n || !cloudReady()) return '';
-  const had = (sessionChats()[day] ?? []).length > 0;
-  return `<button class="recap-btn" data-session="${esc(day)}"><span>✦</span> ${had ? 'Hodnotenie tréningu' : 'Zhodnotiť tréning'}<small>${n} ${n === 1 ? 'záznam' : n < 5 ? 'záznamy' : 'záznamov'} · s predošlými tréningmi</small></button>`;
+  const had = loadThreads().some(t => t.id === `day-${day}` && t.messages.length);
+  return `<button class="day-act" data-session="${esc(day)}"><span>✦</span>${had ? 'Hodnotenie tréningu' : 'Zhodnotiť tréning'}</button>`;
+}
+async function openSessionChat(day) {
+  const id = `day-${day}`;
+  if (!loadThreads().some(t => t.id === id)) putThread({ id, day, title: `Hodnotenie tréningu ${dayLabel(day)}`, created: Date.now(), messages: [] });
+  await openThread(id);
+  if (!chat.messages.length && !chat.busy) sendChat('Zhodnoť celý tréning a porovnaj ho s predošlými.');
 }
 async function sessionCtx(day) {
   const items = await feedItems();
   const attempts = (await Promise.all(Object.keys(ATHLETES).map(a => hist.listAttempts(a)))).flat();
   return fitContext(sessionContext(day, { items, attempts, views: { sprint: sprintView, rozbeh: rozbehView, rsi: rsiView, freelap: freelapView }, athletes: ATHLETES, profiles }));
 }
-function openSessionChat(day) {
-  const id = `day:${day}`;
-  if (!(chat?.id === id && chat.busy)) chat = { id, kind: 'session', day, messages: sessionChats()[day] ?? [], busy: false, error: null };
-  const d = new Date(`${day}T12:00:00`);
-  $('ch-sub').textContent = `Tréning ${d.getDate()}. ${d.getMonth() + 1}.`;
-  $('ch-ctx').innerHTML = 'Vidí <b>všetky skoky, behy, rozbehy, odrazy a časy Freelap</b> z tohto dňa, predošlé tréningy a tvoje poznámky.';
-  chatBack = TABS.includes(tab) ? tab : backTo;
-  showTab('chat');
-  drawChat();
-  if (!chat.messages.length && !chat.busy) sendChat('Zhodnoť celý tréning a porovnaj ho s predošlými.');
-}
 document.addEventListener('click', e => { const b = e.target.closest('[data-session]'); if (b) openSessionChat(b.dataset.session); });
-let chatBack = 'result';
+// A question of a chat: started on the server, its id kept on the chat, the answer fetched until it is
+// there (also after the app was closed and opened again).
+async function sendThread(text) {
+  const c = chat, t = loadThreads().find(x => x.id === c.id) ?? { id: c.id, day: c.day, created: Date.now(), messages: [] };
+  c.messages.push({ role: 'user', text });
+  c.busy = true; c.error = null;
+  if (!t.title) { t.title = text.length > 42 ? `${text.slice(0, 40)}…` : text; $('ch-title').textContent = t.title; }
+  t.messages = c.messages; t.error = null;
+  putThread(t);
+  drawChat();
+  try {
+    const ctx = await sessionCtx(c.day);
+    t.pending = { callId: await askStart(ctx, c.messages.slice(-12), { kind: 'session' }), text, at: Date.now() };
+    putThread(t);
+    pollThread(t.id);
+  } catch (err) {
+    failThread(t.id, err?.message || 'Odpoveď sa nepodarilo získať.', text);
+  }
+}
+function failThread(id, msg, text) {
+  const t = loadThreads().find(x => x.id === id);
+  if (!t) return;
+  if (t.messages.at(-1)?.role === 'user') t.messages.pop();
+  t.pending = null; t.error = msg;
+  putThread(t);
+  if (chat?.id === id) { chat.messages = t.messages; chat.busy = false; chat.error = msg; if (tab === 'chat') { $('ch-input').value = text ?? ''; drawChat(); } }
+  if (tab === 'chats') drawThreads();
+}
+const polling = new Set();
+async function pollThread(id) {
+  if (polling.has(id)) return;
+  polling.add(id);
+  try {
+    for (;;) {
+      const t = loadThreads().find(x => x.id === id);
+      if (!t?.pending) return;
+      let r;
+      try { r = await askResult(t.pending.callId); } catch { r = null; }   // offline for a moment: try again
+      if (r?.state === 'done') {
+        t.messages.push({ role: 'assistant', text: r.answer });
+        t.pending = null; t.error = null;
+        putThread(t);
+        if (chat?.id === id) { chat.messages = t.messages; chat.busy = false; chat.error = null; if (tab === 'chat') drawChat(); }
+        if (tab === 'chats') drawThreads();
+        refreshFeeds();
+        return;
+      }
+      if (r?.state === 'error') return failThread(id, r.detail || 'Odpoveď sa nepodarilo získať.', t.pending.text);
+      if (Date.now() - t.pending.at > 10 * 60 * 1000) return failThread(id, 'Odpoveď neprišla, opýtaj sa znova.', t.pending.text);
+      await new Promise(res => setTimeout(res, 2500));
+    }
+  } finally { polling.delete(id); }
+}
+// answers still on their way when the app opens or comes back to the front
+const resumeThreads = () => { if (cloudReady()) for (const t of loadThreads()) if (t.pending) pollThread(t.id); };
+setTimeout(resumeThreads, 1500);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) resumeThreads(); });
+
 async function openChat() {
   if (!jump || jump.error || !resultId) return;
   const rec = await hist.getAttempt(resultId);
@@ -1782,6 +1891,7 @@ async function sendChat(text) {
   if (!text || chat.busy) return;
   // this chat object, also when the screen moves to another one meanwhile: a training's answer takes a
   // minute, and it is kept on the day even when the athlete has gone back to the list
+  if (chat.thread) return sendThread(text);
   const c = chat, id = c.id;
   c.messages.push({ role: 'user', text });
   c.busy = true; c.error = null;
@@ -1800,8 +1910,7 @@ async function sendChat(text) {
   }
   c.busy = false;
   if (chat === c) drawChat();
-  if (c.kind === 'session') { saveSessionChat(c.day, c.messages); refreshFeeds(); }
-  else if (c.kind === 'sprint') sprintView.saveChat(id, c.messages);
+  if (c.kind === 'sprint') sprintView.saveChat(id, c.messages);
   else await hist.patchAttempt(id, { chat: c.messages.slice(-30) }).catch(() => {});
 }
 $('res-ask').addEventListener('click', () => openChat());

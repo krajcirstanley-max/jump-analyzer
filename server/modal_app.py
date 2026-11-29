@@ -4,6 +4,7 @@ The upload goes to the API rather than through a function argument because input
 2 MiB are stored in us-east, and the clip should neither leave the EU nor outlive the job.
 """
 import os
+import time
 from pathlib import Path
 
 import modal
@@ -295,6 +296,28 @@ def web():
         validate(payload)   # a bad request is a 400 here, without waking the chat container
         return ask.remote(owner, payload)
 
+    # an answer that goes on when the app is closed: spawned, its call id kept with its owner
+    def chat_start(owner, payload):
+        validate(payload)
+        call = ask.spawn(owner, payload)
+        jobs[f"chat:{call.object_id}"] = {"owner": owner, "at": time.time()}
+        return call.object_id
+
+    def chat_poll(owner, cid):
+        meta = jobs.get(f"chat:{cid}")
+        if not isinstance(meta, dict) or meta.get("owner") != owner:
+            raise KeyError(cid)
+        try:
+            out = modal.FunctionCall.from_id(cid).get(timeout=0)
+        except (TimeoutError, modal.exception.TimeoutError):
+            return {"state": "running"}
+        except modal.exception.OutputExpiredError:
+            return {"state": "error", "detail": "Odpoveď na serveri vypršala, opýtaj sa znova."}
+        except Exception as e:
+            print("chat call failed:", type(e).__name__, str(e)[:200])
+            return {"state": "error", "detail": str(e) if isinstance(e, (RuntimeError, ValueError)) else "Odpoveď sa nepodarilo získať, skús znova."}
+        return {"state": "done", **(out if isinstance(out, dict) else {"answer": str(out)})}
+
     return create_api(
         jobs=jobs,
         clips_dir=CLIPS,
@@ -303,6 +326,8 @@ def web():
         warm=lambda: Analyzer().warm.spawn(),
         hold=lambda: Analyzer().hold.spawn(),
         chat=chat_call,
+        chat_start=chat_start,
+        chat_poll=chat_poll,
         start_recap=lambda rid, owner: render_recap.spawn(rid, owner),
         reload_clips=clips.reload,
         tokens=load_tokens(os.environ.get("JUMP_TOKENS")),

@@ -12,7 +12,7 @@ const dayOfYear = t => { const d = new Date(t); return Math.floor((d - new Date(
 export function recapButtons(items, day) {
   const by = new Map();
   for (const it of items) if (it.kind === 'skok' && dayKey(it.at) === day) by.set(it.who, (by.get(it.who) ?? 0) + 1);
-  return [...by].map(([who, n]) => `<button class="recap-btn" data-recap="${esc(who)}" data-day="${esc(day)}"><span>▶</span> Video z tréningu<small>${esc(nameOf(items, who))} · ${n} ${n === 1 ? 'skok' : n < 5 ? 'skoky' : 'skokov'}</small></button>`).join('');
+  return [...by].map(([who, n]) => `<button class="day-act" data-recap="${esc(who)}" data-day="${esc(day)}"><span>▶</span>Video · ${esc(nameOf(items, who))} · ${n} ${n === 1 ? 'skok' : n < 5 ? 'skoky' : 'skokov'}</button>`).join('');
 }
 const nameOf = (items, who) => (items.find(it => it.who === who)?.title ?? '').split(' · ')[0];
 

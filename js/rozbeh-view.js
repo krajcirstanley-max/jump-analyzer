@@ -665,7 +665,8 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
     const video = rec.hasClip ? `<section class="card sp-card sp-video"><div class="sp-vbox player" data-rb-clip="${esc(rec.id)}"><p class="note">Načítavam video…</p></div>${burnBtn}</section>` : '';
     const state = rec.pending || rec.error ? `<section class="card" data-rb-state>${rbSteps(rec)}</section>` : '';
     const n = runOf(rec)?.steps ?? RUNUP_STEPS;
-    root.innerHTML = `<h2 class="ath-name">${esc(name)}${name ? ' · ' : ''}rozbeh${n ? ` ${n} kr.` : ''}</h2>${video}${state}
+    // whose run-up, switched on the spot like a sprint's or a jump's (2026-11-29)
+    root.innerHTML = `<h2 class="ath-name">Rozbeh${n ? ` ${n} kr.` : ''}</h2><p class="sp-chips"><button class="who-pill" data-rb-who>${esc(name || 'Kto?')} ⇄</button></p>${video}${state}
       ${rec.pending || rec.error ? '' : commentHtml(rec) + freelapHtml(rec) + fiveHtml(rec) + targetHtml(rec) + rhythmHtml(rec) + takeoffHtml(rec) + stepsHtml(rec)}
       <section class="card">${rec.hasClip && !rec.pending && !rec.error ? `<button class="btn" data-rb-retry="${esc(rec.id)}">Znovu analyzovať</button>` : ''}<button class="btn danger" data-rb-del="${esc(rec.id)}">Zmazať rozbeh</button></section>`;
     mountVideo(rec);
@@ -693,6 +694,15 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
   }
   const parse = s => { const v = parseFloat(String(s ?? '').replace(',', '.')); return Number.isFinite(v) && v > 0.3 && v < 3 ? v : null; };
   root.addEventListener('click', e => {
+    if (e.target.closest('[data-rb-who]') && current) {
+      const rec = load().find(x => x.id === current);
+      if (!rec) return;
+      const to = Object.keys(athletes).find(k => k !== rec.who) ?? rec.who, run = runOf(rec);
+      patch(rec.id, x => { x.who = to; if (run?.key && !run.typed) x.runKey = run.key; });
+      if (run?.key && !run.typed) freelap?.setRun?.(run.key, { who: to });
+      draw();
+      return;
+    }
     // the target time: remembered per athlete, only the target card redrawn (the video keeps playing)
     const bn = e.target.closest('[data-rb-burn]');
     if (bn) {

@@ -91,8 +91,11 @@
 
   <!-- Detail of a sprint or an RSI analysis -->
   <!-- Opýtaj sa: a chat about the jump on screen (server/chat.py) -->
+  <!-- Chat: its own tab (Stanley 2026-11-29), a new chat or an earlier one, about any training -->
+  <section class="view hidden" id="view-chats"><div class="card"><h2>Chat</h2><button class="btn primary" id="ch-new">＋ Nový chat</button></div><div id="ch-threads"></div></section>
+
   <section class="view hidden" id="view-chat">
-    <div class="ch-head"><b>Opýtaj sa</b><small id="ch-sub"></small></div>
+    <div class="ch-head"><b id="ch-title">Chat</b><small id="ch-sub"></small></div>
     <div class="ch-ctx" id="ch-ctx"></div>
     <div class="ch-list" id="ch-list" aria-live="polite"></div>
     <div class="sugg" id="ch-sugg"></div>
@@ -158,6 +161,9 @@
   </button>
   <button class="tab" data-tab="history">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>História</span>
+  </button>
+  <button class="tab" data-tab="chats">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Chat</span>
   </button>
   <button class="tab" data-tab="progress">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18l5-6 4 3 7-9"/><path d="M15 6h5v5"/></svg><span>Progres</span>

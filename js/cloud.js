@@ -234,6 +234,23 @@ export async function askAboutJump(ctx, messages, { signal, kind = 'jump' } = {}
   return j.answer;
 }
 
+// The same question answered on the server's own time (Stanley 2026-11-29: the answer has to finish
+// when the app is closed): start hands back an id, result says running / done / error.
+export async function askStart(ctx, messages, { kind = 'session' } = {}) {
+  if (!cloudReady()) throw new CloudError('Server nie je nastavený.');
+  const r = await fetch(`${base()}/chat/start`, { method: 'POST', headers: { ...auth(), 'Content-Type': 'application/json' }, body: JSON.stringify({ [['sprint', 'rozbeh', 'session'].includes(kind) ? kind : 'jump']: ctx, messages }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new CloudError(j.detail || `Server odpovedal ${r.status}.`);
+  return j.id;
+}
+export async function askResult(id) {
+  const r = await fetch(`${base()}/chat/result/${encodeURIComponent(id)}`, { headers: auth(), cache: 'no-store' });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 404) return { state: 'error', detail: j.detail || 'Odpoveď sa na serveri nenašla.' };
+  if (!r.ok) throw new CloudError(j.detail || `Server odpovedal ${r.status}.`);
+  return j;
+}
+
 // The job the server already made from this clip, or null. clip: the app's own id for the video.
 // An upload whose answer was lost (2026-11-15: the phone said "Nepodarilo sa spojiť", the server
 // had the clip and analysed it) is picked up again here instead of being sent twice.
