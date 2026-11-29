@@ -121,7 +121,8 @@ export function resultHtml(rec, a, run, runs, athletes, { vals = null, others = 
     </section>
     ${adv.then.length ? `<section class="card coach"><h2>Potom</h2>${adv.then.map(t => `<article class="fix"><h3>${esc(t.title)}</h3><p>${esc(t.body)}</p></article>`).join('')}</section>` : ''}` : '';
   // questions go to the Chat tab now (Stanley 2026-11-29: the chat at each video "je hlúposť")
-  const ask = canAsk && false ? `<button class="btn primary sp-ask" data-sp-ask="${esc(rec.id)}">Opýtaj sa na tento beh</button>` : '';
+  // opens a chat about this run in the Chat tab (2026-11-29: "v rozbehoch chýba opýtanie Claude")
+  const ask = canAsk ? `<button class="btn primary sp-ask" data-sp-ask="${esc(rec.id)}">✦ Opýtaj sa Claude na tento ${a.mode === 'rozbeh' ? 'rozbeh' : 'beh'}</button>` : '';
   // times typed by hand stay editable (2026-11-29: the form went away after the first time, so a
   // second 10 m could never be added)
   const hand = String(run?.key ?? '').startsWith('hand:');

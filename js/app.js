@@ -31,7 +31,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.44.2';
+const APP_VERSION = '0.45.0';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -127,7 +127,7 @@ const sprintView = initSprint({
   onDeleted: () => { refreshFeeds(); renderLists(); showTab(backTo); },
   saveClip: (id, f) => { navigator.storage?.persist?.().catch(() => {}); return hist.storeClip(id, f); }, loadClip: hist.loadClip, dropClip: hist.deleteMedia,
   makePlayer: clipPlayer,
-  onAsk: id => openSprintChat(id),
+  onAsk: id => openFocusChat('sprint', id),
 });
 const sprintOfRun = key => sprintView.records().find(r => r.runKey === key)?.id ?? null;
 // Rozbeh tab (2026-11-19): a full run-up with its take-off, never a landing. Own screen and storage.
@@ -147,6 +147,7 @@ const rozbehView = initRozbeh({
   saveClip: (id, f) => { navigator.storage?.persist?.().catch(() => {}); return hist.storeClip(id, f); },
   loadClip: hist.loadClip, loadOriginal: hist.loadOriginal, dropClip: hist.deleteMedia, storePose: hist.storePose, loadPose: id => hist.loadMedia(id).then(m => m.pose),
   makePlayer: clipPlayer,
+  onAsk: id => openFocusChat('rozbeh', id),
 });
 // Two jumps side by side: each its own player with its skeleton and angles, lined up on the jump.
 initRecap({ hist, athletes: ATHLETES, profiles });
@@ -1692,6 +1693,11 @@ async function chatContext() {
   };
 }
 function chatSuggestions() {
+  if (chat.thread && loadThreads().find(t => t.id === chat.id)?.focus) {
+    const k = loadThreads().find(t => t.id === chat.id).focus.kind;
+    return k === 'skok' ? ['Zhodnoť tento skok', 'Čo by mi najviac pridalo?', 'Ako je to oproti predošlým?']
+      : ['Zhodnoť tento ' + (k === 'rozbeh' || /rozbeh/.test(loadThreads().find(t => t.id === chat.id).focus.label) ? 'rozbeh' : 'beh'), 'Kde zrýchľujem a kde držím?', 'Ako je to oproti predošlým?'];
+  }
   if (chat.kind === 'session') return ['Zhodnoť celý tréning a porovnaj ho s predošlými.', 'Ako sme na tom oproti minulým tréningom?', 'Čo na budúci tréning?'];
   if (chat.kind === 'sprint') {
     const c = sprintView.contextOf(chat.id)?.ctx, t = c?.tens ?? [], out = [];
@@ -1773,7 +1779,8 @@ async function openThread(id) {
   $('ch-sub').textContent = '';
   const days = await trainingDays();
   if (!days.includes(t.day)) days.unshift(t.day);
-  $('ch-ctx').innerHTML = `Vidí tréning <select id="ch-day" aria-label="Tréning">${days.slice(0, 30).map(d => `<option value="${d}"${d === t.day ? ' selected' : ''}>${new Date(`${d}T12:00:00`).toLocaleDateString('sk-SK', { weekday: 'short', day: 'numeric', month: 'numeric' })}</option>`).join('')}</select> celý, predošlé tréningy a tvoje poznámky.`;
+  if (t.focus) $('ch-ctx').innerHTML = `Vidí <b>${esc(t.focus.label)}</b> so všetkými číslami, celý ten tréning, predošlé tréningy a tvoje poznámky.`;
+  else $('ch-ctx').innerHTML = `Vidí tréning <select id="ch-day" aria-label="Tréning">${days.slice(0, 30).map(d => `<option value="${d}"${d === t.day ? ' selected' : ''}>${new Date(`${d}T12:00:00`).toLocaleDateString('sk-SK', { weekday: 'short', day: 'numeric', month: 'numeric' })}</option>`).join('')}</select> celý, predošlé tréningy a tvoje poznámky.`;
   chatBack = 'chats';
   showTab('chat');
   drawChat();
@@ -1806,10 +1813,29 @@ async function openSessionChat(day) {
   await openThread(id);
   if (!chat.messages.length && !chat.busy) sendChat('Zhodnoť celý tréning a porovnaj ho s predošlými.');
 }
-async function sessionCtx(day) {
+async function sessionCtx(day, max = 110000) {
   const items = await feedItems();
   const attempts = (await Promise.all(Object.keys(ATHLETES).map(a => hist.listAttempts(a)))).flat();
-  return fitContext(sessionContext(day, { items, attempts, views: { sprint: sprintView, rozbeh: rozbehView, rsi: rsiView, freelap: freelapView }, athletes: ATHLETES, profiles }));
+  return fitContext(sessionContext(day, { items, attempts, views: { sprint: sprintView, rozbeh: rozbehView, rsi: rsiView, freelap: freelapView }, athletes: ATHLETES, profiles }), max);
+}
+// "Opýtaj sa Claude" on a run, a run-up or a jump: a chat of the Chat tab about that one, with its own
+// numbers in full, its training day and the earlier ones around it. One chat per record, reopened.
+async function openFocusChat(kind, id) {
+  const it = (await feedItems()).find(x => x.id === id && (x.kind === kind || kind === 'sprint'));
+  if (!it) return;
+  const tid = `f-${kind}-${id}`, day = new Date(it.at).toLocaleDateString('sv-SE');
+  const hm = new Date(it.at).toLocaleTimeString('sk-SK', { hour: '2-digit', minute: '2-digit' });
+  if (!loadThreads().some(t => t.id === tid)) putThread({ id: tid, day, title: `${it.title} · ${dayLabel(day)} ${hm}`, created: Date.now(), messages: [], focus: { kind, id, label: `${it.title} o ${hm}` } });
+  await openThread(tid);
+  chatBack = kind === 'skok' ? 'result' : 'detail';   // back to the screen it was asked from
+}
+function focusData(f) {
+  try {
+    if (f.kind === 'sprint') return sprintView.contextOf(f.id)?.ctx ?? null;
+    if (f.kind === 'rozbeh') return rozbehView.contextOf(f.id) ?? null;
+    if (f.kind === 'skok' && f.id === resultId && jump && !jump.error) return chatContext();
+  } catch { /* the day's row still has its numbers */ }
+  return null;
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-session]'); if (b) openSessionChat(b.dataset.session); });
 // A question of a chat: started on the server, its id kept on the chat, the answer fetched until it is
@@ -1833,7 +1859,9 @@ async function startThread(id) {
   if (!t || t.pending || t.messages.at(-1)?.role !== 'user') return;
   if (chat?.id === id) { chat.busy = true; if (tab === 'chat') drawChat(); }
   try {
-    const ctx = await sessionCtx(t.day);
+    const ctx = await sessionCtx(t.day, t.focus ? 80000 : 110000);
+    if (t.focus) ctx.vybranyZaznam = { co: t.focus.label, cisla: await focusData(t.focus) };
+    if (t.focus && JSON.stringify(ctx).length > 115000) ctx.vybranyZaznam.cisla = null;   // under the server's limit; its row is in the day
     t.pending = { callId: await askStart(ctx, t.messages.slice(-12), { kind: 'session' }), text: t.messages.at(-1).text, at: Date.now(), upto: t.messages.length };
     const now = loadThreads().find(x => x.id === id);   // messages typed during the start stay
     if (now) t.messages = now.messages;
@@ -1930,7 +1958,7 @@ async function sendChat(text) {
   if (c.kind === 'sprint') sprintView.saveChat(id, c.messages);
   else await hist.patchAttempt(id, { chat: c.messages.slice(-30) }).catch(() => {});
 }
-$('res-ask').addEventListener('click', () => openChat());
+$('res-ask').addEventListener('click', () => { if (resultId) openFocusChat('skok', resultId); });
 $('ch-form').addEventListener('submit', e => { e.preventDefault(); const v = $('ch-input').value; $('ch-input').value = ''; sendChat(v); });
 $('ch-sugg').addEventListener('click', e => { const b = e.target.closest('[data-q]'); if (b) sendChat(b.dataset.q); });
 

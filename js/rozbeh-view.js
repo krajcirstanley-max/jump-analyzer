@@ -389,7 +389,7 @@ export function splitsWithVideo(legs, video) {
   return splitsOf(L);
 }
 
-export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspect, onProgress = () => {}, onChange = () => {}, onDeleted = () => {}, saveClip, loadClip, loadOriginal, dropClip, storePose, loadPose, makePlayer }) {
+export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspect, onProgress = () => {}, onChange = () => {}, onDeleted = () => {}, saveClip, loadClip, loadOriginal, dropClip, storePose, loadPose, makePlayer, onAsk = null }) {
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
   const store = l => { try { localStorage.setItem(KEY, JSON.stringify(l.slice(0, MAX))); } catch { /* storage full or blocked */ } };
   const patch = (id, f) => { const l = load(), x = l.find(r => r.id === id); if (x) { f(x); store(l); } onChange(); return x; };
@@ -667,7 +667,7 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
     const n = runOf(rec)?.steps ?? RUNUP_STEPS;
     // whose run-up, switched on the spot like a sprint's or a jump's (2026-11-29)
     root.innerHTML = `<h2 class="ath-name">Rozbeh${n ? ` ${n} kr.` : ''}</h2><p class="sp-chips"><button class="who-pill" data-rb-who>${esc(name || 'Kto?')} ⇄</button></p>${video}${state}
-      ${rec.pending || rec.error ? '' : commentHtml(rec) + freelapHtml(rec) + fiveHtml(rec) + targetHtml(rec) + rhythmHtml(rec) + takeoffHtml(rec) + stepsHtml(rec)}
+      ${rec.pending || rec.error ? '' : commentHtml(rec) + (onAsk && cloudReady() ? `<button class="btn primary sp-ask" data-rb-ask="${esc(rec.id)}">✦ Opýtaj sa Claude na tento rozbeh</button>` : '') + freelapHtml(rec) + fiveHtml(rec) + targetHtml(rec) + rhythmHtml(rec) + takeoffHtml(rec) + stepsHtml(rec)}
       <section class="card">${rec.hasClip && !rec.pending && !rec.error ? `<button class="btn" data-rb-retry="${esc(rec.id)}">Znovu analyzovať</button>` : ''}<button class="btn danger" data-rb-del="${esc(rec.id)}">Zmazať rozbeh</button></section>`;
     mountVideo(rec);
     // typed Freelap times or a new reading change the overlay of the video already playing
@@ -694,6 +694,8 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
   }
   const parse = s => { const v = parseFloat(String(s ?? '').replace(',', '.')); return Number.isFinite(v) && v > 0.3 && v < 3 ? v : null; };
   root.addEventListener('click', e => {
+    const ak = e.target.closest('[data-rb-ask]');
+    if (ak && onAsk) { onAsk(ak.dataset.rbAsk); return; }
     if (e.target.closest('[data-rb-who]') && current) {
       const rec = load().find(x => x.id === current);
       if (!rec) return;

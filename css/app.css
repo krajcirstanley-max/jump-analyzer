@@ -849,8 +849,6 @@ details.sp-fold[open] > summary::after, details.fl-fold[open] > summary::after {
 .day-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
 .day-act { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; padding: 7px 12px; background: var(--accent-bg); color: var(--text); font: inherit; font-size: 13.5px; font-weight: 650; cursor: pointer; touch-action: manipulation; }
 .day-act span { color: var(--accent); font-size: 12px; }
-/* the jump's own chat button is gone: questions go to the Chat tab */
-#res-ask { display: none !important; }
 /* Chat tab */
 #view-chats .card .btn.primary { margin-top: 2px; }
 .ch-thread .feed-ic { color: var(--accent); }
