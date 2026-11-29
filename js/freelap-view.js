@@ -26,6 +26,8 @@ const ON_KEY = 'jump.freelap.on';
 // Akcel and letmý are told apart from the splits; a run-up only he can name, with its steps.
 export const TYPES = { accel: 'Akcel', fly: 'Letmý', rozbeh: 'Rozbeh' };
 export const STEP_CHOICES = Array.from({ length: 21 }, (_, i) => i + 4);   // 4–24 steps
+// a run-up is 18 steps unless he picks otherwise (Stanley 2026-11-19 and 11-29: "vždy 18 krokov, nie 14 alebo 12")
+const RUNUP = 18;
 export function typeLabel(r) {
   const t = modeOfRun(r);
   return t === 'rozbeh' ? `rozbeh${r.steps ? ` ${r.steps} kr.` : ''}` : t === 'accel' ? 'akcel' : 'letmý';
@@ -135,6 +137,14 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
   const before = JSON.stringify(reps.map(r => r.legs)); reps = reps.map(trimRun).filter(runPlausible);
   if (JSON.stringify(reps.map(r => r.legs)) !== before) store(KEY, reps.slice(0, 500));
   let filter = { type: 'all', steps: null, ...load(FILTER_KEY, {}) };
+  // once (0.44): the 24 Nov runs he turned into run-ups took the old default 12 (or a 14 plan); they were 18
+  if (!load('freelap.fix18', false)) {
+    let n = 0;
+    reps = reps.map(r => (modeOfRun(r) === 'rozbeh' && new Date(r.at).toLocaleDateString('sv-SE') === '2026-11-24' && (r.steps === 12 || r.steps === 14) ? (n++, { ...r, steps: RUNUP }) : r));
+    if (n) store(KEY, reps.slice(0, 500));
+    store('freelap.fix18', true);
+  }
+  if (open?.plan?.type === 'rozbeh' && open.plan.steps !== RUNUP && (open.plan.steps === 12 || open.plan.steps === 14)) { open = { ...open, plan: { ...open.plan, steps: RUNUP } }; store(SESSION_KEY, open); }
   let linker = () => null;             // run key → its sprint analysis (with the video), set by the app
   let detailKey = null;                // the run open on the detail screen
   let detailFolded = false;            // shown under a sprint's analysis: one folded line
@@ -220,7 +230,7 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
     const i = reps.findIndex(x => x.key === key);
     if (i < 0) return null;
     const r = { ...reps[i], ...(who ? { who } : {}) };
-    if (type) { r.type = type; if (type === 'rozbeh') r.steps = r.steps ?? open?.plan?.steps ?? 12; else delete r.steps; }
+    if (type) { r.type = type; if (type === 'rozbeh') r.steps = r.steps ?? open?.plan?.steps ?? RUNUP; else delete r.steps; }
     reps[i] = r;
     return r;
   }
@@ -264,7 +274,7 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
   function setPlan(type, steps) {
     open = sessionFor(open, Date.now());
     const prev = open.plan;
-    open = { ...open, plan: type === 'auto' ? null : { type, steps: type === 'rozbeh' ? steps ?? prev?.steps ?? 12 : null } };
+    open = { ...open, plan: type === 'auto' ? null : { type, steps: type === 'rozbeh' ? steps ?? prev?.steps ?? RUNUP : null } };
     store(SESSION_KEY, open);
     draw();
   }
@@ -332,7 +342,7 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
     if (!b) return;
     const v = b.dataset.runType;
     if (v === 'auto') editRun(detailKey, { type: undefined, steps: undefined });
-    else editRun(detailKey, { type: v, steps: v === 'rozbeh' ? r?.steps ?? open?.plan?.steps ?? 12 : undefined });
+    else editRun(detailKey, { type: v, steps: v === 'rozbeh' ? r?.steps ?? open?.plan?.steps ?? RUNUP : undefined });
   });
   detailRoot?.addEventListener('change', e => {
     if (e.target.matches('[data-run-steps]')) editRun(detailKey, { type: 'rozbeh', steps: +e.target.value });

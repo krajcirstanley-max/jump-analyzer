@@ -625,6 +625,17 @@ export function analyzeSprint(video, run, { mode = null, who = null, height = nu
     out.measured = out.steps.some(s => s.length != null);
     out.looks = looksOf(video, out, { hM, windows });
     out.perLeg = windows.length > 0;   // each 10 m has its own steps (else one frequency for the run)
+    // A run-up is an acceleration (Stanley 2026-11-29: "rozbeh je vlastne akcel, takže môžeme vidieť kde
+    // držíme a kde sa zrýchľuje"): the Freelap stretch as above, and every step before it from the
+    // start, with its time, contact and frequency (no length: no metres are timed there).
+    if (k0 === 'rozbeh') {
+      out.mode = 'rozbeh';
+      const first = zone[0]?.td ?? Infinity;
+      const pre = full.filter(s => s.td + s.step <= first + 0.02 && s.td < first - 0.01);
+      while (pre.length && pre[0].step > 0.45) pre.shift();   // walking in, before the run-up
+      out.preSteps = pre.length;
+      out.steps = [...pre.map(s => ({ ...s, freq: r3(1 / s.step), leg: null, length: null, pre: true })), ...out.steps];
+    }
     return out;
   }
 

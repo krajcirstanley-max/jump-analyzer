@@ -52,7 +52,7 @@ export function sessionContext(day, { items, attempts, views, athletes, profiles
     try {
       if (it.kind === 'sprint') {
         const c = views.sprint.contextOf(it.id)?.ctx;
-        if (c) return { ...base, druh: c.kind === 'accel' ? 'akcelerácia z miesta' : 'letmý', metrov: c.distanceM, freelap: c.freelap, desiatky: c.tens, beh: c.run, lavaPrava: c.sides,
+        if (c) return { ...base, druh: c.kind === 'rozbeh' ? 'rozbeh na dráhe (bez piesku)' : c.kind === 'accel' ? 'akcelerácia z miesta' : 'letmý', metrov: c.distanceM, freelap: c.freelap, desiatky: c.tens, beh: c.run, lavaPrava: c.sides,
           dopad: c.looks, kroky: c.steps, rada: c.advice };
       }
       if (it.kind === 'skok') {

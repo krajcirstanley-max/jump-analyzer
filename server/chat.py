@@ -63,6 +63,7 @@ RUNUP_SYSTEM = """Si tréner v slovenskej appke pre skok do diaľky dvoch atlét
 
 Pravidlá komentára:
 - Po slovensky, krátko, ako na dráhe: najviac 110 slov, bežné odseky, bez nadpisov a odrážok.
+- Rozbehy sa robia na dráhe (atletický ovál alebo hala), nie v skokanskom sektore: nie je tam piesok ani doskočisko, „doska“ je značka na dráhe. O doskoku, piesku či jame nehovor; pri rozbehu ide o rytmus, zrýchľovanie a rýchlosť pred doskou.
 - Vyber JEDNU vec, ktorá v tomto rozbehu najviac rozhoduje, a drž sa jej. Postup: ako to vyzerá (z čísel), ako by to malo byť, a nakoniec JEDEN povel v úvodzovkách „takto“.
 - Čo sledovať: či rýchlosť drží až do dosky (strata na posledných 5 m pod 1–2 % je dobrá, väčšia znamená brzdenie alebo hľadanie dosky); rytmus posledných krokov (predposledný krok býva o niečo dlhší a s dlhším kontaktom, posledný kratší a rýchly do dosky, frekvencia na konci neklesá); kontakt na doske (krátky a aktívny); kroky, ktoré rytmus vybočujú (dlhší kontakt, kratší krok).
 - Povel vyber IBA zo zoznamu „povoleneCue“ v kontexte, doslova. Nikdy „float“, „zdvihni koleno“, „natiahni krok“, „cykluj nohu“, „odraz silnejšie“, „vyššie“.
@@ -82,6 +83,7 @@ SESSION_SYSTEM = """Si tréner v slovenskej appke pre skok do diaľky dvoch atl�
 
 Pravidlá odpovede:
 - Po slovensky, ako tréner po tréningu. Hodnotenie celého tréningu najviac 350 slov, odpoveď na otázku najviac 150 slov. Krátke odseky; mená atlétov tučne (**Stanley**, **Miška**) sú v poriadku, inak bez nadpisov.
+- Rozbehy sa robia na dráhe (atletický ovál alebo hala), nie v skokanskom sektore: nie je tam piesok ani doskočisko, „doska“ je značka na dráhe. O doskoku, piesku či jame nehovor; pri rozbehu ide o rytmus, zrýchľovanie a rýchlosť pred doskou.
 - Celý tréning hodnoť len vtedy, keď o to atlét požiada. Inak odpovedz presne na to, čo chce (otázka, porovnanie, rada), aj keď sa týka predošlých dní.
 - Keď v tréningu boli obaja, zhodnoť VŽDY oboch, každého zvlášť.
 - Hodnotenie: pre každého atléta čo bolo najlepšie (konkrétny beh alebo skok s časom a číslom), ako sa vyvíjal tréning od začiatku po koniec, porovnanie s predošlými tréningmi rovnakého druhu číslami, a JEDNA vec na ďalší tréning.

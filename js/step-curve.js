@@ -21,7 +21,7 @@ export function stepPairs(a) {
     // a left and a right, neither spanning a lost step; else start the pairing again one step on
     if (p.foot === q.foot || p.step > 1.5 * usual || q.step > 1.5 * usual || Math.abs(q.td - (p.td + p.step)) > 0.02) { i--; continue; }
     const t = p.step + q.step, hasLen = p.length != null && q.length != null;
-    out.push({ n: out.length + 1, at: p.at != null && q.at != null ? (p.at + q.at) / 2 : null, leg: p.leg ?? null,
+    out.push({ n: out.length + 1, at: p.at != null && q.at != null ? (p.at + q.at) / 2 : null, leg: p.leg ?? null, pre: !!(p.pre || q.pre),
       time: t, freq: 2 / t, contact: (p.contact + q.contact) / 2, speed: hasLen ? (p.length + q.length) / t : null });
   }
   return out;
@@ -42,7 +42,7 @@ export function stepCurveHtml(a) {
   for (let v = lo; v <= top; v += bySpeed ? 2 : 1) grid.push(`<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L - 4}" y="${Y(v) + 4}" text-anchor="end" font-size="10" fill="var(--muted)">${v}</text>`);
   if (bySpeed) for (let x = 0; x <= D; x += 10) grid.push(`<line x1="${X(x)}" x2="${X(x)}" y1="${T}" y2="${H - B}" stroke="var(--line)" stroke-dasharray="2 3"/><text x="${X(x)}" y="${H - 6}" text-anchor="${x === 0 ? 'start' : x === D ? 'end' : 'middle'}" font-size="10" fill="var(--muted)">${x} m</text>`);
   const cx = p => (bySpeed ? X(p.at) : X(p.n));
-  const bars = P.map((p, i) => `<rect x="${(cx(p) - bw / 2).toFixed(1)}" y="${Y(val(p)).toFixed(1)}" width="${bw.toFixed(1)}" height="${(Y(lo) - Y(val(p))).toFixed(1)}" rx="2" fill="var(--accent)" opacity="${0.45 + 0.55 * (i / Math.max(1, P.length - 1))}"/>
+  const bars = P.map((p, i) => `<rect x="${(cx(p) - bw / 2).toFixed(1)}" y="${Y(val(p)).toFixed(1)}" width="${bw.toFixed(1)}" height="${(Y(lo) - Y(val(p))).toFixed(1)}" rx="2" fill="${p.pre ? '#bdbdbd' : 'var(--accent)'}" opacity="${p.pre ? 1 : 0.45 + 0.55 * (i / Math.max(1, P.length - 1))}"/>
     ${i % 2 === 0 || i === P.length - 1 ? `<text x="${cx(p).toFixed(1)}" y="${(Y(val(p)) - 4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--text)">${bySpeed ? n1(val(p)) : n2(val(p))}</text>` : ''}`).join('');
   // the contact of each pair under it, on its own scale (measured, ms)
   const cMax = Math.max(...P.map(p => p.contact)), cMin = Math.min(...P.map(p => p.contact));
@@ -54,7 +54,9 @@ export function stepCurveHtml(a) {
     <svg viewBox="0 0 ${W} ${H2}" width="100%" role="img" aria-label="Kontakt po dvojiciach krokov"><path d="${cline}" fill="none" stroke="var(--muted)" stroke-width="1.5"/>${cdots}</svg>`;
   const f = P[0], z = P.at(-1);
   const sum = bySpeed ? `Z ${n1(f.speed)} na ${n1(z.speed)} m/s za ${P.length} dvojíc krokov` : `Frekvencia z ${n2(f.freq)} na ${n2(z.freq)} kroku/s za ${P.length} dvojíc krokov`;
-  const how = bySpeed
+  const how = P.some(p => p.pre)
+    ? 'Každý stĺpec je dvojica krokov (ľavý + pravý), frekvencia z videa. Sivé sú kroky od štartu po prvú bránu Freelapu, modré v úseku Freelapu. Kde stĺpce rastú, zrýchľuješ frekvenciou; kde stoja, držíš.'
+    : bySpeed
     ? 'Každý stĺpec je dvojica krokov (ľavý + pravý). Čas dvojice je z videa, presný na snímku. Dĺžky krokov video spredu nedá, berú sa z Freelapu daných 10 m, takže v rámci desiatky sa rýchlosť mení podľa nameraných časov krokov.'
     : 'Každý stĺpec je dvojica krokov (ľavý + pravý), frekvencia z videa. Rýchlosť po krokoch sa nedá, lebo video nevidelo štart a nemá ani časy z Freelapu.';
   return `<div class="sp-curve"><p class="sp-lb">Zrýchlenie po dvojiciach krokov · ${unit}</p>${svg}
