@@ -42,7 +42,7 @@ export function sprintAdvice(a, { others = [], bestFirst10 = null } = {}) {
     const best = L.reduce((b, l, k) => (l.time < L[b].time ? k : b), 0);
     const bl = L[best];
     take = fly
-      ? `Letmých ${a.distance} m za ${n2(lap)} s.${L.length > 1 && bl.stepLength != null ? ` Najrýchlejšia bola ${ord(best)} desiatka: ${n2(bl.time)} s, krok ${n2(bl.stepLength)} m${bl.freq != null ? ` pri ${n2(bl.freq)} kr/s` : ''}.` : ''}`
+      ? `${a.mode === 'rozbeh' ? `Rozbeh, posledných ${a.distance} m` : `Letmých ${a.distance} m`} za ${n2(lap)} s.${L.length > 1 && bl.stepLength != null ? ` Najrýchlejšia bola ${ord(best)} desiatka: ${n2(bl.time)} s, krok ${n2(bl.stepLength)} m${bl.freq != null ? ` pri ${n2(bl.freq)} kr/s` : ''}.` : ''}`
       : a.from ? `Akcelerácia, ${a.from}–${a.distance} m za ${n2(lap)} s (prvých ${a.from} m nezmeraných).` : `Akcelerácia ${a.distance} m za ${n2(lap)} s, 0–10 m za ${n2(L[0].time)} s.`;
   } else take = fly ? `Frekvencia ${n2(a.freq)} kroku/s, na zemi ${n3(a.contact)} s, vo vzduchu ${n3(a.flight)} s.` : `Na zemi ${n2(a.contactFrom)} → ${n2(a.contactTo)} s, kroky sa predlžujú.`;
 
