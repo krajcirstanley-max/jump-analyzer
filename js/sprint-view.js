@@ -7,6 +7,7 @@
 // pairs it with the Freelap run heard while it was filmed and draws the analysis
 // (js/analysis/sprint.js). Freelap times stay in the phone.
 
+import { analysisSteps } from './progress-steps.js';
 import { withPath, trimRange } from './viewcopy.js';
 import { CHIPS } from './freelap/listen.js';
 import { cleanLegs } from './freelap/frame.js';
@@ -125,6 +126,7 @@ export function resultHtml(rec, a, run, runs, athletes, { vals = null, others = 
   const split = a.kind === 'fly' && a.contact && a.flight ? Math.round((100 * a.contact) / (a.contact + a.flight)) : null;
   const overview = `<section class="card sp-card"><p class="sp-bar-top"><span>Šprint</span><span>${rec.at ? esc(when(rec.at)) : ''}</span></p>
     <h2>${title}</h2>
+    ${run?.lap ? `<div class="sp-hero"><b>${n2(run.lap)}<small>s</small></b>${a.kind === 'accel' && !a.from && a.legs.length ? `<span>prvých 10 m <b>${n2(a.legs[0])}</b>${Number.isFinite(best) ? `<br>najlepší <b>${n2(best)}</b>` : ''}</span>` : ''}</div>` : ''}
     <p class="sp-chips"><button class="sp-chip" data-sp-who>${esc(athletes[a.who]?.name ?? 'Kto?')} ⇄</button><button class="sp-chip" data-sp-kind="${a.kind === 'accel' ? 'fly' : 'accel'}">${a.kind === 'accel' ? 'Akcel' : 'Fly'} ⇄</button>${a.legs.length ? `<span class="sp-chip">${a.from ? `od ${a.from} m · ` : ''}${a.legs.length} ${a.legs.length === 1 ? 'úsek' : a.legs.length < 5 ? 'úseky' : 'úsekov'} × 10 m</span>` : ''}${a.kind === 'accel' && rec.video.start?.estimated ? '<span class="sp-note">štart z rúk</span>' : ''}</p>
     ${run ? `<div class="sp-g2">${legCards}</div>${a.kind === 'accel' ? stepCurveHtml(a) : ''}${hand ? legsFormHtml(run.legs ?? [], { vals, from: run.from ?? 0, attr: 'data-sl', title: 'Časy zadané ručne · nezmeraný úsek nechaj prázdny' }) : ''}` : `<p class="banner warn">K videu sa nenašiel čas z Freelapu. Bez neho sú tu len kroky, kontakty a frekvencia.</p>
     ${legsFormHtml([], { vals, attr: 'data-sl', title: 'Doplň časy z Freelapu, úseky po 10 m · nezmeraný nechaj prázdny' })}`}
@@ -142,9 +144,10 @@ export function resultHtml(rec, a, run, runs, athletes, { vals = null, others = 
   const few = !a.tooFew && a.steps.length < 5 ? ' Z mála krokov je frekvencia a dĺžka ±4 %.' : '';
   const outside = a.kind === 'fly' && a.steps.length && a.legs.length && !a.measured
     ? `<p class="note">Kroky vo videu nie sú z úseku, ktorý meral Freelap, preto bez dĺžky kroku.</p>` : '';
-  const steps = `<section class="card sp-card"><p class="sp-bar-top"><span>Kroky</span><span>${a.steps.length} krokov${a.distance ? ` do ${a.distance} m` : ''}</span></p><h2>Každý krok</h2>
+  // design D (2026-11-29): the step table and left vs right folded under one line, opened on a tap
+  const steps = `<details class="card sp-card sp-fold"><summary>Každý krok · ${a.steps.length}${a.distance ? ` do ${a.distance} m` : ''}<small>ľavá vs pravá</small></summary>
     ${clear}${outside}${a.steps.length ? `<p class="sp-legend"><i class="c"></i>na zemi <i class="fl"></i>let · kr/s frekvencia kroku${a.steps.some(s => s.length != null) ? ' · m dĺžka kroku' : ''}${a.steps.some(s => s.speed != null) ? ' · m/s rýchlosť (čas kroku na krivke cez brány Freelapu)' : ''}</p>${stepsHtml(a)}` : ''}${shorter}${sidesHtml(a)}
-    <p class="sp-lb">${a.kind === 'accel' && a.fit ? 'Dĺžky krokov 1–4 ±0,15 m, od 5. ±0,05 m. ' : ''}Zem a let ±0,01 s. Frekvencia a dĺžka jedného kroku ±5 %, za desiatku presnejšie.${few}</p></section>`;
+    <p class="sp-lb">${a.kind === 'accel' && a.fit ? 'Dĺžky krokov 1–4 ±0,15 m, od 5. ±0,05 m. ' : ''}Zem a let ±0,01 s. Frekvencia a dĺžka jedného kroku ±5 %, za desiatku presnejšie.${few}</p></details>`;
   const video = rec.hasClip ? `<section class="card sp-card sp-video"><div class="sp-vbox" data-clip="${esc(rec.id)}"><p class="note">Načítavam video…</p></div>
     <div class="filt sp-rate"><button data-rate="1" class="on">1×</button><button data-rate="0.5">½×</button><button data-rate="0.25">¼×</button><button data-rate="0.1">⅒×</button></div></section>`
     : '<section class="card sp-card"><p class="note">Video sa k rozboru ukladá od verzie 0.9. Pri starších rozboroch ostalo len vo Fotkách.</p></section>';
@@ -152,7 +155,7 @@ export function resultHtml(rec, a, run, runs, athletes, { vals = null, others = 
   // speed curve is back on accel runs since 2026-11-24, drawn as the fit over the measured 10 m bars.
   const sex = athletes[a.who]?.sex === 'female' ? 'female' : 'male', hM = (athletes[a.who]?.height ?? null) / 100 || null;
   const stall = a.kind === 'accel' && run ? accelStallHtml(a, bestAccel) + bandsHtml(a, { sex, heightM: hM }) : '';
-  return video + overview + stall + adviceHtml + ask + steps;
+  return video + overview + adviceHtml + stall + ask + steps;
 }
 
 // The video first, the numbers when they come (Stanley, 2026-11-14: "video si viem pozrieť hneď po
@@ -166,21 +169,14 @@ function pendingHtml(rec, athletes) {
         <span class="pd-chip">${rec.error ? '⚠ analýza zlyhala' : '◌ analýza beží'}</span>
       </div>
       <div class="filt sp-rate"><button data-rate="1" class="on">1×</button><button data-rate="0.5">½×</button><button data-rate="0.25">¼×</button><button data-rate="0.1">⅒×</button></div>
-      <p class="note">Video si môžeš pozrieť hneď. Kroky, zem a vzduch a rýchlosť sa doplnia, keď analýza dobehne, a všetko sa uloží k behu.</p>
     </section>
     ${rec.run ? `<section class="card"><div class="pd-fl"><div><span>Freelap</span><b>${n2(rec.run.lap)} s</b></div><span>${cleanLegs(rec.run).legs.map(n2).join(' + ')}</span></div></section>` : ''}
     <section class="card" data-pd-prog="${esc(rec.id)}">${pendingSteps(rec)}</section>`;
 }
 // The analysis steps alone, redrawn in place on every progress tick so the video keeps playing.
 function pendingSteps(rec) {
-  const st = rec.stage ?? '', up = /nahr/i.test(st);
-  const step = (cls, txt, note = '') => `<div class="pd-step ${cls}"><span class="pd-dot">${cls === 'done' ? '✓' : ''}</span>${esc(txt)}${note ? `<small>${esc(note)}</small>` : ''}</div>`;
-  return `<h2>Analýza</h2>
-      ${step(rec.hasClip ? 'done' : 'now', 'Video uložené v telefóne')}
-      ${step(rec.error ? 'next' : up ? 'now' : 'done', 'Nahrávam na server', up ? st : '')}
-      ${step(rec.error ? 'next' : up ? 'next' : 'now', 'Hľadám kroky a postavu', !up && st ? st : '')}
-      ${step('next', 'Zem, vzduch, rýchlosť')}
-      ${rec.error ? `<p class="banner bad">${esc(rec.error)}</p><button class="btn" data-sp-retry="${esc(rec.id)}">Skúsiť znova</button>` : '<p class="note">Môžeš ísť na ďalší beh. Výsledok sa doplní sám.</p>'}`;
+  return analysisSteps({ hasClip: rec.hasClip, stage: rec.stage, error: rec.error, find: 'Hľadám kroky a postavu', result: 'Zem, vzduch, rýchlosť',
+    retry: `data-sp-retry="${esc(rec.id)}"`, note: 'Môžeš ísť na ďalší beh. Výsledok sa doplní sám.' });
 }
 
 

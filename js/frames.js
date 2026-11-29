@@ -33,7 +33,8 @@ export class FrameSource {
     const s = Math.min(1, maxSide / Math.max(dw, dh));
     this.width = Math.round(dw * s);
     this.height = Math.round(dh * s);
-    this.sink = new mb.CanvasSink(track, { width: this.width, height: this.height, fit: 'fill' });
+    // poolSize: the decoder reuses two canvases; each frame is copied into a bitmap at once anyway
+    this.sink = new mb.CanvasSink(track, { width: this.width, height: this.height, fit: 'fill', poolSize: 2 });
     this.mb = mb; this.track = track;   // the player's filmstrip decodes its thumbnails on a sink of its own
     this.cacheFrames = cacheFrames;
     this.cache = new Map();   // index -> ImageBitmap, insertion order = LRU order

@@ -1,7 +1,9 @@
 :root {
-  --bg: #f4f3ef; --card: #ffffff; --text: #1d1d1b; --muted: #6b6a65; --line: #e2e0d8;
-  --accent: #0f6e56; --accent-bg: #e1f5ee; --warn: #854f0b; --warn-bg: #faeeda;
-  --bad: #a32d2d; --bad-bg: #fcebeb; --btn: #1d1d1b; --btn-text: #ffffff;
+  /* Design D, "čistý dátový" (Stanley 2026-11-29 picked "ten modrý" of four mockups): white, no
+     boxes, hairlines between sections, black type, one blue used sparingly, the numbers big. */
+  --bg: #ffffff; --card: #ffffff; --text: #0d0d0d; --muted: #8a8a8a; --line: #ebebeb;
+  --accent: #2b59ff; --accent-bg: #f1f4ff; --warn: #8a5300; --warn-bg: #fff4e0;
+  --bad: #e5484d; --bad-bg: #fdecec; --btn: #0d0d0d; --btn-text: #ffffff; --soft: #f3f3f3;
   color-scheme: light; /* always light, also when the phone is in dark mode (Stanley, 2026-11-10) */
 }
 * { box-sizing: border-box; }
@@ -770,3 +772,76 @@ body.sel-mode main { padding-bottom: calc(240px + env(safe-area-inset-bottom)); 
 .sel-row span { flex: 0 0 44px; font-size: 12px; color: var(--muted); font-weight: 600; }
 .sel-row button { flex: 1; min-height: 42px; border: 0; border-radius: 10px; background: var(--accent-bg); color: var(--accent); font-weight: 700; cursor: pointer; touch-action: manipulation; }
 .sel-row button:disabled { opacity: .4; }
+
+/* ===== Design D: the layer over the older styles (2026-11-29) ===== */
+:root { --chart: #2b59ff; --chart-wash: #f1f4ff; --sand: #f3f3f3; }
+body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif; }
+/* sections instead of boxes */
+.card { border: 0; border-radius: 0; padding: 16px 0; background: transparent; border-bottom: 1px solid var(--line); }
+.view > .card:last-child, .stack > .card:last-child { border-bottom: 0; }
+.view, .stack { gap: 4px; }
+.card h2 { font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+.view > .card:first-child > h2, .train-card h2 { font-size: 34px; font-weight: 800; letter-spacing: -.035em; line-height: 1.1; margin: 0 0 14px; }
+.top { min-height: 48px; }
+.gear { background: var(--soft); box-shadow: none; }
+/* the kind picker as underlined tabs */
+.segc { background: transparent; border-radius: 0; padding: 0; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.segc button { border-radius: 0; padding: 10px 0; font-size: 15px; }
+.segc button.on { background: transparent; box-shadow: inset 0 -2px 0 var(--text); color: var(--text); }
+.seg { background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 0; }
+.seg button { border-radius: 0; }
+.seg button.on { background: transparent; color: var(--text); box-shadow: inset 0 -2px 0 var(--text); }
+/* buttons */
+.btn { border-radius: 12px; border: 1.5px solid var(--text); font-weight: 700; }
+.btn.go { min-height: 60px; border-radius: 14px; font-size: 18px; }
+.btn.primary { background: var(--btn); border-color: var(--btn); }
+.btn.danger { border-color: var(--line); }
+.filt button { background: var(--soft); color: #555; font-weight: 600; }
+.filt button.on { background: var(--text); color: #fff; }
+/* the rows: monochrome badges, big numbers */
+.feed-day { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 16px 0 4px; }
+.feed-item { padding: 13px 0; }
+.feed-ic { width: 38px; height: 38px; border-radius: 50%; font-size: 11.5px; }
+.k-rozbeh, .k-sprint, .k-rsi, .k-skok { background: var(--soft); color: var(--text); }
+.feed-t > b { font-size: 15.5px; font-weight: 650; }
+.feed-v { font-size: 20px; font-weight: 750; letter-spacing: -.01em; }
+/* the Claude buttons: light blue, not black */
+.recap-btn { background: var(--accent-bg); color: var(--text); border-radius: 14px; }
+.recap-btn span { background: var(--accent); color: #fff; }
+.recap-btn small { color: #6b6b6b; }
+/* tab bar */
+.tabs { background: rgba(255, 255, 255, .96); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+/* charts and bars in the one blue */
+.sp-chip, .score-side .score-feel { background: var(--soft); color: var(--text); font-weight: 600; }
+.sp-split, .sp-bar .fl, .sp-legend .fl, .met-band i, .rhythm-bars i, .tl-bar .fl, .tl-legend i.fl { background: #c7d3ff; }
+.rhythm-bars i.last, .sp-curve .ln { background: var(--accent); stroke: var(--accent); }
+.sp-curve circle { fill: var(--accent); }
+.tl-bar .air { background: repeating-linear-gradient(90deg, #c7d3ff 0 10px, #e3e9ff 10px 14px); }
+.trend-spark polyline, .t-p .trend-spark polyline, .t-o .trend-spark polyline { stroke: var(--accent); }
+.trend-spark circle, .t-p .trend-spark circle, .t-o .trend-spark circle { fill: var(--accent); }
+.fl-on { color: var(--accent); }
+.tile.on { border-color: var(--text); background: var(--soft); }
+.fix.first { border-color: var(--accent); }
+.fix.first .fix-tag, .fix.first .linkish { color: var(--accent); }
+.cmp-band em, .cmp-legend i.nr { background: #dfe6ff; }
+.cmp-band { background: var(--soft); }
+.msg.bot .cue { background: var(--accent-bg); color: var(--accent); }
+.banner { border-radius: 12px; }
+.banner.ok { background: var(--accent-bg); color: var(--accent); }
+/* the boxes that stay boxes: tinted, no border */
+.player-card, #res-summary { border-bottom: 1px solid var(--line); }
+.sel-row button { background: var(--soft); color: var(--text); }
+/* the sprint detail: big total, folded extras, the Freelap edit at the bottom */
+#view-detail #fl-run { order: 9; }
+#view-detail > .stack { display: flex; }
+.sp-hero { display: flex; align-items: flex-end; justify-content: space-between; margin: 2px 0 10px; }
+.sp-hero > b { font-size: 64px; font-weight: 750; letter-spacing: -.055em; line-height: .95; font-variant-numeric: tabular-nums; }
+.sp-hero > b small { font-size: 22px; font-weight: 600; color: var(--muted); margin-left: 4px; letter-spacing: 0; }
+.sp-hero span { text-align: right; font-size: 13px; color: var(--muted); line-height: 1.55; }
+.sp-hero span b { color: var(--text); font-size: 15px; font-variant-numeric: tabular-nums; }
+details.sp-fold > summary, details.fl-fold > summary { color: var(--text); font-size: 16px; font-weight: 650; min-height: 44px; gap: 8px; }
+details.sp-fold > summary small, details.fl-fold > summary small { color: var(--muted); font-weight: 500; font-size: 13px; }
+details.sp-fold > summary::after, details.fl-fold > summary::after { content: '›'; margin-left: auto; color: var(--muted); font-size: 22px; transition: transform .15s; }
+details.sp-fold[open] > summary::after, details.fl-fold[open] > summary::after { transform: rotate(90deg); }
+.view > .stack:first-child > .card:first-child > h2 { font-size: 34px; font-weight: 800; letter-spacing: -.035em; line-height: 1.1; margin: 0 0 6px; }
+.trend-card { padding-right: 2px; }

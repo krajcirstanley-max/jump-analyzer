@@ -2,6 +2,7 @@
 // names the drill, and the screen shows contact time, flight, jump height and both RSI forms.
 // Results are kept per athlete in this browser (numbers only, no video) for the trend. The server
 // tells who is in the clip (no athlete switch since 2026-11-12); a tap on the name moves a result.
+import { analysisSteps } from './progress-steps.js';
 import { marksTimeline } from './hud.js';
 import { burnAndSave } from './burn.js';
 import { withPath, trimJump } from './viewcopy.js';
@@ -218,16 +219,8 @@ function hudHtml(h) {
     <div class="hud-ring${h.ring?.best ? ' best' : ''}"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="hud-track" cx="50" cy="50" r="44"/><circle class="hud-arc" cx="50" cy="50" r="44" stroke-dasharray="${RING.toFixed(1)}" style="stroke-dashoffset:${RING.toFixed(1)}" data-to="${(RING * (1 - fill)).toFixed(1)}"/></svg>
       <div class="hud-val"><b>${esc(h.ring?.v ?? '')}</b><i>${esc(h.ring?.u ?? '')}</i></div></div>${tile(h.right, 'r')}</div>`;
 }
-const pendingSteps = rec => {
-  const st = rec.stage ?? '', up = /nahr/i.test(st);
-  const step = (cls, txt, note = '') => `<div class="pd-step ${cls}"><span class="pd-dot">${cls === 'done' ? '✓' : ''}</span>${esc(txt)}${note ? `<small>${esc(note)}</small>` : ''}</div>`;
-  return `<h2>Analýza</h2>
-    ${step(rec.hasClip ? 'done' : 'now', 'Video uložené v telefóne')}
-    ${step(rec.error ? 'next' : up ? 'now' : 'done', 'Nahrávam na server', up ? st : '')}
-    ${step(rec.error ? 'next' : up ? 'next' : 'now', 'Hľadám dotyky a lety', !up && st ? st : '')}
-    ${step('next', 'Zem, let, výška, RSI pre každý odraz')}
-    ${rec.error ? `<p class="banner bad">${esc(rec.error)}</p>${rec.hasClip ? `<button class="btn" data-rsi-retry="${esc(rec.id)}">Skúsiť znova</button>` : ''}` : '<p class="note">Video si môžeš pozrieť hneď. Čísla a overlay sa doplnia samé.</p>'}`;
-};
+const pendingSteps = rec => analysisSteps({ hasClip: rec.hasClip, stage: rec.stage, error: rec.error, find: 'Hľadám dotyky a lety', result: 'Zem, let, výška, RSI pre každý odraz',
+  retry: rec.hasClip ? `data-rsi-retry="${esc(rec.id)}"` : '', note: 'Video si môžeš pozrieť hneď. Čísla a overlay sa doplnia samé.' });
 
 // bare: the Tréning tab owns the buttons and the lists; this root shows only the open result.
 export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, cam = camera(), bare = false, onProgress = () => {}, onDone = () => {},

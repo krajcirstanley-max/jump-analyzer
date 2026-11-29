@@ -3,6 +3,7 @@
 // acceleration. Its own tab, storage and history, so Skok is never touched: it sends the clip as a
 // jump job and reads the answer with the same analyzeJump, as a run-through. Freelap gives the
 // splits (cones 1 · 6 · 11 · 21 m from the board), the video the steps and the take-off.
+import { analysisSteps } from './progress-steps.js';
 import { analyzeJump } from './analysis/jump.js';
 import { detectContacts, approachToeOffs } from './analysis/events.js';
 import { NORMS } from './analysis/metrics.js';
@@ -12,6 +13,9 @@ import { coneTimes } from './analysis/conetimes.js';
 import { rozbehTimeline, hudOverlay } from './hud.js';
 import { burnAndSave } from './burn.js';
 import { analyzeInCloud, resumeCloudJob, cloudReady, pendingCloudJob, askAboutJump } from './cloud.js';
+// the same steps as every other analysis on its way (progress-steps.js)
+const rbSteps = rec => analysisSteps({ hasClip: rec.hasClip, stage: rec.stage, error: rec.error, find: 'Hľadám kroky a odraz', result: 'Rytmus, posledné kroky, odraz',
+  retry: `data-rb-retry="${String(rec.id).replace(/"/g, '')}"` });
 
 const KEY = 'jump.rozbeh';
 // Bumped when the reading changes: saved run-ups are read again from their stored answer on start.
@@ -659,8 +663,7 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
     const name = athletes[rec.who]?.name ?? '';
     const burnBtn = rec.hasClip && !rec.pending && !rec.error ? `<button class="btn" data-rb-burn="${esc(rec.id)}">Uložiť video s overlay do Fotiek</button>` : '';
     const video = rec.hasClip ? `<section class="card sp-card sp-video"><div class="sp-vbox player" data-rb-clip="${esc(rec.id)}"><p class="note">Načítavam video…</p></div>${burnBtn}</section>` : '';
-    const state = rec.pending ? `<section class="card"><p class="note" data-rb-state>◌ ${esc(rec.stage ?? 'analýza beží')}… Video si môžeš pozrieť hneď, čísla sa doplnia samé.</p></section>`
-      : rec.error ? `<section class="card"><p class="banner bad">${esc(rec.error)}</p><button class="btn" data-rb-retry="${esc(rec.id)}">Skúsiť znova</button></section>` : '';
+    const state = rec.pending || rec.error ? `<section class="card" data-rb-state>${rbSteps(rec)}</section>` : '';
     const n = runOf(rec)?.steps ?? RUNUP_STEPS;
     root.innerHTML = `<h2 class="ath-name">${esc(name)}${name ? ' · ' : ''}rozbeh${n ? ` ${n} kr.` : ''}</h2>${video}${state}
       ${rec.pending || rec.error ? '' : commentHtml(rec) + freelapHtml(rec) + fiveHtml(rec) + targetHtml(rec) + rhythmHtml(rec) + takeoffHtml(rec) + stepsHtml(rec)}
@@ -744,7 +747,7 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
       const cm = root.querySelector('[data-rb-cm]');
       if (sig === shownSig && cm && !r.pending && !r.error) { cm.outerHTML = commentHtml(r); return; }
       const line = root.querySelector('[data-rb-state]');
-      if (sig === shownSig && r.pending && line) { line.textContent = `◌ ${r.stage ?? 'analýza beží'}… Video si môžeš pozrieť hneď, čísla sa doplnia samé.`; return; }
+      if (sig === shownSig && r.pending && line) { line.innerHTML = rbSteps(r); return; }
       if (sig !== shownSig) draw();
     },
     busy: () => running > 0 || queue.length > 0,

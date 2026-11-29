@@ -137,6 +137,7 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
   let filter = { type: 'all', steps: null, ...load(FILTER_KEY, {}) };
   let linker = () => null;             // run key → its sprint analysis (with the video), set by the app
   let detailKey = null;                // the run open on the detail screen
+  let detailFolded = false;            // shown under a sprint's analysis: one folded line
   let draftExtra = 0;                  // empty 10 m fields added on it, not saved until filled
   let error = null, packets = 0, lastHex = '', heard = null, lastChip = '';
   let armed = null, armTimer = null;   // the delete button waiting for its second tap
@@ -290,7 +291,9 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
     if (!r) { detailRoot.innerHTML = ''; return; }
     const t = r.type ?? 'auto', auto = modeOfRun({ ...r, type: undefined });
     const b = (v, l) => `<button data-run-type="${v}" class="${t === v ? 'on' : ''}">${l}</button>`;
-    detailRoot.innerHTML = `<section class="card fl-detail">
+    // under a sprint's analysis it folds into one line at the bottom (design D, 2026-11-29); kept open across redraws
+    const wasOpen = !!detailRoot.querySelector('details.fl-fold[open]');
+    detailRoot.innerHTML = `${detailFolded ? `<details class="card fl-detail fl-fold"${wasOpen ? ' open' : ''}><summary>Časy z Freelapu<small>upraviť · druh behu</small></summary>` : '<section class="card fl-detail">'}
       <p class="sp-bar-top"><span>Freelap</span><span>${esc(dayName(r.at))} · ${hms(r.at)}</span></p>
       <div class="fl-row"><div class="fl-who"><b>${esc(name(r))}</b><small>${esc(typeLabel(r))} · ${runMetres(r) ? `${runMetres(r)} m` : ''}</small></div>
         <div class="fl-time"><b>${sec(r.lap)}</b><span>s</span></div></div>
@@ -301,7 +304,7 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
       <div class="filt">${b('auto', `Rozpoznať (${TYPES[auto].toLowerCase()})`)}${Object.entries(TYPES).map(([v, l]) => b(v, l)).join('')}</div>
       ${modeOfRun(r) === 'rozbeh' ? `<label class="fl-steps">Krokov rozbehu <select data-run-steps>${STEP_CHOICES.map(n => `<option${n === r.steps ? ' selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
       ${linker(r.key) ? '' : '<p class="note">K tomuto behu nie je video. Šprint natočený v appke pri zapnutom Freelape sa s časom spojí sám.</p>'}
-    </section>`;
+    ${detailFolded ? '</details>' : '</section>'}`;
   }
   function editRun(key, patch) {
     const i = reps.findIndex(x => x.key === key);
@@ -459,7 +462,7 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
     },
     // whose runs the list shows ('' = both)
     setWho(w) { whoF = w || ''; draw(); },
-    openRun(key) { draftExtra = 0; detailKey = key; drawDetail(); return !!reps.find(x => x.key === key); },
+    openRun(key, { folded = false } = {}) { draftExtra = 0; detailKey = key; detailFolded = folded; drawDetail(); return !!reps.find(x => x.key === key); },
     planHtml, planEvent,
   };
 }

@@ -20,6 +20,7 @@ import { CHIPS } from './freelap/listen.js';
 import { initCompare } from './compare-view.js';
 let compareView = null;   // two jumps side by side (compare-view.js), set up below
 import { jumpSummary, listHtml, todayHtml, trendsHtml, whoBarHtml } from './train-view.js';
+import { analysisSteps } from './progress-steps.js';
 import { initRecap, recapButtons } from './recap-view.js';
 import { sessionContext, fitContext } from './session-ctx.js';
 import { CLOUD_URL } from './config.js';
@@ -30,7 +31,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.41.0';
+const APP_VERSION = '0.42.0';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -361,9 +362,7 @@ const STAGES = {
 function showProgress(stage, pct = null) {
   $('res-empty').classList.add('hidden');
   $('res-progress').classList.remove('hidden');
-  $('pose-stage').textContent = stage;
-  $('pose-pct').textContent = pct == null ? '' : `${pct} %`;
-  $('pose-bar').style.width = `${pct ?? 0}%`;
+  $('pose-steps').innerHTML = analysisSteps({ stage, pct, find: 'Hľadám postavu a fázy skoku', result: 'Fázy, uhly, rýchlosť, rada', note: 'Výsledok sa ukáže sám, keď rozbor dobehne.' });
   playerToProgress();
 }
 function progressFrom({ stage, done, total }) {
@@ -1305,7 +1304,7 @@ function openDetail(k, id, who) {
   }
   compareView?.close();
   const runKey = k === 'sprint' ? sprintView.records().find(r => r.id === id)?.runKey : null;
-  $('fl-run').classList.toggle('hidden', !(runKey && freelapView.openRun(runKey)));
+  $('fl-run').classList.toggle('hidden', !(runKey && freelapView.openRun(runKey, { folded: true })));
   $('sprint').classList.toggle('hidden', k !== 'sprint');
   $('rsi').classList.toggle('hidden', k !== 'rsi');
   $('rozbeh').classList.toggle('hidden', k !== 'rozbeh');

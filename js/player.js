@@ -2,7 +2,9 @@
 // Draws through a view transform so overlays (skeleton, labels) line up.
 import { nearestIndex, keyIndexAtOrBefore } from './frames.js';
 
-const SPEEDS = [{ label: '0,5×', v: 0.5 }, { label: 'Reálna', v: 1 }];
+// ⅒× and ¼× too (Stanley 2026-11-29: the sprint screen had them and the player hid them)
+const SPEEDS = [{ label: '⅒×', v: 0.1 }, { label: '¼×', v: 0.25 }, { label: '½×', v: 0.5 }, { label: '1×', v: 1 }];
+const START_SPEED = 0.5;
 const HOLD_DELAY = 350, HOLD_EVERY = 50, MAX_ZOOM = 8;
 const HEAD_FRAMES = 72;   // frames kept ready at the loop start when no keyframe is in reach
 const HEAD_MIN = 24, HEAD_MAX = 128; // otherwise the head runs up to a keyframe this far away
@@ -58,7 +60,7 @@ export class Player {
     this.index = 0;
     this.range = { from: 0, to: source.count - 1 };
     this.loop = false;
-    this.speed = SPEEDS[0].v;
+    this.speed = START_SPEED;
     this.playing = false;
     this.view = { s: 1, tx: 0, ty: 0 };   // zoom/pan on top of the fit-to-stage scale
     this.overlays = [];                   // fn(ctx, toCanvas, index)
@@ -87,7 +89,7 @@ export class Player {
         <button class="btn step" data-step="1" aria-label="O snímku vpred">›</button>
       </div>
       <div class="speeds" role="radiogroup" aria-label="Rýchlosť prehrávania">
-        ${SPEEDS.map((s, i) => `<button class="chip${i === 0 ? ' on' : ''}" data-speed="${s.v}" role="radio" aria-checked="${i === 0}">${s.label}</button>`).join('')}
+        ${SPEEDS.map(s => `<button class="chip${s.v === START_SPEED ? ' on' : ''}" data-speed="${s.v}" role="radio" aria-checked="${s.v === START_SPEED}">${s.label}</button>`).join('')}
       </div>`;
     this.stage = root.querySelector('.stage');
     this.canvas = root.querySelector('canvas');
@@ -125,7 +127,7 @@ export class Player {
       else if (e.key === 'Home') { this.pause(); this.show(this.range.from); }
       else if (e.key === 'End') { this.pause(); this.show(this.range.to); }
       else if (e.key === '0') this.resetZoom();
-      else if (/^[1-2]$/.test(e.key)) root.querySelectorAll('[data-speed]')[+e.key - 1].click();
+      else if (/^[1-4]$/.test(e.key)) root.querySelectorAll('[data-speed]')[+e.key - 1].click();
     };
     addEventListener('keydown', this.keyHandler);
   }
@@ -150,6 +152,9 @@ export class Player {
     const run = ++this.filmRun, el = this.filmEl, { src } = this;
     if (!el || !src.mb || !src.track) return;
     const { from, to } = this.range, n = 10;
+    // once per range: a new decoder for the same thumbnails fought the playback for the hardware
+    if (this.filmFor === `${from}-${to}` && el.childElementCount) return;
+    this.filmFor = `${from}-${to}`;
     const h = 44, w = Math.max(24, Math.round((h * src.width) / Math.max(1, src.height)));
     el.innerHTML = '';
     let sink;
@@ -297,7 +302,7 @@ export class Player {
   }
 
   #resize() {
-    const dpr = devicePixelRatio || 1;
+    const dpr = Math.min(2, devicePixelRatio || 1);   // 3× on the iPhone tripled every frame's drawing for no visible gain
     const w = this.stage.clientWidth || 360;
     const maxH = Math.max(200, innerHeight * 0.62);
     const aspect = this.src.height / this.src.width;
@@ -322,7 +327,8 @@ export class Player {
     // FrameSource may have evicted (closed) this bitmap; keep what's on the canvas.
     if (this.bmp && !this.bmp.width) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (this.scrubbing) {   // the video shows the picture underneath; only the drawings go on top
+    // the phone's video shows the picture underneath (dragging, playing, just paused); only the drawings go on top
+    if (this.scrubbing || this.videoOn || this.parked) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       for (const o of this.overlays) { try { o(ctx, this.toCanvas, this.index); } catch (e) { console.warn('overlay failed', e); } }
       return;
@@ -333,7 +339,7 @@ export class Player {
     const k = this.fit * this.view.s;
     if (this.mirror) ctx.setTransform(-k, 0, 0, k, this.view.tx + this.src.width * k, this.view.ty);
     else ctx.setTransform(k, 0, 0, k, this.view.tx, this.view.ty);
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingQuality = 'medium';
     ctx.drawImage(this.bmp, 0, 0, this.src.width, this.src.height);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (const o of this.overlays) {
@@ -429,13 +435,19 @@ export class Player {
     };
     v.addEventListener('seeked', done);
     this.seekTimer = setTimeout(done, 400);   // a seek the browser drops must not stop the drag
-    v.currentTime = this.ts[i] - this.ts[0];
+    // while the finger moves, the nearest keyframe (fastSeek) keeps up with it; the exact frame
+    // comes on the canvas when it lets go
+    const t = this.ts[i] - this.ts[0];
+    // (only on the watching copy, a keyframe every few frames; the original's are a second apart)
+    const gop = this.src.count / Math.max(1, this.src.keys?.length ?? 1);
+    if (typeof v.fastSeek === 'function' && this.scrubbing && gop <= 12) v.fastSeek(t); else v.currentTime = t;
   }
 
   // Back to the canvas on the exact frame, swapped in once it is drawn.
   #scrubEnd() {
     if (!this.scrubbing) return;
     this.scrubbing = false;
+    this.parked = false;
     const v = this.video, i = this.scrubTarget ?? this.index;
     this.show(i).then(() => {
       if (this.scrubbing || this.videoOn || !v) return;
@@ -475,8 +487,11 @@ export class Player {
   }
 
   #canUseVideo() {
-    // Not gated on readyState: iOS may load nothing before the first play().
-    return !!this.video && !this.video.error && this.view.s <= 1.01 && !this.overlays.length;
+    // Not gated on readyState: iOS may load nothing before the first play(). With the drawings too
+    // since 2026-11-29: they go on the clear canvas over the video ("pretáčanie a pustenie videa a
+    // celkovo plynulosť ... je problém"); before, any clip with a skeleton or scoreboard was decoded
+    // frame by frame onto the canvas and played jerky.
+    return !!this.video && !this.video.error && this.view.s <= 1.01;
   }
 
   async #playVideo() {
@@ -493,23 +508,28 @@ export class Player {
     }
     if (!this.playing || this.playRun !== run) { v.pause(); return; }
     this.videoOn = true;
+    this.parked = false;
+    v.style.transform = this.mirror ? 'scaleX(-1)' : '';
     v.style.visibility = 'visible';
-    this.canvas.style.visibility = 'hidden';
-    const tick = () => {
+    this.#redraw();   // the canvas goes clear: only the drawings stay, over the video
+    // Each frame the video presents, at its own media time (requestVideoFrameCallback), so the
+    // drawings sit on the frame shown; plain animation frames where it is missing.
+    const rvfc = typeof v.requestVideoFrameCallback === 'function';
+    const tick = (_now, meta) => {
       if (!this.videoOn || this.playRun !== run) return;
       const { from, to } = this.range;
-      const t = v.currentTime + t0;
+      const t = (meta?.mediaTime ?? v.currentTime) + t0;
       if (t >= ts[to] || v.ended) {
-        if (!this.loop) { this.#videoFrame(to); this.pause(); return; }
+        if (!this.loop) { this.#videoFrame(to); this.#redraw(); this.pause(); return; }
         v.currentTime = ts[from] - t0;
         if (v.paused) v.play().catch(() => {});
       } else {
         const i = clamp(nearestIndex(ts, t), from, to);
-        if (i !== this.index) this.#videoFrame(i);
+        if (i !== this.index) { this.#videoFrame(i); if (this.overlays.length) this.#redraw(); }
       }
-      requestAnimationFrame(tick);
+      if (rvfc) v.requestVideoFrameCallback(tick); else requestAnimationFrame(tick);
     };
-    requestAnimationFrame(tick);
+    if (rvfc) v.requestVideoFrameCallback(tick); else requestAnimationFrame(tick);
   }
 
   #videoFrame(i) {
@@ -526,10 +546,16 @@ export class Player {
     v.pause();
     const { from, to } = this.range;
     const i = clamp(nearestIndex(this.ts, v.currentTime + this.ts[0]), from, to);
+    // the paused video stays on screen until the canvas has the same frame: no flash of an old one
+    this.parked = true;
+    this.#videoFrame(i);
+    this.#redraw();
     this.show(i).then(() => {
-      if (this.videoOn) return;
-      this.canvas.style.visibility = '';
+      if (this.videoOn || this.scrubbing) return;
+      this.parked = false;
       v.style.visibility = 'hidden';
+      v.style.transform = '';
+      this.#redraw();
     });
   }
 
@@ -540,6 +566,7 @@ export class Player {
     this.videoOn = false;
     v.pause(); v.removeAttribute('src'); v.load(); v.remove();
     this.canvas.style.visibility = '';
+    this.parked = false;
     if (this.videoUrl) URL.revokeObjectURL(this.videoUrl);
     this.videoUrl = null;
   }
