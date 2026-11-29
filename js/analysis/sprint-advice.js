@@ -43,7 +43,7 @@ export function sprintAdvice(a, { others = [], bestFirst10 = null } = {}) {
     const bl = L[best];
     take = fly
       ? `Letmých ${a.distance} m za ${n2(lap)} s.${L.length > 1 && bl.stepLength != null ? ` Najrýchlejšia bola ${ord(best)} desiatka: ${n2(bl.time)} s, krok ${n2(bl.stepLength)} m${bl.freq != null ? ` pri ${n2(bl.freq)} kr/s` : ''}.` : ''}`
-      : `Akcelerácia ${a.distance} m za ${n2(lap)} s, 0–10 m za ${n2(L[0].time)} s.`;
+      : a.from ? `Akcelerácia, ${a.from}–${a.distance} m za ${n2(lap)} s (prvých ${a.from} m nezmeraných).` : `Akcelerácia ${a.distance} m za ${n2(lap)} s, 0–10 m za ${n2(L[0].time)} s.`;
   } else take = fly ? `Frekvencia ${n2(a.freq)} kroku/s, na zemi ${n3(a.contact)} s, vo vzduchu ${n3(a.flight)} s.` : `Na zemi ${n2(a.contactFrom)} → ${n2(a.contactTo)} s, kroky sa predlžujú.`;
 
   // ----- the strong point -----
@@ -53,7 +53,7 @@ export function sprintAdvice(a, { others = [], bestFirst10 = null } = {}) {
   if (fly && Number.isFinite(a.contact) && myContact != null && a.contact <= myContact - 0.004) strength = `Kratší kontakt ako zvyčajne: ${n3(a.contact)} s na zemi (tvoj bežný ${n3(myContact)} s).`;
   else if (a.sides?.l?.n >= 2 && a.sides?.r?.n >= 2 && Math.abs(a.sides.l.flight - a.sides.r.flight) < 0.01 && Math.abs(a.sides.l.contact - a.sides.r.contact) < 0.01) strength = 'Ľavá a pravá rovnako: na zemi aj vo vzduchu do 0,01 s.';
   else if (fly && Number.isFinite(a.contact) && Number.isFinite(a.flight) && a.contact / (a.contact + a.flight) <= 0.46) strength = `Krátky a tuhý kontakt: ${n3(a.contact)} s na zemi, len ${Math.round((100 * a.contact) / (a.contact + a.flight))} % kroku.`;
-  else if (!fly && looks?.legs?.[0]?.n >= 2 && looks?.legs?.[1]?.n >= 2 && looks.legs[0].trunk >= ACCEL.trunkUp + 5 && looks.legs[1].trunk <= looks.legs[0].trunk - 5) strength = `Postupné vzpriamenie: trup ${Math.round(looks.legs[0].trunk)}° v 0–10 m, ${Math.round(looks.legs[1].trunk)}° v 10–20 m.`;
+  else if (!fly && !a.from && looks?.legs?.[0]?.n >= 2 && looks?.legs?.[1]?.n >= 2 && looks.legs[0].trunk >= ACCEL.trunkUp + 5 && looks.legs[1].trunk <= looks.legs[0].trunk - 5) strength = `Postupné vzpriamenie: trup ${Math.round(looks.legs[0].trunk)}° v 0–10 m, ${Math.round(looks.legs[1].trunk)}° v 10–20 m.`;
   else if (!fly && Number.isFinite(a.contactFrom) && Number.isFinite(a.contactTo) && a.contactFrom - a.contactTo >= 0.03) strength = `Kontakt sa skracuje, ako rastie rýchlosť: ${n2(a.contactFrom)} → ${n2(a.contactTo)} s.`;
 
   // ----- the one thing: the 10 m that gave time away against the faster one -----
@@ -91,7 +91,7 @@ export function sprintAdvice(a, { others = [], bestFirst10 = null } = {}) {
       should: 'Ako v tvojich lepších behoch: dopad bližšie pod telom, chodidlo hneď ide dozadu.' };
   }
   // standing start, from the side: the first 10 m's touchdowns and trunk (stepLooks)
-  const a0 = !fly ? looks?.legs?.[0] : null, a1 = !fly ? looks?.legs?.[1] : null;
+  const a0 = !fly && !a.from ? looks?.legs?.[0] : null, a1 = !fly && !a.from ? looks?.legs?.[1] : null;
   const slower = !fly && L.length && Number.isFinite(bestFirst10) && L[0].time - bestFirst10 >= 0.03
     ? `0–10 m za ${n2(L[0].time)} s, tvoj najlepší je ${n2(bestFirst10)} s. ` : '';
   if (!fix && a0?.n >= 2 && a0.shin >= ACCEL.shinAhead) {

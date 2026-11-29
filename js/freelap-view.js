@@ -83,8 +83,10 @@ export function trainings(reps) {
 
 // Splits typed by hand (Stanley, 2026-11-15: "viem upraviť splity po videu alebo doplniť"): one
 // field per 10 m, the lap is their sum. It saves once every field holds a time.
-export function legsFormHtml(legs, { extra = 0, orig = false, attr = 'data-leg', title = 'Úseky po 10 m · uprav alebo doplň' } = {}) {
-  const vals = [...legs.map(sec), ...Array(extra).fill('')];
+// from: metres not timed at the start (their fields stay empty); vals: the fields as typed, kept while
+// fields are added or removed (2026-11-29: "− 10 m" redrew from the saved times and wiped the rest)
+export function legsFormHtml(legs, { extra = 0, orig = false, attr = 'data-leg', title = 'Úseky po 10 m · uprav alebo doplň', from = 0, vals: typed = null } = {}) {
+  const vals = typed ? [...typed] : [...Array(Math.round(from / 10)).fill(''), ...legs.map(sec), ...Array(extra).fill('')];
   if (!vals.length) vals.push('');
   const sum = legs.reduce((a, b) => a + b, 0);
   return `<div class="fl-edit">
@@ -94,6 +96,18 @@ export function legsFormHtml(legs, { extra = 0, orig = false, attr = 'data-leg',
     ${legs.length > 1 ? `<p class="note">Spolu ${sec(sum)} s</p>` : ''}
   </div>`;
 }
+// The fields as typed: empty ones first are 10 m not timed (from), empty ones last are left out; a gap
+// between two times, a field that is no time, or no time at all gives null.
+export function parseLegs(vals) {
+  const v = vals.map(x => String(x ?? '').trim());
+  let a = 0, b = v.length;
+  while (a < b && !v[a]) a++;
+  while (b > a && !v[b - 1]) b--;
+  if (a === b) return null;
+  const legs = v.slice(a, b).map(x => (/^\d{1,2}([.,]\d{1,3})?$/.test(x) ? parseFloat(x.replace(',', '.')) : NaN));
+  return legs.every(x => x >= 0.7 && x <= 4) ? { legs: legs.map(x => Math.round(x * 100) / 100), from: a * 10 } : null;
+}
+export const fieldVals = (box, attr) => [...box.querySelectorAll(`[${attr}]`)].filter(i => /^\d+$/.test(i.getAttribute(attr))).map(i => i.value);
 // The typed splits, or null while a field is empty or not a 10 m time.
 export function readLegs(box, attr = 'data-leg') {
   // a whole number with at most one decimal comma or point; "1,2,3" or "1.05s" is not a time
@@ -393,11 +407,13 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
     if (!r.edited) Object.assign(run0, trimRun(run0));
     if (r.raw?.length) run0.raw = r.raw;
     if (r.edited) run0.edited = true;
+    if (r.from) run0.from = r.from;   // metres not timed at the start (typed runs)
     const i = reps.findIndex(x => x.key === run0.key);
     if (i >= 0) {
       // a run typed by hand takes every edit (a time corrected, a 10 m added or taken off); a heard one only grows
       if (!r.edited && run0.legs.length <= (reps[i].legs?.length ?? 0)) { if (run0.raw && !reps[i].raw) { reps[i] = { ...reps[i], raw: run0.raw }; save(); } return reps[i]; }
       reps[i] = { ...reps[i], lap: run0.lap, legs: run0.legs, ...(run0.raw && !reps[i].raw ? { raw: run0.raw } : {}) };
+      if (r.edited) { reps[i].from = run0.from || undefined; if (r.who) reps[i].who = r.who; }
     } else {
       open = sessionFor(open, run0.at); store(SESSION_KEY, open);
       const run = { ...run0, session: open.id };
@@ -419,7 +435,15 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
     onRun(f) { subs.add(f); return () => subs.delete(f); },
     setLinker(f) { linker = f; draw(); },
     // A run typed by hand for a video Freelap did not time.
-    addTyped({ who, at, legs }) { return addHeard({ key: `hand:${at}`, who, lap: sumLegs(legs), legs, at, edited: true }); },
+    addTyped({ who, at, legs, from = 0 }) { return addHeard({ key: `hand:${at}`, who, lap: sumLegs(legs), legs, from, at, edited: true }); },
+    // whose run it is, or what kind (accel / fly), set by hand from the Sprint screen
+    setRun(key, { who, type } = {}) {
+      const i = reps.findIndex(x => x.key === key);
+      if (i < 0) return null;
+      reps[i] = { ...reps[i], ...(who ? { who } : {}), ...(type ? { type } : {}) };
+      save(); draw();
+      return reps[i];
+    },
     openRun(key) { draftExtra = 0; detailKey = key; drawDetail(); return !!reps.find(x => x.key === key); },
     planHtml, planEvent,
   };

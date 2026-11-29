@@ -29,7 +29,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.36.1';
+const APP_VERSION = '0.37.0';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -200,7 +200,9 @@ function showTab(name) {
   tab = name;
   for (const t of [...TABS, ...DETAILS]) $(`view-${t}`).classList.toggle('hidden', t !== name);
   $('back').classList.toggle('hidden', !DETAILS.includes(name));
-  $('who').classList.toggle('hidden', name === 'result' || name === 'settings');
+  // the athlete switch only picks whose Progres is shown; runs and jumps each have their own (2026-11-29:
+  // "toto tlačidlo je obsolete" on a sprint's screen)
+  $('who').classList.toggle('hidden', name !== 'progress');
   $('gear').classList.toggle('hidden', DETAILS.includes(name));
   if (name === 'train' || name === 'history') refreshFeeds();
   if (name === 'progress') renderLists();

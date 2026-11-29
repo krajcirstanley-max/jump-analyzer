@@ -10,7 +10,7 @@
 import { withPath, trimRange } from './viewcopy.js';
 import { CHIPS } from './freelap/listen.js';
 import { cleanLegs } from './freelap/frame.js';
-import { legsFormHtml, readLegs } from './freelap-view.js';
+import { legsFormHtml, parseLegs, fieldVals } from './freelap-view.js';
 import { sprintTimeline, hudOverlay } from './hud.js';
 import { burnAndSave } from './burn.js';
 import { sprintAdvice, runSummary } from './analysis/sprint-advice.js';
@@ -82,15 +82,16 @@ function sidesHtml(a) {
 }
 
 // the athlete's best Freelap 0-10 m from a standing start (the card and the chat use the same one)
-const bestFirst10Of = (a, run, runs) => (a.kind === 'accel' && run ? Math.min(...runs.filter(r => r.who === a.who && r.legs?.length >= 2 && modeOfRun(r) === 'accel').map(r => r.legs[0])) : null);
+const bestFirst10Of = (a, run, runs) => (a.kind === 'accel' && run && !a.from ? Math.min(...runs.filter(r => r.who === a.who && r.legs?.length >= 2 && !r.from && modeOfRun(r) === 'accel').map(r => r.legs[0])) : null);
 
-export function resultHtml(rec, a, run, runs, athletes, { extra = 0, others = [], canAsk = false, bestAccel = null } = {}) {
+export function resultHtml(rec, a, run, runs, athletes, { vals = null, others = [], canAsk = false, bestAccel = null } = {}) {
   const name = esc(athletes[a.who]?.name ?? '');
   const what = run?.type === 'rozbeh' ? `rozbeh${run.steps ? ` ${run.steps} krokov` : ''}` : `${KIND[a.kind]}${a.distance ? ` ${a.distance} m` : ''}`;
   const title = `${name}${name ? ' · ' : ''}${what}`;
   const best = bestFirst10Of(a, run, runs);
   // Each 10 m: its Freelap time and speed, and its steps only where the video measured them.
-  const legCards = (a.legStats ?? []).map((l, i) => `<div class="sp-cd"><p class="sp-lb">${a.kind === 'accel' ? `${i * 10}–${i * 10 + 10} m` : `${i + 1}. desiatka`}</p><p class="sp-big">${n2(l.time)}</p>
+  const k0 = (a.from ?? 0) / 10;
+  const legCards = (a.legStats ?? []).map((l, i) => `<div class="sp-cd"><p class="sp-lb">${a.kind === 'accel' ? `${(k0 + i) * 10}–${(k0 + i) * 10 + 10} m` : `${k0 + i + 1}. desiatka`}</p><p class="sp-big">${n2(l.time)}</p>
     <p class="sp-lb">${n1(l.speed)} m/s${l.stepLength != null ? ` · krok ${n2(l.stepLength)} m` : ''}${a.kind !== 'accel' && l.freq != null ? ` · ${n2(l.freq)} kr/s` : ''}${a.kind === 'accel' && l.steps && l.stepLength != null ? ` · ${n1(l.steps)} kroku` : ''}</p></div>`).join('');
   const trio = a.kind === 'fly'
     ? [['Frekvencia', n2(a.freq), 'kroku/s'], ['Na zemi', n3(a.contact), 's'], ['Let', n3(a.flight), 's']]
@@ -102,7 +103,7 @@ export function resultHtml(rec, a, run, runs, athletes, { extra = 0, others = []
     const f = a.legs[1] < a.legs[0] ? 1 : 0, o = 1 - f;
     const dl = L[f].stepLength - L[o].stepLength, df = L[f].freq - L[o].freq;
     const why = Math.abs(dl / L[o].stepLength) >= Math.abs(df / L[o].freq) ? `dlhším krokom (${n2(L[f].stepLength)} m)` : `rýchlejšou frekvenciou (${n2(L[f].freq)} kr/s)`;
-    insight = `<p class="banner ok">${f + 1}. desiatka rýchlejšia ${why}.</p>`;
+    insight = `<p class="banner ok">${k0 + f + 1}. desiatka rýchlejšia ${why}.</p>`;
   } else if (best != null && Number.isFinite(best) && a.legs[0] - best >= 0.03) {
     insight = `<p class="banner warn">0–10 m o ${n2(a.legs[0] - best)} pomalšie ako najlepší čas (${n2(best)}).</p>`;
   }
@@ -124,9 +125,9 @@ export function resultHtml(rec, a, run, runs, athletes, { extra = 0, others = []
   const split = a.kind === 'fly' && a.contact && a.flight ? Math.round((100 * a.contact) / (a.contact + a.flight)) : null;
   const overview = `<section class="card sp-card"><p class="sp-bar-top"><span>Šprint</span><span>${rec.at ? esc(when(rec.at)) : ''}</span></p>
     <h2>${title}</h2>
-    <p class="sp-chips">${run ? '' : `<button class="sp-chip" data-sp-kind="${a.kind === 'accel' ? 'fly' : 'accel'}">${a.kind === 'accel' ? 'Akcel' : 'Fly'} ⇄</button>`}${a.legs.length ? `<span class="sp-chip">${a.legs.length} ${a.legs.length === 1 ? 'úsek' : a.legs.length < 5 ? 'úseky' : 'úsekov'} × 10 m</span>` : ''}${a.kind === 'accel' && rec.video.start?.estimated ? '<span class="sp-note">štart z rúk</span>' : ''}</p>
-    ${run ? `<div class="sp-g2">${legCards}</div>${a.kind === 'accel' ? accelCurveHtml(a.legs, a.who) : ''}${hand ? legsFormHtml(run.legs ?? [], { extra, attr: 'data-sl', title: 'Časy zadané ručne · uprav alebo doplň ďalších 10 m' }) : ''}` : `<p class="banner warn">K videu sa nenašiel čas z Freelapu. Bez neho sú tu len kroky, kontakty a frekvencia.</p>
-    ${legsFormHtml([], { extra, attr: 'data-sl', title: 'Doplň časy z Freelapu, úseky po 10 m' })}`}
+    <p class="sp-chips"><button class="sp-chip" data-sp-who>${esc(athletes[a.who]?.name ?? 'Kto?')} ⇄</button><button class="sp-chip" data-sp-kind="${a.kind === 'accel' ? 'fly' : 'accel'}">${a.kind === 'accel' ? 'Akcel' : 'Fly'} ⇄</button>${a.legs.length ? `<span class="sp-chip">${a.from ? `od ${a.from} m · ` : ''}${a.legs.length} ${a.legs.length === 1 ? 'úsek' : a.legs.length < 5 ? 'úseky' : 'úsekov'} × 10 m</span>` : ''}${a.kind === 'accel' && rec.video.start?.estimated ? '<span class="sp-note">štart z rúk</span>' : ''}</p>
+    ${run ? `<div class="sp-g2">${legCards}</div>${a.kind === 'accel' && !a.from ? accelCurveHtml(a.legs, a.who) : ''}${hand ? legsFormHtml(run.legs ?? [], { vals, from: run.from ?? 0, attr: 'data-sl', title: 'Časy zadané ručne · nezmeraný úsek nechaj prázdny' }) : ''}` : `<p class="banner warn">K videu sa nenašiel čas z Freelapu. Bez neho sú tu len kroky, kontakty a frekvencia.</p>
+    ${legsFormHtml([], { vals, attr: 'data-sl', title: 'Doplň časy z Freelapu, úseky po 10 m · nezmeraný nechaj prázdny' })}`}
     <div class="sp-g3">${trio.map(([l, v, u]) => `<div class="sp-cd"><p class="sp-lb">${l}</p><p class="sp-mid">${v}</p><p class="sp-lb">${u}</p></div>`).join('')}</div>
     ${split != null ? `<div class="sp-cd"><p class="sp-lb">Jeden krok · ${n3(a.stepTime)} s</p><div class="sp-split"><span style="width:${split}%"></span></div><p class="sp-lb">na zemi ${split} % · vo vzduchu ${100 - split} %</p></div>` : ''}
     ${insight}</section>`;
@@ -201,7 +202,7 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
   let unsub = null, last = '', busy = 0, progress = '', current = null;   // busy: uploads running
   let clipUrl = null, clipId = null, clipP = null;   // the open analysis's video as an object URL
   let live = null;   // the app's own player on the open clip: { id, player, input }
-  let slExtra = 0;   // extra empty 10 m fields in the "doplň časy" form
+  let slDraft = null;   // the "doplň časy" fields as typed, { id, vals }, kept while fields come and go
   const inFlight = new Set();   // records uploading now: a second tap on "Skúsiť znova" does nothing
   const say = t => { progress = t; onProgress(t); };
 
@@ -297,9 +298,11 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
     const all = runs();
     const run = cleanLegs(rec.runKey ? all.find(r => r.key === rec.runKey) ?? rec.run ?? null : null);
     const who = run?.who ?? rec.who ?? rec.video.who?.id ?? getAthlete()?.id ?? null;
-    const a = analyzeSprint(rec.video, run, { mode: run ? null : rec.mode ?? null, who, height: athletes[who]?.height ?? null });
+    // Akcel / Fly set by hand wins, also over the Freelap run (2026-11-29: a typed acceleration without
+    // its first 10 m read as a fly)
+    const a = analyzeSprint(rec.video, run, { mode: rec.mode ?? null, who, height: athletes[who]?.height ?? null });
     const bestAccel = a.kind === 'accel' && run ? bestAccelOf(rec, who, run, all) : null;
-    return { a, run, html: resultHtml(rec, a, run, all, athletes, { extra: slExtra, others: othersOf(rec, who), canAsk: !!onAsk && cloudReady(), bestAccel }) };
+    return { a, run, html: resultHtml(rec, a, run, all, athletes, { vals: slDraft?.id === rec.id ? slDraft.vals : null, others: othersOf(rec, who), canAsk: !!onAsk && cloudReady(), bestAccel }) };
   }
 
   // The athlete's fastest other acceleration over the same distance, analysed, for "kde zrýchľovanie stráca".
@@ -536,16 +539,27 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
       return;
     }
     // splits typed for a video Freelap did not time: they become its run
-    if (e.target.closest('[data-sl-add]')) { slExtra++; draw(); return; }
-    if (e.target.closest('[data-sl-del]')) {
-      const rec = current && load().find(r => r.id === current), legs = rec?.run?.legs ?? [];
-      // no empty field left to take away: the last typed 10 m goes
-      if (!slExtra && String(rec?.runKey ?? '').startsWith('hand:') && legs.length > 1 && freelap?.addTyped) saveTyped(rec, legs.slice(0, -1));
-      else { slExtra = Math.max(0, slExtra - 1); draw(); }
+    // the fields as typed go into the draft first, so adding or taking away a field never loses a time
+    const slAdd = e.target.closest('[data-sl-add]'), slDel = e.target.closest('[data-sl-del]');
+    if ((slAdd || slDel) && current) {
+      const vals = fieldVals(root, 'data-sl');
+      if (slAdd) vals.push(''); else if (vals.length > 1) vals.pop();
+      slDraft = { id: current, vals };
+      const rec = load().find(r => r.id === current), p = parseLegs(vals);
+      if (slDel && rec && p && String(rec.runKey ?? '').startsWith('hand:')) saveTyped(rec, p); else draw();
+      return;
+    }
+    if (e.target.closest('[data-sp-who]') && current) {
+      const rec = load().find(r => r.id === current);
+      if (!rec) return;
+      const now = rec.run?.who ?? rec.who, to = Object.keys(athletes).find(x => x !== now) ?? now;
+      const run = rec.runKey && freelap?.setRun ? freelap.setRun(rec.runKey, { who: to }) : null;
+      patch(current, x => { x.who = to; if (x.run) x.run = { ...x.run, ...(run ?? {}), who: to }; });
+      draw(); onDone(load().find(r => r.id === current), { quiet: true });
       return;
     }
     const o = e.target.closest('[data-sp-open]');
-    if (o) { current = o.dataset.spOpen === current ? null : o.dataset.spOpen; draw(); if (current && cloudReady()) rerunOld(current); root.scrollIntoView?.({ behavior: 'smooth' }); return; }
+    if (o) { current = o.dataset.spOpen === current ? null : o.dataset.spOpen; slDraft = null; draw(); if (current && cloudReady()) rerunOld(current); root.scrollIntoView?.({ behavior: 'smooth' }); return; }
     // "Znovu analyzovať": the stored clip to the server as a new job (fresh), the old numbers stay on
     // screen until the new ones land, as with an algorithm update (rerunOld)
     const ag = e.target.closest('[data-sp-again]');
@@ -568,20 +582,26 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
     const ak = e.target.closest('[data-sp-ask]');
     if (ak && onAsk) { onAsk(ak.dataset.spAsk); return; }
     const k = e.target.closest('[data-sp-kind]');
-    if (k && current) { const list = load(), r = list.find(x => x.id === current); if (r) { r.mode = k.dataset.spKind; store(list); draw(); } }
+    if (k && current) {
+      const list = load(), r = list.find(x => x.id === current);
+      if (!r) return;
+      r.mode = k.dataset.spKind; store(list);
+      if (String(r.runKey ?? '').startsWith('hand:')) freelap?.setRun?.(r.runKey, { type: r.mode });   // a typed run is this run alone
+      draw(); onDone(r, { quiet: true });
+    }
   });
   root.addEventListener('change', e => {
     if (e.target.matches('[data-sp="file"]')) { const f = e.target.files?.[0]; e.target.value = ''; if (f) upload(f); }
     if (e.target.matches('[data-sl]') && current && freelap?.addTyped) {
-      const legs = readLegs(root, 'data-sl'), rec = load().find(r => r.id === current);
-      if (!legs || !rec) return;
-      saveTyped(rec, legs);
+      const vals = fieldVals(root, 'data-sl'), p = parseLegs(vals), rec = load().find(r => r.id === current);
+      slDraft = { id: current, vals };
+      if (!p || !rec) return;
+      saveTyped(rec, p);
     }
   });
-  function saveTyped(rec, legs) {
-    const run = freelap.addTyped({ who: rec.who ?? rec.video?.who?.id ?? getAthlete()?.id ?? null, at: rec.at, legs });
+  function saveTyped(rec, { legs, from = 0 }) {
+    const run = freelap.addTyped({ who: rec.run?.who ?? rec.who ?? rec.video?.who?.id ?? getAthlete()?.id ?? null, at: rec.at, legs, from });
     if (!run) return;
-    slExtra = 0;
     patch(rec.id, x => { x.runKey = run.key; x.run = run; x.noFreelap = undefined; });
     draw(); onDone(load().find(r => r.id === rec.id), { quiet: true });
   }
@@ -641,7 +661,7 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
     shown: draw, film, upload, records: load, contextOf,
     chatOf: id => load().find(r => r.id === id)?.chat ?? [],
     saveChat: (id, messages) => patch(id, x => { x.chat = messages.slice(-30); }),
-    open(id) { current = id; slExtra = 0; draw(); if (cloudReady()) rerunOld(id); },
+    open(id) { current = id; slDraft = null; draw(); if (cloudReady()) rerunOld(id); },
     busy: () => busy > 0,
     // One line for the Tréning and História lists.
     summary(rec) {
@@ -656,8 +676,8 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
       const contact = steps.length ? steps.reduce((a, x) => a + (x.contact ?? 0), 0) / steps.length : null;
       return {
         kind: 'sprint', id: rec.id, at: rec.at, who,
-        title: `${athletes[who]?.name ?? ''}${who ? ' · ' : ''}${k === 'rozbeh' ? `rozbeh${run?.steps ? ` ${run.steps} kr.` : ''}` : `${k === 'accel' ? 'akcel' : 'letmých'}${runMetres(run) ? ` ${runMetres(run)} m` : ''}`}`,
-        sub: run ? (run.legs.length > 1 ? run.legs.map(n2).join(' + ') : 'Freelap') : `zem ${contact != null ? n3(contact) : '–'} s · bez Freelapu`,
+        title: `${athletes[who]?.name ?? ''}${who ? ' · ' : ''}${k === 'rozbeh' ? `rozbeh${run?.steps ? ` ${run.steps} kr.` : ''}` : `${k === 'accel' ? 'akcel' : 'letmých'}${runMetres(run) ? ` ${(run.from ?? 0) + runMetres(run)} m` : ''}`}`,
+        sub: run ? (run.legs.length > 1 || run.from ? [...Array(Math.round((run.from ?? 0) / 10)).fill('–'), ...run.legs.map(n2)].join(' + ') : 'Freelap') : `zem ${contact != null ? n3(contact) : '–'} s · bez Freelapu`,
         value: run ? n2(run.lap) : `${steps.length}`, valueSub: run ? 's' : 'krokov',
       };
     },

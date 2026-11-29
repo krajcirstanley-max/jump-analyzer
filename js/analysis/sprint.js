@@ -485,6 +485,17 @@ export function fitAccel(legs, { tau = TAU_DEFAULT, d0 = SPRINT.d0 } = {}) {
   return { vmax: p[0], r: p[1], tau: p[2], d0, rms, fittedTau: free };
 }
 
+// The untimed 10 m before `from` (metres) of a standing start, from the legs timed after it: the
+// speed curve with the athlete's own tau and only vmax free, so the timed legs come out right.
+export function leadLegs(legs, from, tau = TAU_DEFAULT, { r = 0.3, d0 = SPRINT.d0 } = {}) {
+  const tAt = (x, v) => { let lo = -r, hi = 20; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (X(m + r, v, tau) - d0 < x) lo = m; else hi = m; } return lo; };
+  const err = v => { const t0 = tAt(from, v); let c = 0; return legs.reduce((e, l, i) => { c += l; const d = tAt(from + 10 * (i + 1), v) - t0 - c; return e + d * d; }, 0); };
+  let lo = 4, hi = 13;
+  for (let i = 0; i < 60; i++) { const a = lo + (hi - lo) / 3, b = hi - (hi - lo) / 3; if (err(a) < err(b)) hi = b; else lo = a; }
+  const v = (lo + hi) / 2, n = Math.round(from / 10);
+  return Array.from({ length: n }, (_, j) => r3(tAt(10 * (j + 1), v) - (j ? tAt(10 * j, v) : 0)));
+}
+
 // Steps in one leg window [a, b] (clip seconds): fractional, by how much of each step falls in it.
 // The first step out of the start (release to first touchdown) counts as a step too.
 function stepsIn(steps, a, b) {
@@ -542,7 +553,10 @@ export function analyzeSprint(video, run, { mode = null, who = null, height = nu
   // frames late, the step pair 35 + 23 frames, the run broke and every step after it lost its length)
   const all = cleanSteps(mendLateTouchdowns(raw), { accel: kind === 'accel' && !!video.start, fps: video.fps ?? 120 });
   const legs = runMetres(run) ? run.legs : [];
-  const out = { kind, distance: legs.length ? legs.length * 10 : null, legs, who, dropped: raw.length - all.length };
+  // from: metres at the start Freelap did not time (typed runs, 2026-11-29: "prvý úsek sa nezmeral"); the
+  // legs given are the ones after it
+  const from = legs.length ? run.from || 0 : 0;
+  const out = { kind, distance: legs.length ? from + legs.length * 10 : null, legs, ...(from ? { from } : {}), who, dropped: raw.length - all.length };
   if (all.length < 3) return { ...out, steps: [], tooFew: true, legStats: legs.map(l => ({ time: l, speed: r3(10 / l), stepLength: null })), sides: sidesOf([]) };
 
   if (kind === 'fly') {
@@ -602,18 +616,22 @@ export function analyzeSprint(video, run, { mode = null, who = null, height = nu
   // else the Freelap clock (the finish the phone heard minus the lap); none after the finish, also
   // when the splits did not come and only the lap is known.
   out.steps = all.map(s => ({ ...s }));
-  const fromFinish = video.finishAt != null && run?.lap ? r3(video.finishAt - run.lap) : null;
+  // an untimed start: its 10 m from the athlete's own curve through the timed ones, only to place the
+  // steps in time; the cards and the steps shown are the timed 10 m alone
+  const lead = from && legs.length ? leadLegs(legs, from, TAU[who] ?? TAU_DEFAULT) : [];
+  const legsT = [...lead, ...legs], lapT = run?.lap ? run.lap + lead.reduce((x, y) => x + y, 0) : null;
+  const fromFinish = video.finishAt != null && lapT ? r3(video.finishAt - lapT) : null;
   if (fromFinish != null) out.zeroFromFinish = fromFinish;
   const zero = video.start?.release ?? fromFinish;
-  if (zero != null && run?.lap) out.steps = out.steps.filter(s => s.step != null && s.td >= zero - 0.05 && s.td < zero + run.lap);
+  if (zero != null && lapT) out.steps = out.steps.filter(s => s.step != null && s.td >= zero - 0.05 && s.td < zero + lapT);
   // the first step out of the start counts toward the 10 m only when the video saw the start
   const seenStart = zero != null && all.some(s => s.step && s.td - zero <= 0.6);
   if (legs.length && zero != null) {
-    const fit = fitAccel(legs, { tau: TAU[who] ?? TAU_DEFAULT });
+    const fit = fitAccel(legsT, { tau: TAU[who] ?? TAU_DEFAULT });
     out.fit = { vmax: r3(fit.vmax), tau: r3(fit.tau), r: r3(fit.r), rms: r3(fit.rms) };
     let edge = zero;
     const full = all.filter(s => s.step);
-    out.legStats = legs.map(l => {
+    out.legStats = legsT.map(l => {
       const a = edge, b = edge + l; edge = b;
       const n = seenStart ? stepsIn([{ td: zero, step: full[0].td - zero }, ...full], a, b) : 0;
       // counted steps, and a length only when it is one a runner can make (a standing start's first
@@ -664,7 +682,14 @@ export function analyzeSprint(video, run, { mode = null, who = null, height = nu
     out.steps.forEach(s => { s.leg = out.legStats.findIndex(l => s.td < l.end); });
     const tAtX = x => { let lo = 0, hi = 15; for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (posAt(m, fit) < x) lo = m; else hi = m; } return lo; };
     out.curve = [2, 5, 10, 15, 20, 30, 40].filter(x => x <= out.distance).map(x => ({ x, v: r3(speedAt(tAtX(x), fit)) }));
+    if (lead.length) {
+      const k = lead.length;
+      out.legStats = out.legStats.slice(k);
+      out.steps = out.steps.filter(s => s.leg >= k).map(s => ({ ...s, leg: s.leg - k }));
+    }
   }
+  // the start not seen and the finish not heard: the Freelap times still stand, only no steps in them
+  if (kind === 'accel' && legs.length && !out.legStats) out.legStats = legs.map(l => ({ time: l, speed: r3(10 / l), stepLength: null }));
   out.steps = out.steps.map(s => (s.freq == null && s.step ? { ...s, freq: r3(1 / s.step) } : s));
   if (out.steps.filter(s => s.step).length < 3) return { ...out, steps: [], tooFew: true, sides: sidesOf([]) };
   const st = out.steps, withStep = st.filter(s => s.step);
@@ -682,7 +707,7 @@ export function analyzeSprint(video, run, { mode = null, who = null, height = nu
 // The athlete's acceleration profile from their own Freelap runs: standing starts of 30 m or
 // more (three splits fit the curve without help). F0 = vmax/tau in N/kg, Pmax = F0 vmax / 4.
 export function profileFromRuns(runs, who) {
-  const mine = runs.filter(r => (!who || r.who === who) && r.legs?.length >= 2);
+  const mine = runs.filter(r => (!who || r.who === who) && r.legs?.length >= 2 && !r.from);
   const fly = mine.filter(r => modeOfRun(r) === 'fly').map(r => 10 / Math.min(...r.legs));
   const accel = mine.filter(r => r.legs.length >= 3 && modeOfRun(r) === 'accel').sort((a, b) => a.lap / a.legs.length - b.lap / b.legs.length)[0];
   if (!accel) return null;
