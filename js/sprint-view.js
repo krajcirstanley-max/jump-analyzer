@@ -623,8 +623,13 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
     }).catch(() => false);
   }
   async function resumeAll() {
-    // twice at most by itself: a clip the server can't read must not go up on every start
-    const ids = load().filter(r => r.pending && r.hasClip && (r.tries ?? 0) < 2).map(r => r.id);
+    // twice at most by itself: a clip the server can't read must not go up on every start. A run cut
+    // off with no error (the app closed or was updated mid-upload) gets a third go; past that, or with
+    // no clip, it shows its retry button instead of "analýza beží" for ever (2026-11-29, Stanley 15:36
+    // stood on "Nahrávam video" with nothing to tap)
+    const cut = r => r.pending && !r.error && !inFlight.has(r.id);
+    for (const r of load().filter(r => cut(r) && (!r.hasClip || (r.tries ?? 0) >= 3))) patch(r.id, x => { x.error = 'Rozbor sa prerušil, keď sa appka zavrela.'; });
+    const ids = load().filter(r => r.pending && r.hasClip && ((r.tries ?? 0) < 2 || (cut(r) && (r.tries ?? 0) < 3))).map(r => r.id);
     for (const id of ids) {
       patch(id, x => { x.error = null; x.stage = 'Pokračujem v analýze'; x.tries = (x.tries ?? 0) + 1; });
       if (!(await retry(id))) patch(id, x => { x.error = 'Video sa v telefóne nenašlo.'; });
