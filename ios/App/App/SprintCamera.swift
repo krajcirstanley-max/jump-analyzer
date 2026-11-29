@@ -51,6 +51,7 @@ public class SprintCameraPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "viewCopy", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "trimJump", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "trimRange", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cameraInfo", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "keepAwake", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "saveChunk", returnType: CAPPluginReturnPromise),
     ]
@@ -142,6 +143,23 @@ public class SprintCameraPlugin: CAPPlugin, CAPBridgedPlugin {
             if let err = err { call.reject(err) }
             else { call.resolve(["path": dst.path, "from": a, "to": to, "ms": Int((CACurrentMediaTime() - t0) * 1000)]) }
         }
+    }
+
+    /// The recorder's camera: the back wide camera's 1080p format at the asked rate and its horizontal
+    /// field of view in degrees (2026-11-30: a step's metres come from the runner's bearing, which needs
+    /// the lens's angle). No session is opened. Resolves { fov, fps, width, height, stabilized }.
+    @objc func cameraInfo(_ call: CAPPluginCall) {
+        let want = Double(call.getInt("fps") ?? 120)
+        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else { call.reject("No camera"); return }
+        let fits: (AVCaptureDevice.Format, Double) -> Bool = { f, rate in
+            let d = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
+            return d.width == 1920 && d.height == 1080 && f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= rate }
+        }
+        var rate = want
+        var format = device.formats.first { fits($0, rate) }
+        if format == nil { rate = 60; format = device.formats.first { fits($0, rate) } }
+        guard let f = format else { call.reject("No 1080p format"); return }
+        call.resolve(["fov": Double(f.videoFieldOfView), "fps": rate, "width": 1920, "height": 1080, "device": device.localizedName])
     }
 
     /// Opens the recorder over the app. freelap: whether the chips are being listened to.

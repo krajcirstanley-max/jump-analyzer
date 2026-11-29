@@ -32,7 +32,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.47.2';
+const APP_VERSION = '0.47.3';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -176,7 +176,12 @@ $('res-compare').addEventListener('click', async () => {
   compareView.pick(resultId);
 });
 freelapView.setLinker(sprintOfRun);
-watchFolds($('sprint'), $('rozbeh'));   // a run's sections open and close on their title
+watchFolds($('sprint'), $('rozbeh'));
+// the recorder's lens angle (2026-11-30): a step's metres come from the runner's bearing, which needs it
+try {
+  const C = globalThis.Capacitor;
+  if (C?.isNativePlatform?.()) C.nativePromise('SprintCamera', 'cameraInfo', { fps: 120 }).then(i => { try { localStorage.setItem('jump.cameraInfo', JSON.stringify({ ...i, at: Date.now() })); } catch {} }).catch(() => {});
+} catch {}   // a run's sections open and close on their title
 
 // Blank clears the field; anything outside a plausible jump is ignored.
 function parseMetres(s) {
