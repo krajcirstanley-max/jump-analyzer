@@ -601,8 +601,7 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
     }).join('');
     // grey (before the 21 m cone) only where Freelap timed the run-up; without it all steps are alike
     const chart = stepChartHtml(L.rows.filter(r => !r.takeoff && r.rate != null).map(r => ({ freq: r.rate, contact: r.contact, flight: r.air, length: r.length ?? null,
-      speed: r.length ? r.length * r.rate : null, pre: !!L.sp && r.zone === 'pre', no: r.n })),
-      { how: L.sp ? 'Sivé sú kroky pred kužeľom 21 m, modré v úseku Freelapu. ' : '' });
+      speed: r.length ? r.length * r.rate : null, seg: r.zone, pre: !!L.sp && r.zone === 'pre', no: r.n })));
     // the chart and, right under it, the table in one section (2026-11-29: "tie kroky nech sú priamo pod tým")
     return card(`Každý krok · rozbeh ${L.total} krokov`, `${chart}<div class="sp-tab"><div class="sp-row sp-num rb-row sp-head"><span class="sp-i">krok</span><span class="sp-f"></span><span class="sp-n">zem ms</span><span class="sp-n">let ms</span><span class="sp-n">kr/s</span><span class="sp-n">krok m</span></div>${rows}</div>
       <p class="note s">Rozbeh ${L.total} krokov${runOf(rec)?.steps ? ' (Freelap)' : ''}: ${L.total} odraz, ${L.total - 1} predposledný. Zem a let ±10 ms. Dĺžka kroku z rýchlosti Freelapu v úseku${L.sp ? '' : ' (bez Freelapu len z rýchlosti dráhy, ak ju appka zmerala)'}.</p>`);
