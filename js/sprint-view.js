@@ -166,9 +166,9 @@ export function resultHtml(rec, a, run, runs, athletes, { vals = null, others = 
     ? `<p class="note">Kroky vo videu nie sú z úseku, ktorý meral Freelap, preto bez dĺžky kroku.</p>` : '';
   // design D (2026-11-29): the step table and left vs right folded under one line, opened on a tap
   const curve = stepCurveHtml(a);
-  const curveCard = curve ? `<section class="card sp-card"><h2>Krivka krokov</h2>${curve}</section>` : '';
+  // the chart and, right under it, the table in one section (2026-11-29: "tie kroky nech sú priamo pod tým")
   const steps = `<section class="card sp-card"><h2>Každý krok · ${a.steps.length}${upAll > a.steps.length ? ` z ${upAll}` : ''}${a.distance && a.mode !== 'rozbeh' ? ` do ${a.distance} m` : ''}</h2>
-    ${clear}${outside}${a.steps.length ? stepsHtml(a) : ''}${shorter}${sidesHtml(a)}
+    ${clear}${outside}${curve}${a.steps.length ? stepsHtml(a) : ''}${shorter}${sidesHtml(a)}
     <p class="sp-lb">${a.kind === 'accel' && a.fit ? 'Dĺžky krokov 1–4 ±0,15 m, od 5. ±0,05 m. ' : ''}Zem a let ±10 ms. Frekvencia a dĺžka jedného kroku ±5 %, za desiatku presnejšie.${few}</p></section>`;
   const video = rec.hasClip ? `<section class="card sp-card sp-video"><div class="sp-vbox" data-clip="${esc(rec.id)}"><p class="note">Načítavam video…</p></div>
     <div class="filt sp-rate"><button data-rate="1" class="on">1×</button><button data-rate="0.5">½×</button><button data-rate="0.25">¼×</button><button data-rate="0.1">⅒×</button></div></section>`
@@ -177,7 +177,7 @@ export function resultHtml(rec, a, run, runs, athletes, { vals = null, others = 
   // speed curve is back on accel runs since 2026-11-24, drawn as the fit over the measured 10 m bars.
   const sex = athletes[a.who]?.sex === 'female' ? 'female' : 'male', hM = (athletes[a.who]?.height ?? null) / 100 || null;
   const stall = a.kind === 'accel' && run ? accelStallHtml(a, bestAccel) + bandsHtml(a, { sex, heightM: hM }) : '';
-  return video + overview + curveCard + adviceHtml + stall + ask + steps;
+  return video + overview + steps + adviceHtml + stall + ask;
 }
 
 // The video first, the numbers when they come (Stanley, 2026-11-14: "video si viem pozrieť hneď po

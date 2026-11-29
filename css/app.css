@@ -885,3 +885,9 @@ details.sp-fold[open] > summary::after, details.fl-fold[open] > summary::after {
 .sp-side span { color: var(--muted); font-size: 13px; flex: 1; }
 .sp-side b { font-size: 18px; font-variant-numeric: tabular-nums; }
 .sp-side small { color: var(--muted); font-size: 11px; }
+/* the step chart's metric switch (2026-11-29, "nech viem prepínať") */
+.sp-met { margin: 2px 0 10px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 5px; }
+.sp-met::-webkit-scrollbar { display: none; }
+.sp-met button { flex: none; padding: 6px 10px; font-size: 12.5px; }
+.sp-mv[hidden] { display: none; }
+.sp-curve + .sp-tab { margin-top: 14px; }
