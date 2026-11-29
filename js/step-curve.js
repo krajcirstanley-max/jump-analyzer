@@ -23,7 +23,9 @@ export function stepChartHtml(rows, { how = '', sum = null } = {}) {
   // one bigger curve (2026-11-29: "namiesto stĺpcov krivka, tým pádom nemusí byť nič pod tým a vie to byť
   // väčšie; na zemi každý krok netreba"): each step a dot, a thin line through them, the bold line the
   // mean of 4 steps (two of each leg)
-  const P = rows.filter(p => Number.isFinite(p.freq) && Number.isFinite(p.contact)).map((p, i) => ({ ...p, n: i + 1 }));
+  // a step whose contact was only estimated ("–" in the table) keeps its dot, not its contact
+  const P = rows.filter(p => Number.isFinite(p.freq)).map((p, i) => ({ ...p, n: i + 1 }));
+  const cMean = list => mean(list.map(p => p.contact).filter(Number.isFinite));
   if (P.length < 4) return '';
   const bySpeed = P.every(p => p.speed != null && p.at != null);
   const val = p => (bySpeed ? p.speed : p.freq), unit = bySpeed ? 'm/s' : 'kr/s';
@@ -59,7 +61,7 @@ export function stepChartHtml(rows, { how = '', sum = null } = {}) {
   const [a0, a1] = pre.length >= 2 && timed.length >= 2 ? [pre, timed] : [P.slice(0, 4), P.slice(-4)];
   const where = pre.length >= 2 && timed.length >= 2 ? ['pred Freelapom', 'v úseku Freelapu'] : ['prvé 4 kroky', 'posledné 4'];
   const fmt = list => (bySpeed ? n1(mean(list.map(val))) : n2(rateOf(list)));
-  const line = sum ?? `${bySpeed ? 'Rýchlosť' : 'Frekvencia'} ${where[0]} <b>${fmt(a0)}</b>, ${where[1]} <b>${fmt(a1)}</b> ${unit} · na zemi <b>${Math.round(mean(a0.map(p => p.contact)) * 1000)}</b> → <b>${Math.round(mean(a1.map(p => p.contact)) * 1000)}</b> ms`;
+  const line = sum ?? `${bySpeed ? 'Rýchlosť' : 'Frekvencia'} ${where[0]} <b>${fmt(a0)}</b>, ${where[1]} <b>${fmt(a1)}</b> ${unit} · na zemi <b>${Math.round(cMean(a0) * 1000)}</b> → <b>${Math.round(cMean(a1) * 1000)}</b> ms`;
   return `<div class="sp-curve"><p class="sp-lb">${bySpeed ? 'Rýchlosť, m/s' : 'Frekvencia, kr/s'} · bodka = krok, hrubá čiara = priemer 4 krokov</p>
     <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Každý krok">${grid.join('')}${gateSvg}${thin}${dots}${bold}</svg>
     <p class="sp-lb">${line}</p>
@@ -68,13 +70,13 @@ export function stepChartHtml(rows, { how = '', sum = null } = {}) {
 
 // A sprint's analysis (sprint.js): its steps as chart rows.
 export function stepCurveHtml(a) {
-  const S = (a.steps ?? []).map((s, i) => ({ ...s, no: i + 1 })).filter(s => Number.isFinite(s.step) && Number.isFinite(s.contact));
+  const S = (a.steps ?? []).map((s, i) => ({ ...s, no: i + 1 })).filter(s => Number.isFinite(s.step));
   const usual = S.map(s => s.step).sort((x, y) => x - y)[Math.floor(S.length / 2)];
   const rows = S.filter(s => s.step <= 1.5 * usual)   // a step spanning a lost one is not a step
-    .map(s => ({ at: s.at ?? null, freq: 1 / s.step, contact: s.contact, speed: s.length != null ? s.length / s.step : null, pre: !!s.pre, no: s.no }));
+    .map(s => ({ at: s.at ?? null, freq: 1 / s.step, contact: s.estContact ? null : s.contact, speed: s.length != null ? s.length / s.step : null, pre: !!s.pre, no: s.no }));
   const pre = rows.some(p => p.pre), bySpeed = rows.length > 0 && rows.every(p => p.speed != null && p.at != null);
   // an acceleration says what its cards say: the analysis' own start-to-end rate and contact
-  const preRows = rows.filter(p => p.pre), preC = preRows.map(p => p.contact);
+  const preRows = rows.filter(p => p.pre), preC = preRows.map(p => p.contact).filter(Number.isFinite);
   const sum = !pre && !bySpeed && a.kind === 'accel' && a.freqFrom != null && a.contactFrom != null
     ? `Frekvencia prvé 4 kroky <b>${n2(a.freqFrom)}</b>, posledné 4 <b>${n2(a.freqTo)}</b> kr/s · na zemi <b>${Math.round(a.contactFrom * 1000)}</b> → <b>${Math.round(a.contactTo * 1000)}</b> ms`
     : pre && preRows.length >= 2 && a.freq != null && a.contact != null

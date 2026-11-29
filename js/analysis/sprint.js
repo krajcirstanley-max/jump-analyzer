@@ -590,7 +590,10 @@ export function analyzeSprint(video, run, { mode = null, who = null, height = nu
     const full = all.filter(s => s.step), fin = video.finishAt, lap = run?.lap ?? null;
     const heard = fin != null && lap != null;
     const bySeg = list => Object.values(Object.groupBy(list, s => s.seg)).sort((x, y) => y.length - x.length)[0] ?? [];
-    const timed = bySeg(heard ? full.filter(s => s.td >= fin - lap - 0.05 && s.td + s.step <= fin + 0.12) : []);
+    // a step is in the timed stretch when its middle is (2026-11-29, Miška's run-up: 20 m in 2.29 s at
+    // 4.0 kr/s is 9 steps, the table showed 8; the step over the first gate, three quarters inside, was
+    // put before Freelap). The same rule legOf uses for the 10 m a step belongs to.
+    const timed = bySeg(heard ? full.filter(s => s.td + s.step / 2 >= fin - lap && s.td + s.step / 2 < fin) : []);
     if (heard && timed.length < 3) return { ...out, steps: [], tooFew: true, zoneFrom: 'freelap', legStats: legs.map(l => ({ time: l, speed: r3(10 / l), stepLength: null })), sides: sidesOf([]) };
     const zone = heard ? timed : flyZone(bySeg(full), lap);
     out.zoneFrom = heard ? 'freelap' : 'steps';
