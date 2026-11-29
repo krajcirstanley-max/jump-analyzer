@@ -118,11 +118,14 @@ export function resultHtml(rec, a, run, runs, athletes, { extra = 0, others = []
     </section>
     ${adv.then.length ? `<section class="card coach"><h2>Potom</h2>${adv.then.map(t => `<article class="fix"><h3>${esc(t.title)}</h3><p>${esc(t.body)}</p></article>`).join('')}</section>` : ''}` : '';
   const ask = canAsk ? `<button class="btn primary sp-ask" data-sp-ask="${esc(rec.id)}">Opýtaj sa na tento beh</button>` : '';
+  // times typed by hand stay editable (2026-11-29: the form went away after the first time, so a
+  // second 10 m could never be added)
+  const hand = String(run?.key ?? '').startsWith('hand:');
   const split = a.kind === 'fly' && a.contact && a.flight ? Math.round((100 * a.contact) / (a.contact + a.flight)) : null;
   const overview = `<section class="card sp-card"><p class="sp-bar-top"><span>Šprint</span><span>${rec.at ? esc(when(rec.at)) : ''}</span></p>
     <h2>${title}</h2>
-    <p class="sp-chips">${run ? '' : `<button class="sp-chip" data-sp-kind="${a.kind === 'accel' ? 'fly' : 'accel'}">${a.kind === 'accel' ? 'Akcel' : 'Fly'} ⇄</button>`}${a.legs.length ? `<span class="sp-chip">${a.legs.length} úseky × 10 m</span>` : ''}${a.kind === 'accel' && rec.video.start?.estimated ? '<span class="sp-note">štart z rúk</span>' : ''}</p>
-    ${run ? `<div class="sp-g2">${legCards}</div>${a.kind === 'accel' ? accelCurveHtml(a.legs, a.who) : ''}` : `<p class="banner warn">K videu sa nenašiel čas z Freelapu. Bez neho sú tu len kroky, kontakty a frekvencia.</p>
+    <p class="sp-chips">${run ? '' : `<button class="sp-chip" data-sp-kind="${a.kind === 'accel' ? 'fly' : 'accel'}">${a.kind === 'accel' ? 'Akcel' : 'Fly'} ⇄</button>`}${a.legs.length ? `<span class="sp-chip">${a.legs.length} ${a.legs.length === 1 ? 'úsek' : a.legs.length < 5 ? 'úseky' : 'úsekov'} × 10 m</span>` : ''}${a.kind === 'accel' && rec.video.start?.estimated ? '<span class="sp-note">štart z rúk</span>' : ''}</p>
+    ${run ? `<div class="sp-g2">${legCards}</div>${a.kind === 'accel' ? accelCurveHtml(a.legs, a.who) : ''}${hand ? legsFormHtml(run.legs ?? [], { extra, attr: 'data-sl', title: 'Časy zadané ručne · uprav alebo doplň ďalších 10 m' }) : ''}` : `<p class="banner warn">K videu sa nenašiel čas z Freelapu. Bez neho sú tu len kroky, kontakty a frekvencia.</p>
     ${legsFormHtml([], { extra, attr: 'data-sl', title: 'Doplň časy z Freelapu, úseky po 10 m' })}`}
     <div class="sp-g3">${trio.map(([l, v, u]) => `<div class="sp-cd"><p class="sp-lb">${l}</p><p class="sp-mid">${v}</p><p class="sp-lb">${u}</p></div>`).join('')}</div>
     ${split != null ? `<div class="sp-cd"><p class="sp-lb">Jeden krok · ${n3(a.stepTime)} s</p><div class="sp-split"><span style="width:${split}%"></span></div><p class="sp-lb">na zemi ${split} % · vo vzduchu ${100 - split} %</p></div>` : ''}
@@ -534,7 +537,13 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
     }
     // splits typed for a video Freelap did not time: they become its run
     if (e.target.closest('[data-sl-add]')) { slExtra++; draw(); return; }
-    if (e.target.closest('[data-sl-del]')) { slExtra = Math.max(0, slExtra - 1); draw(); return; }
+    if (e.target.closest('[data-sl-del]')) {
+      const rec = current && load().find(r => r.id === current), legs = rec?.run?.legs ?? [];
+      // no empty field left to take away: the last typed 10 m goes
+      if (!slExtra && String(rec?.runKey ?? '').startsWith('hand:') && legs.length > 1 && freelap?.addTyped) saveTyped(rec, legs.slice(0, -1));
+      else { slExtra = Math.max(0, slExtra - 1); draw(); }
+      return;
+    }
     const o = e.target.closest('[data-sp-open]');
     if (o) { current = o.dataset.spOpen === current ? null : o.dataset.spOpen; draw(); if (current && cloudReady()) rerunOld(current); root.scrollIntoView?.({ behavior: 'smooth' }); return; }
     // "Znovu analyzovať": the stored clip to the server as a new job (fresh), the old numbers stay on
@@ -566,13 +575,16 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
     if (e.target.matches('[data-sl]') && current && freelap?.addTyped) {
       const legs = readLegs(root, 'data-sl'), rec = load().find(r => r.id === current);
       if (!legs || !rec) return;
-      const run = freelap.addTyped({ who: rec.who ?? rec.video?.who?.id ?? getAthlete()?.id ?? null, at: rec.at, legs });
-      if (!run) return;
-      slExtra = 0;
-      patch(current, x => { x.runKey = run.key; x.run = run; x.noFreelap = undefined; });
-      draw(); onDone(load().find(r => r.id === current), { quiet: true });
+      saveTyped(rec, legs);
     }
   });
+  function saveTyped(rec, legs) {
+    const run = freelap.addTyped({ who: rec.who ?? rec.video?.who?.id ?? getAthlete()?.id ?? null, at: rec.at, legs });
+    if (!run) return;
+    slExtra = 0;
+    patch(rec.id, x => { x.runKey = run.key; x.run = run; x.noFreelap = undefined; });
+    draw(); onDone(load().find(r => r.id === rec.id), { quiet: true });
+  }
 
   // localhost only: lets a developer render a stored result without a server run
   if (['localhost', '127.0.0.1'].includes(globalThis.location?.hostname)) globalThis.__sprintShow = rec => { const list = load(); list.unshift(rec); store(list); current = rec.id; draw(); };

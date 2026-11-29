@@ -395,7 +395,8 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
     if (r.edited) run0.edited = true;
     const i = reps.findIndex(x => x.key === run0.key);
     if (i >= 0) {
-      if (run0.legs.length <= (reps[i].legs?.length ?? 0)) { if (run0.raw && !reps[i].raw) { reps[i] = { ...reps[i], raw: run0.raw }; save(); } return reps[i]; }
+      // a run typed by hand takes every edit (a time corrected, a 10 m added or taken off); a heard one only grows
+      if (!r.edited && run0.legs.length <= (reps[i].legs?.length ?? 0)) { if (run0.raw && !reps[i].raw) { reps[i] = { ...reps[i], raw: run0.raw }; save(); } return reps[i]; }
       reps[i] = { ...reps[i], lap: run0.lap, legs: run0.legs, ...(run0.raw && !reps[i].raw ? { raw: run0.raw } : {}) };
     } else {
       open = sessionFor(open, run0.at); store(SESSION_KEY, open);
