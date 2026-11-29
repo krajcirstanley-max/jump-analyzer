@@ -28,9 +28,13 @@ export function jumpSummary(r, athletes) {
   };
 }
 
+// a sprint set to Rozbeh counts as a run-up in the lists and the filter (Stanley 2026-11-29: "zmenil som
+// šprint na rozbeh, ale vo filtri mi ho neukáže ako rozbeh"); it still opens as the sprint it was filmed as
+const shownKind = it => (it.kind === 'sprint' && it.mode === 'rozbeh' ? 'rozbeh' : it.kind);
+
 export function itemHtml(it, { showTime = true } = {}) {
   return `<button class="feed-item" data-item="${esc(it.kind)}" data-id="${esc(it.id)}" data-who="${esc(it.who ?? '')}">
-    <span class="feed-ic k-${it.kind}">${LABEL[it.kind]}</span>
+    <span class="feed-ic k-${shownKind(it)}">${LABEL[shownKind(it)]}</span>
     <span class="feed-t"><b>${esc(it.title)}</b><small>${showTime ? `${hm(it.at)}${it.air || it.sub ? ' · ' : ''}` : ''}${it.air ? `<b class="feed-air">${esc(it.air)}</b>${it.sub ? ' · ' : ''}` : ''}${esc(it.sub)}</small></span>
     <span class="feed-v">${esc(it.value)}<small>${esc(it.valueSub)}</small></span></button>`;
 }
@@ -44,7 +48,7 @@ export function whoBarHtml(athletes, who, picking = false) {
 
 // All analyses, newest first; filter: 'all' | 'skok' | 'sprint' | 'rsi'; who: an athlete or '' for both.
 export function listHtml(items, filter = 'all', dayExtra = null, who = '') {
-  const list = items.filter(it => (filter === 'all' || it.kind === filter) && (!who || it.who === who)).sort((a, b) => b.at - a.at);
+  const list = items.filter(it => (filter === 'all' || shownKind(it) === filter) && (!who || it.who === who)).sort((a, b) => b.at - a.at);
   if (!list.length) return '<p class="note">Zatiaľ tu nič nie je.</p>';
   let day = '', out = '';
   for (const it of list) {

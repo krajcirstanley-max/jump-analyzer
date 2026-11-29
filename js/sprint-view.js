@@ -695,7 +695,7 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
       const steps = cleanSteps((rec.video.steps ?? []).filter(x => x.contact != null), { accel: k === 'accel' && !!rec.video.start, fps: rec.video.fps ?? 120 });
       const contact = steps.length ? steps.reduce((a, x) => a + (x.contact ?? 0), 0) / steps.length : null;
       return {
-        kind: 'sprint', id: rec.id, at: rec.at, who,
+        kind: 'sprint', id: rec.id, at: rec.at, who, mode: k,
         title: `${athletes[who]?.name ?? ''}${who ? ' · ' : ''}${k === 'rozbeh' ? `rozbeh${run?.steps ? ` ${run.steps} kr.` : ''}` : `${k === 'accel' ? 'akcel' : 'letmých'}${runMetres(run) ? ` ${(run.from ?? 0) + runMetres(run)} m` : ''}`}`,
         sub: run ? (run.legs.length > 1 || run.from ? [...Array(Math.round((run.from ?? 0) / 10)).fill('–'), ...run.legs.map(n2)].join(' + ') : 'Freelap') : `zem ${contact != null ? n3(contact) : '–'} s · bez Freelapu`,
         value: run ? n2(run.lap) : `${steps.length}`, valueSub: run ? 's' : 'krokov',
