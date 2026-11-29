@@ -499,7 +499,7 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
   // ---------- list line ----------
   function summary(rec) {
     const name = athletes[rec.who]?.name ?? '';
-    const at = rec.pending || rec.error ? rec.at : rec.recordedAt ?? rec.at;
+    const at = rec.recordedAt ?? rec.at;   // when it was filmed, also while waiting or failed (2026-11-29)
     if (rec.pending || rec.error) return { kind: 'rozbeh', id: rec.id, who: rec.who, at, title: `Rozbeh · ${rec.file ?? ''}`, sub: rec.error ? 'nepodarilo sa · ťukni a skús znova' : rec.stage ?? 'analýza beží…', value: rec.error ? '!' : '…', valueSub: '' };
     const s = splitsWithVideo(runOf(rec)?.legs, rec.videoSplits);
     const n = runOf(rec)?.steps, steps = n ? ` ${n} kr.` : '';

@@ -29,7 +29,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.38.0';
+const APP_VERSION = '0.38.1';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1340,7 +1340,7 @@ async function pickBatch() {
     let file;
     try {
       const blob = await (await fetch(globalThis.Capacitor.convertFileSrc(f.path))).blob();
-      file = withPath(new File([blob], f.name || `video-${Date.now()}.mov`, { type: blob.type || 'video/quicktime', lastModified: Date.now() }), f.path);
+      file = withPath(new File([blob], f.name || `video-${Date.now()}.mov`, { type: blob.type || 'video/quicktime', lastModified: f.recordedAt || Date.now() }), f.path);
     } catch (err) { trainProgress(`Video ${f.name ?? ''} sa nepodarilo otvoriť.`); continue; }
     // Sprint and RSI take one upload at a time and drop a second one while busy (2026-11-17: of
     // several drop jumps picked at once only the first was analysed), so each waits its turn.
@@ -1366,12 +1366,12 @@ async function pickBatch() {
     // a stored clip leaves memory until its turn: a big batch held every video in memory at once
     for (const f of rest) {
       let file = null;
-      try { const blob = await (await fetch(globalThis.Capacitor.convertFileSrc(f.path))).blob(); file = withPath(new File([blob], f.name || `video-${Date.now()}.mov`, { type: blob.type || 'video/quicktime', lastModified: Date.now() }), f.path); }
+      try { const blob = await (await fetch(globalThis.Capacitor.convertFileSrc(f.path))).blob(); file = withPath(new File([blob], f.name || `video-${Date.now()}.mov`, { type: blob.type || 'video/quicktime', lastModified: f.recordedAt || Date.now() }), f.path); }
       catch { bgStatus(`Video ${f.name ?? ''} sa nepodarilo otvoriť.`); }
       const w = file && await waitInBackground(file, pickedFor);
       background.delete(`wait:${f.name}:${f.size}`);
       // stored and listed: the clip leaves memory until its turn and is read again from the picked file
-      if (w) { w.path = f.path; w.name = file.name; w.file = null; background.set(w.id, null); ready.push(w); }
+      if (w) { w.path = f.path; w.name = file.name; w.recordedAt = f.recordedAt; w.file = null; background.set(w.id, null); ready.push(w); }
     }
     bgStatus();
     await runQueue(ready);
@@ -1386,7 +1386,7 @@ async function runQueue(list) {
       background.delete(w.id);
       let file = w.file;
       if (!file && w.path) {
-        try { const blob = await (await fetch(globalThis.Capacitor.convertFileSrc(w.path))).blob(); file = withPath(new File([blob], w.name || 'video.mov', { type: blob.type || 'video/quicktime', lastModified: Date.now() }), w.path); }
+        try { const blob = await (await fetch(globalThis.Capacitor.convertFileSrc(w.path))).blob(); file = withPath(new File([blob], w.name || 'video.mov', { type: blob.type || 'video/quicktime', lastModified: w.recordedAt || Date.now() }), w.path); }
         catch { bgStatus(`Video ${w.name ?? ''} sa nepodarilo otvoriť.`); continue; }
       }
       await cloudJumpInBackground(file, w.clip, w.athlete);

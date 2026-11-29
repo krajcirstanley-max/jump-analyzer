@@ -427,7 +427,8 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     let pid = retry?.id ?? null, pwho = retry?.who ?? who.id;
     if (!pid) {
       pid = `rsi${Date.now()}`;
-      const pend = { id: pid, at: new Date().toISOString(), file: file?.name ?? '', pending: true, stage: 'Nahrávam video', hasClip: false, jumps: [], standing: [] };
+      const pend = { id: pid, at: new Date(file?.lastModified || Date.now()).toISOString(),   // filmed, not uploaded (2026-11-29)
+        file: file?.name ?? '', pending: true, stage: 'Nahrávam video', hasClip: false, jumps: [], standing: [] };
       const list = load(pwho); list.push(pend); put(pwho, list);
       if (saveClip) saveClip(pid, file).then(() => { const x = patch(pwho, pid, r => { r.hasClip = true; }); if (x && current?.rec.id === pid) show(x, pwho); }).catch(() => {});
       // a later clip of several picked at once waits in the list: the screen keeps the one being watched

@@ -1183,7 +1183,11 @@ final class GalleryPickerDelegate: NSObject, PHPickerViewControllerDelegate {
                 let dst = FileManager.default.temporaryDirectory.appendingPathComponent("pick-\(UUID().uuidString).\(ext)")
                 do {
                     try FileManager.default.copyItem(at: url, to: dst)
-                    lock.lock(); files[i] = ["path": dst.path, "name": url.lastPathComponent]; lock.unlock()
+                    // when it was filmed (the clip's own date), so a run still waiting for its analysis or
+                    // one that failed shows that time, not the upload's (2026-11-29)
+                    var f: [String: Any] = ["path": dst.path, "name": url.lastPathComponent]
+                    if let d = AVURLAsset(url: dst).creationDate?.dateValue { f["recordedAt"] = Int(d.timeIntervalSince1970 * 1000) }
+                    lock.lock(); files[i] = f; lock.unlock()
                 } catch { lock.lock(); failure = error.localizedDescription; lock.unlock() }
             }
         }
