@@ -79,7 +79,7 @@ function stepsHtml(a) {
     return `${head}<div class="sp-row sp-num"><span class="sp-i">${i + 1}</span><span class="sp-f">${FOOT[s.foot]}</span>
       <span class="sp-n">${s.estContact ? '–' : ms(s.contact)}</span><span class="sp-n">${s.flight != null && !s.estFlight ? ms(s.flight) : '–'}</span><span class="sp-n">${s.freq != null ? n2(s.freq) : '–'}</span>${metres ? `<span class="sp-n">${s.length != null ? n2(s.length) : '–'}</span>` : ''}${speeds ? `<span class="sp-n">${s.speed != null ? n1(s.speed) : '–'}</span>` : ''}</div>`;
   }).join('');
-  return `<div class="sp-tab"><div class="sp-row sp-num sp-head"><span class="sp-i">krok</span><span class="sp-f"></span><span class="sp-n">zem ms</span><span class="sp-n">let ms</span><span class="sp-n">kr/s</span>${metres ? '<span class="sp-n">krok m*</span>' : ''}${speeds ? '<span class="sp-n">m/s</span>' : ''}</div>${rows}</div>`;
+  return `<div class="sp-tab"><div class="sp-row sp-num sp-head"><span class="sp-i">krok</span><span class="sp-f"></span><span class="sp-n">zem ms</span><span class="sp-n">let ms</span><span class="sp-n">kr/s</span>${metres ? '<span class="sp-n">krok m</span>' : ''}${speeds ? '<span class="sp-n">m/s</span>' : ''}</div>${rows}</div>`;
 }
 
 function sidesHtml(a) {
@@ -169,7 +169,7 @@ export function resultHtml(rec, a, run, runs, athletes, { vals = null, others = 
   // the chart and, right under it, the table in one section (2026-11-29: "tie kroky nech sú priamo pod tým")
   const steps = `<section class="card sp-card"><h2>Každý krok · ${a.steps.length}${upAll > a.steps.length ? ` z ${upAll}` : ''}${a.distance && a.mode !== 'rozbeh' ? ` do ${a.distance} m` : ''}</h2>
     ${clear}${outside}${curve}${a.steps.length ? stepsHtml(a) : ''}${shorter}${sidesHtml(a)}
-    <p class="sp-lb">${a.kind === 'accel' && a.fit ? 'Dĺžky krokov 1–4 ±0,15 m, od 5. ±0,05 m. ' : ''}Zem a let ±10 ms, frekvencia jedného kroku ±0,13 kr/s (snímka videa). *Dĺžka kroku nie je zmeraná: je to rýchlosť desiatky z Freelapu × čas kroku.${few}</p></section>`;
+    <p class="sp-lb">${a.kind === 'accel' && a.fit ? 'Dĺžky krokov 1–4 ±0,15 m, od 5. ±0,05 m. ' : ''}Zem a let ±10 ms. Frekvencia a dĺžka jedného kroku ±5 %, za desiatku presnejšie.${few}</p></section>`;
   const video = rec.hasClip ? `<section class="card sp-card sp-video"><div class="sp-vbox" data-clip="${esc(rec.id)}"><p class="note">Načítavam video…</p></div>
     <div class="filt sp-rate"><button data-rate="1" class="on">1×</button><button data-rate="0.5">½×</button><button data-rate="0.25">¼×</button><button data-rate="0.1">⅒×</button></div></section>`
     : '<section class="card sp-card"><p class="note">Video sa k rozboru ukladá od verzie 0.9. Pri starších rozboroch ostalo len vo Fotkách.</p></section>';
