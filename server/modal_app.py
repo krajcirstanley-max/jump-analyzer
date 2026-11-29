@@ -110,6 +110,9 @@ chat_image = (
 )
 if (ROOT / "server/knowledge.md").exists():
     chat_image = chat_image.add_local_file(ROOT / "server/knowledge.md", "/app/server/knowledge.md")
+# the whole training's coach: training rules, this week, the newest log, load and fatigue (same build)
+if (ROOT / "server/knowledge-session.md").exists():
+    chat_image = chat_image.add_local_file(ROOT / "server/knowledge-session.md", "/app/server/knowledge-session.md")
 
 # "Video z tréningu": a CPU container draws the story the app wrote (server/recap_render.py), with
 # open fonts (OFL, server/fonts) and one track from the music library (server/make_music.py).
@@ -256,7 +259,7 @@ def ask(owner, payload):
     from chat import answer
     from worker import claude_token_for
 
-    k = Path("/app/server/knowledge.md")
+    k = Path("/app/server/knowledge-session.md" if isinstance(payload, dict) and payload.get("session") is not None else "/app/server/knowledge.md")
     return answer(payload, claude_token_for(owner, os.environ.get("JUMP_CLAUDE_TOKENS")), k.read_text() if k.exists() else "")
 
 

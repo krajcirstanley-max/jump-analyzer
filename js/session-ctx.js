@@ -20,6 +20,28 @@ const nums = (o, depth = 0) => {
   return out;
 };
 
+// The day's load per athlete (Stanley, 2026-11-29: "aj CNS fatigue"): metres run flying and from a
+// standing start (each counted separately, as the athletes' ranges are: fly 50-150 m without the run-in,
+// accel 200-300 m), full run-ups, jumps, drop-jump contacts. From the rows' own titles, so earlier days
+// count the same way.
+export function loadOf(items, day, rsiRecords = []) {
+  const out = {};
+  for (const it of items) {
+    if (dayKey(it.at) !== day || !it.who) continue;
+    const o = out[it.who] ??= { letmoM: 0, letmoBehov: 0, akcelM: 0, akcelBehov: 0, sprintBezDlzky: 0, rozbehy: 0, skoky: 0, odrazyKontakty: 0 };
+    const t = it.title ?? '', m = +(t.match(/(\d+) m\b/)?.[1] ?? 0);
+    if (it.kind === 'sprint') {
+      if (/akcel/.test(t)) { o.akcelM += m; o.akcelBehov++; if (!m) o.sprintBezDlzky++; }
+      else if (/letm/.test(t)) { o.letmoM += m; o.letmoBehov++; if (!m) o.sprintBezDlzky++; }
+      else if (/rozbeh/.test(t)) o.rozbehy++;
+      else o.sprintBezDlzky++;
+    } else if (it.kind === 'rozbeh') o.rozbehy++;
+    else if (it.kind === 'skok') o.skoky++;
+    else if (it.kind === 'rsi') o.odrazyKontakty += rsiRecords.find(r => r.rec.id === it.id)?.rec?.jumps?.length ?? 0;
+  }
+  return out;
+}
+
 // items: the feed rows (kind, id, who, at, title, sub, value, valueSub); attempts: the stored jumps of
 // both athletes; views: { sprint, rozbeh, rsi, freelap }.
 export function sessionContext(day, { items, attempts, views, athletes, profiles = {}, earlierDays = 6 }) {
@@ -53,11 +75,14 @@ export function sessionContext(day, { items, attempts, views, athletes, profiles
     .sort((a, b) => a.at - b.at).map(r => ({ cas: hm(r.at), kto: athletes[r.who]?.name ?? r.chip ?? null, druh: r.type ?? null, spolu: r.lap, desiatky: r.legs }));
   // earlier training days, newest first: their rows as the lists show them
   const days = [...new Set(items.map(it => dayKey(it.at)).filter(d => d < day))].sort().reverse().slice(0, earlierDays);
-  const earlier = days.map(d => ({ den: d, riadky: items.filter(it => dayKey(it.at) === d).sort((a, b) => a.at - b.at)
+  const rsiRecs = views.rsi.records();
+  const named = l => Object.fromEntries(Object.entries(l).map(([k, v]) => [athletes[k]?.name ?? k, v]));
+  const earlier = days.map(d => ({ den: d, zataz: named(loadOf(items, d, rsiRecs)), riadky: items.filter(it => dayKey(it.at) === d).sort((a, b) => a.at - b.at)
     .map(it => `${hm(it.at)} ${it.title}${it.sub ? ` · ${it.sub}` : ''}${it.value && it.value !== '–' ? ` · ${it.value}${it.valueSub ? ` ${it.valueSub}` : ''}` : ''}`) }));
   return {
     den: day,
     atleti: [...who].map(a => ({ meno: athletes[a]?.name, pohlavie: athletes[a]?.sex, vyskaCm: athletes[a]?.height, osobak: profiles[a]?.pb ?? null, ciel: athletes[a]?.goal ?? null })),
+    zataz: named(loadOf(items, day, rsiRecs)),
     trening: entries, freelapBezVidea: freelap, predosleTreningy: earlier,
   };
 }

@@ -6,5 +6,6 @@ models/*.onnx
 server/.app-tokens.txt
 www/
 server/knowledge.md
+server/knowledge-session.md
 build/
 ios/App/buildsim/

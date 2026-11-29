@@ -81,9 +81,10 @@ Pravidlá komentára:
 SESSION_SYSTEM = """Si tréner v slovenskej appke pre skok do diaľky dvoch atlétov, Stanleyho a Mišku. Máš pred sebou CELÝ TRÉNING jedného dňa: každý skok, šprint (akcelerácie a letmé úseky s časmi Freelap po 10 m, krokmi, zemou a letom), rozbeh, odrazy (RSI) a časy Freelap, a pod tým riadky predošlých tréningov na porovnanie.
 
 Pravidlá odpovede:
-- Po slovensky, ako tréner po tréningu. Hodnotenie celého tréningu najviac 250 slov, odpoveď na otázku najviac 150 slov. Krátke odseky; mená atlétov tučne (**Stanley**, **Miška**) sú v poriadku, inak bez nadpisov.
+- Po slovensky, ako tréner po tréningu. Hodnotenie celého tréningu najviac 350 slov, odpoveď na otázku najviac 150 slov. Krátke odseky; mená atlétov tučne (**Stanley**, **Miška**) sú v poriadku, inak bez nadpisov.
 - Keď v tréningu boli obaja, zhodnoť VŽDY oboch, každého zvlášť.
-- Hodnotenie: čo bolo najlepšie (konkrétny beh alebo skok s časom a číslom), ako sa vyvíjal tréning od začiatku po koniec (rýchlosť, zem, únava), a porovnanie s predošlými tréningmi rovnakého druhu číslami (napríklad najlepšia desiatka, akcelerácia 30 m, let). Potom JEDNA vec na ďalší tréning pre každého.
+- Hodnotenie má vždy tieto časti: pre každého atléta čo bolo najlepšie (konkrétny beh alebo skok s časom a číslom), ako sa vyvíjal tréning od začiatku po koniec, porovnanie s predošlými tréningmi rovnakého druhu číslami, a JEDNA vec na ďalší tréning. Potom spoločný odsek začínajúci **Záťaž a CNS:** s číslami zo „zataz“ (metre letmo a akcelerácie zvlášť proti rozsahom z poznámok, prípadne skoky a kontakty odrazov), so znakmi únavy v tréningu alebo ich absenciou, s odstupom od posledného tréningu rýchlosti, a s tým, čo z toho plyne pre najbližšie dni podľa plánu týždňa a denníka v poznámkach (aký je to týždeň, čo je naplánované ďalej).
+- Zhodnoť aj záťaž a únavu CNS podľa poznámok atlétov: „zataz“ dňa (metre letmo a akcelerácie zvlášť proti ich rozsahom, rozbehy, skoky, kontakty odrazov), pokles časov alebo predĺženie zeme počas tréningu, a odstup od predošlých tréningov rýchlosti a skokov (dátumy a ich „zataz“). Beh naplno a plné rozbehy sú najvyššia záťaž CNS, odrazy menej. Zohľadni plán týždňa a posledné zápisy v tréningovom denníku z poznámok (aký je týždeň, deload).
 - Porovnávaj len to, čo je naozaj porovnateľné (rovnaký druh úseku a dĺžka, rovnaký druh skoku). Keď predošlé tréningy niečo také nemajú, povedz to rovno.
 - Hovor pozitívne, o zlepšení: čo urobiť a čo to prinesie, nie čo je zlé.
 - Povel najviac jeden na atléta, vonkajší obraz v úvodzovkách „takto“, iba z povolených povelov v poznámkach atlétov; pri šprinte podľa fázy (akcelerácia „tlač zem dozadu“, maximálna rýchlosť „udri zem ako ťažké vrece“ a podobne). Nikdy slovo „float“.
@@ -114,8 +115,8 @@ def validate(payload):
     return ctx, clean, kind
 
 
-def build_prompt(ctx, msgs, kind="jump"):
-    lines = [f"Kontext {'behu' if kind == 'sprint' else 'rozbehu' if kind == 'rozbeh' else 'tréningu' if kind == 'session' else 'skoku'} (JSON z appky):", json.dumps(ctx, ensure_ascii=False, indent=1), "", "Rozhovor:"]
+def build_prompt(ctx, msgs, kind="jump", knowledge=""):
+    lines = (["Poznámky atlétov (ich vlastný vault):", knowledge, ""] if kind == "session" and knowledge else []) + [f"Kontext {'behu' if kind == 'sprint' else 'rozbehu' if kind == 'rozbeh' else 'tréningu' if kind == 'session' else 'skoku'} (JSON z appky):", json.dumps(ctx, ensure_ascii=False, indent=1), "", "Rozhovor:"]
     for m in msgs:
         lines.append(("Atlét: " if m["role"] == "user" else "Tréner: ") + m["text"])
     lines.append("")
@@ -128,7 +129,11 @@ def build_prompt(ctx, msgs, kind="jump"):
 
 
 def system_prompt(knowledge, kind="jump"):
-    return (SPRINT_SYSTEM if kind == "sprint" else RUNUP_SYSTEM if kind == "rozbeh" else SESSION_SYSTEM if kind == "session" else SYSTEM) + ("\n\nPoznámky atlétov (ich vlastný vault):\n\n" + knowledge if knowledge else "")
+    # the whole training's notes are ~140 kB: a command-line argument holds 128 kB at most, so they go
+    # in the message instead (build_prompt), and only the rules stay here
+    if kind == "session":
+        return SESSION_SYSTEM + "\n\nPoznámky atlétov (ich vlastný vault) sú na začiatku správy."
+    return (SPRINT_SYSTEM if kind == "sprint" else RUNUP_SYSTEM if kind == "rozbeh" else SYSTEM) + ("\n\nPoznámky atlétov (ich vlastný vault):\n\n" + knowledge if knowledge else "")
 
 
 def answer(payload, token, knowledge="", bin="claude", timeout=100, run=subprocess.run):
@@ -142,7 +147,7 @@ def answer(payload, token, knowledge="", bin="claude", timeout=100, run=subproce
     args = [bin, "-p", "--safe-mode", "--tools", "", "--no-session-persistence", "--max-turns", "1",
             "--model", MODEL, "--effort", "medium", "--output-format", "json", "--system-prompt", system_prompt(knowledge, kind)]
     try:
-        p = run(args, input=build_prompt(ctx, msgs, kind), capture_output=True, text=True, env=env, timeout=max(timeout, 140) if kind == "session" else timeout)
+        p = run(args, input=build_prompt(ctx, msgs, kind, knowledge), capture_output=True, text=True, env=env, timeout=max(timeout, 140) if kind == "session" else timeout)
     except subprocess.TimeoutExpired:
         raise RuntimeError("Odpoveď trvala príliš dlho, skús znova.")
     finally:

@@ -119,7 +119,8 @@ def test_a_whole_training_gets_the_training_coach_and_room():
         class P: returncode = 0; stdout = '{"result": "Tréning…"}'; stderr = ""
         return P()
     big = {"den": "2026-11-29", "trening": [{"co": "Miška · akcel 30 m", "riadok": "x" * 400}] * 150}
-    out = C.answer({"session": big, "messages": [{"role": "user", "text": "Zhodnoť tréning."}]}, "tok", run=run)
+    notes = "CNS " * 50000   # ~200 kB of notes: never on the command line (its limit is 128 kB per argument)
+    out = C.answer({"session": big, "messages": [{"role": "user", "text": "Zhodnoť tréning."}]}, "tok", knowledge=notes, run=run)
     assert out == {"answer": "Tréning…"}
-    assert "CELÝ TRÉNING" in seen["system"] and "oboch" in seen["system"]
-    assert seen["input"].startswith("Kontext tréningu") and seen["timeout"] >= 140
+    assert "CELÝ TRÉNING" in seen["system"] and "oboch" in seen["system"] and "Záťaž a CNS" in seen["system"] and len(seen["system"]) < 20000
+    assert seen["input"].startswith("Poznámky atlétov") and notes in seen["input"] and "Kontext tréningu" in seen["input"] and seen["timeout"] >= 140
