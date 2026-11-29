@@ -346,7 +346,9 @@ export async function analyzeSprintClip(engine, { clip, athletes = null, who: kn
   let stage = null, st0 = performance.now();
   const tick = p => { if (p?.stage !== stage) { if (stage) timing[stage] = Math.round(performance.now() - st0); stage = p?.stage; st0 = performance.now(); } onProgress?.(p); };
   try {
-    const res = await runPipeline(frames, engine, { onProgress: tick });
+    // dropWide as for jumps (2026-11-29): a ceiling duct read as a person (0.75 of the width, touching
+    // the top) outscored Miška coming head-on by 2 %, and the run was never posed
+    const res = await runPipeline(frames, engine, { onProgress: tick, dropWide: true });
     if (stage) timing[stage] = Math.round(performance.now() - st0);
     stage = null;
     if (res.error) return { error: 'Vo videu som nenašiel bežca. Skontroluj, či sú v zábere celé nohy.' };

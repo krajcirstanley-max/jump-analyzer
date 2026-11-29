@@ -13,6 +13,11 @@ const OUT = ['-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgba', '
 const probeJson = (clip, args) => JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', ...args, '-of', 'json', clip], { maxBuffer: 64 * 1024 * 1024 }).toString());
 
 // Parses ffprobe's two answers. Kept apart from the exec so tests can feed it text.
+// Frames at the very end ffprobe counts but ffmpeg never outputs (2026-11-29: a sprint clip from the
+// iPhone's gallery, "frame 701 of 702 was not decoded", failed five times). Up to this many missing at
+// the end, the last decoded frame stands in for them; more is a broken clip.
+export const TAIL = 8;
+
 export function parseProbe(stream, packets) {
   let W = +stream.width, H = +stream.height;
   // ffmpeg autorotates on decode, so a ±90 clip comes out with the sides swapped.
@@ -131,8 +136,11 @@ function onDisk(clip, N, SIZE) {
     // the open file for worker threads (they share the process's descriptors); the name is gone
     fd: async () => (await open()).fd,
     async get(i) {
-      if (!(await ready(i))) throw new Error(`frame ${i} of ${N} was not decoded`);
-      return read(i);
+      if (await ready(i)) return read(i);
+      // the clip ended a few frames short of what ffprobe counted: the last whole frame stands in
+      const last = Math.floor(have / SIZE) - 1;
+      if (last >= 0 && i - last <= TAIL) return read(last);
+      throw new Error(`frame ${i} of ${N} was not decoded`);
     },
     async *sequential(from, to, step) {
       for (let i = from; i <= to && await ready(i); i += step) yield { i, rgba: await read(i) };
@@ -169,8 +177,9 @@ function inMemory(clip, N, SIZE) {
   return {
     mode: 'memory',
     async get(i) {
-      if (!(await ready(i))) throw new Error(`frame ${i} of ${N} was not decoded`);
-      return slots[i];
+      if (await ready(i)) return slots[i];
+      if (have > 0 && i - (have - 1) <= TAIL) return slots[have - 1];   // short tail, as on disk
+      throw new Error(`frame ${i} of ${N} was not decoded`);
     },
     async *sequential(from, to, step) {
       for (let i = from; i <= to && await ready(i); i += step) yield { i, rgba: slots[i] };
