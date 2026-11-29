@@ -132,6 +132,10 @@ app = modal.App("jump-analyzer")
 jobs = modal.Dict.from_name("jump-jobs", create_if_missing=True)
 clips = modal.Volume.from_name("jump-clips", create_if_missing=True)
 music = modal.Volume.from_name("jump-music", create_if_missing=True)
+# The athletes' notes for the chat, refreshed from the vault every night on the Mac
+# (tools/refresh-knowledge.mjs, launchd) without a redeploy; the copy baked into the image is the fallback.
+KNOW = "/knowledge"
+knowledge = modal.Volume.from_name("jump-knowledge", create_if_missing=True)
 tokens_secret = modal.Secret.from_name("jump-tokens")
 vapid_secret = modal.Secret.from_name("jump-vapid")
 # JUMP_CLAUDE_TOKENS maps app user to that person's own token; ANTHROPIC_API_KEY is optional.
@@ -254,12 +258,19 @@ def render_recap(rid, owner):
     process_recap(rid, owner, jobs=jobs, clips_dir=CLIPS, reload_clips=clips.reload, commit_clips=clips.commit, music_dir=MUSIC)
 
 
-@app.function(image=chat_image, region="eu", cpu=1.0, memory=2048, secrets=[claude_secret], timeout=150, scaledown_window=600)
+@app.function(image=chat_image, region="eu", cpu=1.0, memory=2048, secrets=[claude_secret], volumes={KNOW: knowledge}, timeout=150, scaledown_window=600)
 def ask(owner, payload):
     from chat import answer
     from worker import claude_token_for
 
-    k = Path("/app/server/knowledge-session.md" if isinstance(payload, dict) and payload.get("session") is not None else "/app/server/knowledge.md")
+    name = "knowledge-session.md" if isinstance(payload, dict) and payload.get("session") is not None else "knowledge.md"
+    try:
+        knowledge.reload()   # last night's notes, also in a container that has been warm since
+    except Exception as e:
+        print("knowledge reload failed:", repr(e)[:120])
+    k = Path(KNOW) / name
+    if not k.exists():
+        k = Path("/app/server") / name
     return answer(payload, claude_token_for(owner, os.environ.get("JUMP_CLAUDE_TOKENS")), k.read_text() if k.exists() else "")
 
 
