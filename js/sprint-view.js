@@ -55,20 +55,31 @@ function camera(cap = globalThis.Capacitor) {
 }
 
 // ---------- Screens ----------
-// Each step: contact and flight as a bar, then the numbers: time on the ground, in the air, the
-// step's frequency (steps per second) and its length (with Freelap only; Stanley, 2026-11-15).
+// Each step in its own row: time on the ground and in the air (ms), the step's frequency and its
+// length (with Freelap only; Stanley, 2026-11-15). The rows sit under a heading per stretch, "Pred
+// Freelapom", "1. desiatka · 1,12 s · 8,9 m/s" (2026-11-29: the old separator lines, ",125" and a
+// cumulative "10 m · Freelap 1,12" between the rows, "vyzerá škaredo").
+const ms = x => Math.round(x * 1000);
+function legName(a, k) {
+  const k0 = (a.from ?? 0) / 10;
+  return a.kind === 'accel' ? `${(k0 + k) * 10}–${(k0 + k) * 10 + 10} m` : `${k0 + k + 1}. desiatka`;
+}
 function stepsHtml(a) {
-  const scale = 520;
   const metres = a.steps.some(s => s.length != null), speeds = a.steps.some(s => s.speed != null);
-  let lastLeg = 0;
+  const seg = (l, r) => `<div class="sp-seg"><b>${l}</b><span>${r}</span></div>`;
+  let at = null;
   const rows = a.steps.map((s, i) => {
-    let sep = '';
-    if (s.pre === undefined && a.steps[i - 1]?.pre) sep = '<div class="sp-sep">Freelap ↓</div>';
-    if (s.leg != null && s.leg > lastLeg) { sep = `<div class="sp-sep">${(lastLeg + 1) * 10} m · Freelap ${n2(a.legs.slice(0, lastLeg + 1).reduce((x, y) => x + y, 0))}</div>`; lastLeg = s.leg; }
-    return `${sep}<div class="sp-row sp-num"><span class="sp-i">${i + 1}.</span><span class="sp-f">${FOOT[s.foot]}</span>
-      <span class="sp-n">${s.estContact ? '–' : n3(s.contact).replace(/^0/, '')}</span><span class="sp-n">${s.flight != null && !s.estFlight ? n3(s.flight).replace(/^0/, '') : '–'}</span><span class="sp-n">${s.freq != null ? n2(s.freq) : '–'}</span>${metres ? `<span class="sp-n">${s.length != null ? n2(s.length) : '–'}</span>` : ''}${speeds ? `<span class="sp-n">${s.speed != null ? n1(s.speed) : '–'}</span>` : ''}</div>`;
+    const here = s.pre ? 'pre' : s.leg ?? null;
+    let head = '';
+    if (here !== at && here != null) {
+      const L = here === 'pre' ? null : a.legStats?.[here];
+      head = here === 'pre' ? seg('Pred Freelapom', 'bez dĺžky kroku') : seg(legName(a, here), L ? `${n2(L.time)} s · ${n1(L.speed)} m/s` : '');
+    }
+    at = here;
+    return `${head}<div class="sp-row sp-num"><span class="sp-i">${i + 1}</span><span class="sp-f">${FOOT[s.foot]}</span>
+      <span class="sp-n">${s.estContact ? '–' : ms(s.contact)}</span><span class="sp-n">${s.flight != null && !s.estFlight ? ms(s.flight) : '–'}</span><span class="sp-n">${s.freq != null ? n2(s.freq) : '–'}</span>${metres ? `<span class="sp-n">${s.length != null ? n2(s.length) : '–'}</span>` : ''}${speeds ? `<span class="sp-n">${s.speed != null ? n1(s.speed) : '–'}</span>` : ''}</div>`;
   }).join('');
-  return `<div class="sp-row sp-num sp-head"><span class="sp-i">krok</span><span class="sp-f"></span><span class="sp-n">zem s</span><span class="sp-n">let s</span><span class="sp-n">kr/s</span>${metres ? '<span class="sp-n">krok m</span>' : ''}${speeds ? '<span class="sp-n">m/s</span>' : ''}</div>${rows}`;
+  return `<div class="sp-tab"><div class="sp-row sp-num sp-head"><span class="sp-i">krok</span><span class="sp-f"></span><span class="sp-n">zem ms</span><span class="sp-n">let ms</span><span class="sp-n">kr/s</span>${metres ? '<span class="sp-n">krok m</span>' : ''}${speeds ? '<span class="sp-n">m/s</span>' : ''}</div>${rows}</div>`;
 }
 
 function sidesHtml(a) {
@@ -76,10 +87,11 @@ function sidesHtml(a) {
   if (!(l.n >= 2 && r.n >= 2)) return '';
   const df = r.flight - l.flight, dc = r.contact - l.contact;
   const big = Math.abs(df) >= 0.015 ? ['letíš', df] : Math.abs(dc) >= 0.015 ? ['si na zemi', dc] : null;
-  const note = big ? `<p class="banner warn">Po ${big[1] > 0 ? 'pravej' : 'ľavej'} ${big[0]} o ${n2(Math.abs(big[1]))} s dlhšie. Zatiaľ ${Math.min(l.n, r.n)} kroky na nohu, over na ďalších behoch.</p>` : '';
-  return `<p class="sp-lb">Ľavá vs pravá</p><div class="sp-g2">
-    <div class="sp-cd"><p class="sp-lb">Ľavá</p><p>zem <b>${n3(l.contact)}</b><br>let po nej <b>${n3(l.flight)}</b></p></div>
-    <div class="sp-cd"><p class="sp-lb">Pravá</p><p>zem <b>${n3(r.contact)}</b><br>let po nej <b>${n3(r.flight)}</b></p></div></div>${note}`;
+  const note = big ? `<p class="banner warn">Po ${big[1] > 0 ? 'pravej' : 'ľavej'} ${big[0]} o ${ms(Math.abs(big[1]))} ms dlhšie. Zatiaľ ${Math.min(l.n, r.n)} kroky na nohu, over na ďalších behoch.</p>` : '';
+  // a run-up's sides are its Freelap steps (sprint.js sidesOf(zone)): said, so they add up with the table
+  const which = a.mode === 'rozbeh' && a.preSteps ? ' · kroky v úseku Freelapu' : '';
+  const side = (name, x) => `<div class="sp-cd"><p class="sp-lb">${name}</p><p class="sp-side"><span>zem</span><b>${ms(x.contact)}</b><small>ms</small></p><p class="sp-side"><span>let po nej</span><b>${ms(x.flight)}</b><small>ms</small></p></div>`;
+  return `<p class="sp-sub">Ľavá vs pravá${which}</p><div class="sp-g2">${side('Ľavá', l)}${side('Pravá', r)}</div>${note}`;
 }
 
 // the athlete's best Freelap 0-10 m from a standing start (the card and the chat use the same one)
@@ -136,15 +148,17 @@ export function resultHtml(rec, a, run, runs, athletes, { vals = null, others = 
     ${split != null ? `<div class="sp-cd"><p class="sp-lb">Jeden krok · ${n3(a.stepTime)} s</p><div class="sp-split"><span style="width:${split}%"></span></div><p class="sp-lb">na zemi ${split} % · vo vzduchu ${100 - split} %</p></div>` : ''}
     ${insight}</section>`;
   // said the way the numbers go (it said "kratšie … dlhšie" whatever they did), in the cards' ms
-  const ms = x => Math.round(x * 1000), way = (f, t, less, more) => (ms(t) < ms(f) ? less : ms(t) > ms(f) ? more : 'rovnako');
+  const way = (f, t, less, more) => (ms(t) < ms(f) ? less : ms(t) > ms(f) ? more : 'rovnako');
   const shorter = a.kind === 'accel' && a.contactFrom && a.contactTo
     ? `<p class="banner ok">Na zemi ${way(a.contactFrom, a.contactTo, 'kratšie', 'dlhšie')} (${ms(a.contactFrom)} → ${ms(a.contactTo)} ms)${a.flightFrom && a.flightTo ? `, vo vzduchu ${way(a.flightFrom, a.flightTo, 'kratšie', 'dlhšie')} (${ms(a.flightFrom)} → ${ms(a.flightTo)} ms)` : ''}, prvé 4 kroky oproti posledným 4.</p>` : '';
   // Only steps seen clearly are shown (a far runner from behind gives impossible ones); say so.
   // Only the measured stretch (2026-11-18: "nikdy nemeriame nábeh"); no advice on how to film. The start
   // and every step are always in the picture (Stanley, same day): steps not found are the analysis's fault.
+  // a run-up has its steps on the Freelap run (18 unless set otherwise); fewer in the table means the clip began later
+  const upAll = a.mode === 'rozbeh' ? run?.steps ?? 18 : 0;
   const timedZone = a.zoneFrom === 'freelap' || (a.kind === 'accel' && run?.lap && (rec.video.start || a.zeroFromFinish != null));
   const clear = a.tooFew ? `<p class="banner warn">${timedZone ? 'Appka v úseku Freelapu nenašla dosť krokov za sebou.' : 'Appka vo videu nenašla dosť krokov za sebou.'} Video je v poriadku, je to chyba rozboru.</p>`
-    : a.mode === 'rozbeh' ? `<p class="note">Všetky kroky rozbehu: ${a.preSteps ? `prvých ${a.preSteps} pred Freelapom (zem, let, frekvencia), potom ` : ''}úsek Freelapu aj s dĺžkou kroku.</p>`
+    : a.mode === 'rozbeh' ? `<p class="note">${upAll > a.steps.length ? `Na videu je posledných ${a.steps.length} z ${upAll} krokov rozbehu` : 'Všetky kroky rozbehu'}: ${a.preSteps ? `${a.preSteps} pred Freelapom (zem, let, frekvencia), potom ` : ''}úsek Freelapu aj s dĺžkou kroku.</p>`
     : timedZone ? `<p class="note">${a.kind === 'accel' ? 'Len kroky od štartu po cieľ Freelapu.' : 'Len kroky v úseku Freelapu, rozbeh pred ním sa nemeria.'}</p>`
     : a.kind === 'fly' ? `<p class="note">Bez času cieľa z Freelapu neviem, kde úsek začal. Ukazujem rovnomerné kroky pred spomalením.</p>` : '';
   const few = !a.tooFew && a.steps.length < 5 ? ' Z mála krokov je frekvencia a dĺžka ±4 %.' : '';
@@ -153,9 +167,9 @@ export function resultHtml(rec, a, run, runs, athletes, { vals = null, others = 
   // design D (2026-11-29): the step table and left vs right folded under one line, opened on a tap
   const curve = stepCurveHtml(a);
   const curveCard = curve ? `<section class="card sp-card"><h2>Krivka krokov</h2>${curve}</section>` : '';
-  const steps = `<section class="card sp-card"><h2>Každý krok · ${a.steps.length}${a.distance && a.mode !== 'rozbeh' ? ` do ${a.distance} m` : ''}</h2>
+  const steps = `<section class="card sp-card"><h2>Každý krok · ${a.steps.length}${upAll > a.steps.length ? ` z ${upAll}` : ''}${a.distance && a.mode !== 'rozbeh' ? ` do ${a.distance} m` : ''}</h2>
     ${clear}${outside}${a.steps.length ? stepsHtml(a) : ''}${shorter}${sidesHtml(a)}
-    <p class="sp-lb">${a.kind === 'accel' && a.fit ? 'Dĺžky krokov 1–4 ±0,15 m, od 5. ±0,05 m. ' : ''}Zem a let ±0,01 s. Frekvencia a dĺžka jedného kroku ±5 %, za desiatku presnejšie.${few}</p></section>`;
+    <p class="sp-lb">${a.kind === 'accel' && a.fit ? 'Dĺžky krokov 1–4 ±0,15 m, od 5. ±0,05 m. ' : ''}Zem a let ±10 ms. Frekvencia a dĺžka jedného kroku ±5 %, za desiatku presnejšie.${few}</p></section>`;
   const video = rec.hasClip ? `<section class="card sp-card sp-video"><div class="sp-vbox" data-clip="${esc(rec.id)}"><p class="note">Načítavam video…</p></div>
     <div class="filt sp-rate"><button data-rate="1" class="on">1×</button><button data-rate="0.5">½×</button><button data-rate="0.25">¼×</button><button data-rate="0.1">⅒×</button></div></section>`
     : '<section class="card sp-card"><p class="note">Video sa k rozboru ukladá od verzie 0.9. Pri starších rozboroch ostalo len vo Fotkách.</p></section>';

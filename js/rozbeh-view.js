@@ -581,16 +581,29 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
     const L = lastSteps(rec);
     if (!L) return '';
     const scale = 420;
-    const CONE = { 21: '21 m · Freelap', 11: '11 m', 6: '6 m' };
+    // a heading per stretch with its Freelap time and speed, ms on the ground and in the air
+    // (2026-11-29, the same table as a sprint's: "vyzerá škaredo" with ",125" and bare cone lines)
+    const sp = L.sp, ms = x => Math.round(x * 1000), t = (s, v) => (s != null ? `${num(s, 2)} s · ${num(v, 1)} m/s` : '');
+    const SEG = {
+      pre: sp ? ['Pred Freelapom', 'bez dĺžky kroku'] : null,
+      21: ['21–11 m', t(sp?.s21_11, sp?.v21_11)],
+      11: sp?.s11_6 != null ? ['11–6 m', t(sp.s11_6, sp.v11_6)] : ['11–1 m', t(sp?.s1_11, sp?.v1_11)],
+      6: ['6–1 m', t(sp?.s6_1, sp?.v6_1)],
+      pen: sp ? null : ['Posledné kroky', ''],
+    };
     let lastZone = null;
-    const rows = L.rows.map(r => `${r.zone !== lastZone && CONE[r.zone] && (lastZone = r.zone) ? `<div class="sp-sep">${CONE[r.zone]}</div>` : ((lastZone = r.zone), '')}<div class="sp-row sp-num rb-row${r.takeoff || r.pen ? ' hl' : ''}"><span class="sp-i">${r.n}.</span><span class="sp-f">${FOOT[r.foot]}</span>
-        <span class="sp-n">${r.contact != null ? n3(r.contact) : '–'}</span><span class="sp-n">${r.takeoff ? 'odraz' : r.air != null ? n3(r.air) : '–'}</span>
-        <span class="sp-n">${r.rate ? num(r.rate, 2) : '–'}</span><span class="sp-n">${r.length ? num(r.length, 2) : '–'}</span></div>`).join('');
+    const rows = L.rows.map(r => {
+      const h = r.zone !== lastZone && SEG[r.zone] ? `<div class="sp-seg"><b>${SEG[r.zone][0]}</b><span>${SEG[r.zone][1]}</span></div>` : '';
+      lastZone = r.zone;
+      return `${h}<div class="sp-row sp-num rb-row${r.takeoff || r.pen ? ' hl' : ''}"><span class="sp-i">${r.n}</span><span class="sp-f">${FOOT[r.foot]}</span>
+        <span class="sp-n">${r.contact != null ? ms(r.contact) : '–'}</span><span class="sp-n">${r.takeoff ? 'odraz' : r.air != null ? ms(r.air) : '–'}</span>
+        <span class="sp-n">${r.rate ? num(r.rate, 2) : '–'}</span><span class="sp-n">${r.length ? num(r.length, 2) : '–'}</span></div>`;
+    }).join('');
     // grey (before the 21 m cone) only where Freelap timed the run-up; without it all steps are alike
     const chart = stepChartHtml(L.rows.filter(r => !r.takeoff && r.rate != null && r.contact != null).map(r => ({ freq: r.rate, contact: r.contact, pre: !!L.sp && r.zone === 'pre', no: r.n })),
       { how: `${L.sp ? 'Sivé sú kroky pred kužeľom 21 m, modré v úseku Freelapu. ' : ''}Kde hrubá čiara stúpa, zrýchľuješ frekvenciou; kde je rovná, držíš. Bodky skáču, lebo sa strieda ľavá a pravá.` });
-    return (chart ? card('Krivka krokov', chart) : '') + card(`Každý krok · rozbeh ${L.total} krokov`, `<div class="sp-row sp-num rb-row sp-head"><span class="sp-i">krok</span><span class="sp-f"></span><span class="sp-n">zem s</span><span class="sp-n">let s</span><span class="sp-n">kr/s</span><span class="sp-n">krok m</span></div>${rows}
-      <p class="note s">Rozbeh ${L.total} krokov${runOf(rec)?.steps ? ' (Freelap)' : ''}: ${L.total} odraz, ${L.total - 1} predposledný. Zem a let ±0,01 s. Dĺžka kroku z rýchlosti Freelapu v úseku${L.sp ? '' : ' (bez Freelapu len z rýchlosti dráhy, ak ju appka zmerala)'}.</p>`);
+    return (chart ? card('Krivka krokov', chart) : '') + card(`Každý krok · rozbeh ${L.total} krokov`, `<div class="sp-tab"><div class="sp-row sp-num rb-row sp-head"><span class="sp-i">krok</span><span class="sp-f"></span><span class="sp-n">zem ms</span><span class="sp-n">let ms</span><span class="sp-n">kr/s</span><span class="sp-n">krok m</span></div>${rows}</div>
+      <p class="note s">Rozbeh ${L.total} krokov${runOf(rec)?.steps ? ' (Freelap)' : ''}: ${L.total} odraz, ${L.total - 1} predposledný. Zem a let ±10 ms. Dĺžka kroku z rýchlosti Freelapu v úseku${L.sp ? '' : ' (bez Freelapu len z rýchlosti dráhy, ak ju appka zmerala)'}.</p>`);
   }
 
   const fiveHtml = rec => fiveCard(runOf(rec)?.legs, rec.fiveM, rec.marks ?? null);

@@ -5,6 +5,8 @@
 // - the speed where the step has a length (inside the Freelap metres: the 10 m's speed times the
 //   step's time, sprint.js; on a run-up the split's speed, rozbeh-view.js): length over time.
 // Steps before the first Freelap gate are grey (rate and contact only), the timed ones blue.
+// The dots' colour is inline: the old chart's `.sp-curve circle` rule painted them all blue, so the grey
+// before Freelap never showed (2026-11-29, "toto nesedí").
 // No number on the points (2026-11-29, "pozri na čísla pri grafe"): labels sat over their neighbours
 // and read as theirs. The numbers under the chart are means of steps, the same ones the cards show;
 // every single value is in the table.
@@ -50,7 +52,7 @@ export function stepChartHtml(rows, { how = '', sum = null } = {}) {
   const gate = pre.length && timed.length ? (cx(pre.at(-1)) + cx(timed[0])) / 2 : null;
   const gateSvg = gate != null ? `<line x1="${gate.toFixed(1)}" x2="${gate.toFixed(1)}" y1="${T}" y2="${H - B}" stroke="var(--muted)" stroke-dasharray="3 3"/><text x="${(gate + 4).toFixed(1)}" y="${T + 10}" font-size="10" fill="var(--muted)">Freelap</text>` : '';
   const thin = `<polyline points="${P.map(p => `${cx(p).toFixed(1)},${Y(val(p)).toFixed(1)}`).join(' ')}" fill="none" stroke="#b9c6f5" stroke-width="1.3" stroke-linejoin="round"/>`;
-  const dots = P.map(p => `<circle cx="${cx(p).toFixed(1)}" cy="${Y(val(p)).toFixed(1)}" r="2.6" fill="${p.pre ? '#a8a8a8' : '#8fa3ef'}"/>`).join('');
+  const dots = P.map(p => `<circle cx="${cx(p).toFixed(1)}" cy="${Y(val(p)).toFixed(1)}" r="2.8" style="fill:${p.pre ? '#a8a8a8' : '#6f88ea'};stroke:none"/>`).join('');
   const avg = P.map((p, i) => (i < 1 || i > P.length - 3 ? null : `${(bySpeed ? X(mean(P.slice(i - 1, i + 3).map(q => q.at))) : X(p.n + 0.5)).toFixed(1)},${Y(bySpeed ? mean(P.slice(i - 1, i + 3).map(val)) : rateOf(P.slice(i - 1, i + 3))).toFixed(1)}`)).filter(Boolean);
   const bold = avg.length >= 2 ? `<polyline points="${avg.join(' ')}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>` : '';
   // the summary: before Freelap vs inside it, else the first 4 steps vs the last 4

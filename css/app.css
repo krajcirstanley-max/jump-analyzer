@@ -870,3 +870,18 @@ details.sp-fold[open] > summary::after, details.fl-fold[open] > summary::after {
 .sp-num .sp-i { width: 34px; } .sp-num .sp-f { width: 20px; }
 .sp-num.sp-head .sp-n { font-size: 11.5px; }
 .sp-num { font-size: 14px; padding: 6px 0; }
+
+/* step table (2026-11-29, "každý krok takto vyzerá škaredo"): a heading per stretch, ms, roomier rows */
+.sp-tab { margin-top: 6px; }
+.sp-tab .sp-num { font-size: 15px; padding: 9px 0; }
+.sp-tab .sp-num.sp-head { font-size: 12px; padding: 4px 0 8px; border-top: 0; color: var(--muted); }
+.sp-tab .sp-i { width: 30px; color: var(--muted); }
+.sp-tab .sp-f { width: 22px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.sp-seg { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 16px 0 6px; font-size: 13px; }
+.sp-seg b { color: var(--accent); font-weight: 650; }
+.sp-seg span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.sp-sub { margin: 22px 0 8px; font-size: 13px; font-weight: 650; color: var(--text); }
+.sp-side { display: flex; align-items: baseline; gap: 4px; margin: 2px 0; }
+.sp-side span { color: var(--muted); font-size: 13px; flex: 1; }
+.sp-side b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.sp-side small { color: var(--muted); font-size: 11px; }
