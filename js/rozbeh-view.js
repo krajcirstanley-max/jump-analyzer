@@ -4,6 +4,7 @@
 // jump job and reads the answer with the same analyzeJump, as a run-through. Freelap gives the
 // splits (cones 1 · 6 · 11 · 21 m from the board), the video the steps and the take-off.
 import { analysisSteps } from './progress-steps.js';
+import { stepChartHtml } from './step-curve.js';
 import { analyzeJump } from './analysis/jump.js';
 import { detectContacts, approachToeOffs } from './analysis/events.js';
 import { NORMS } from './analysis/metrics.js';
@@ -553,15 +554,22 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
     const t1 = sp && Number.isFinite(tTake) ? tTake - 1 / (sp.v6_1 ?? sp.v1_11) : null;
     const t6 = t1 != null && sp.s6_1 != null ? t1 - sp.s6_1 : null;
     const t11 = t1 != null ? t1 - (sp.s1_11 ?? NaN) : null;
-    const inZone = i => (Number.isFinite(t11) ? ts[i] >= t11 - 0.02 : tTake - ts[i] <= 1.25);
-    const speedAt = i => (!sp ? rec.speeds?.pen ?? null : t6 != null && ts[i] < t6 ? sp.v11_6 : sp.v6_1 ?? sp.v1_11);
-    const first = Math.max(0, steps.findIndex((_, i) => inZone(i)));
-    const rows = steps.slice(first).map((st, k) => {
-      const i = first + k, last = i === steps.length - 1;
+    // every step of the run-up since 2026-11-29 ("každý krok vo Freelap dĺžka kroku, kontakt, frekvencia,
+    // let"): the cone a step is past (21, 11, 6 m) gives its split's speed; before the 21 m cone only
+    // time, contact and rate (no metres timed there)
+    const t21 = Number.isFinite(t11) && sp.s21_11 != null ? t11 - sp.s21_11 : null;
+    const zoneOf = i => {
+      if (!sp || !Number.isFinite(t11)) return tTake - ts[i] <= 1.25 ? 'pen' : 'pre';   // no cone in time: the last 1.25 s as before
+      if (ts[i] < t11 - 0.02) return t21 != null && ts[i] >= t21 - 0.02 ? '21' : 'pre';
+      return t6 != null && ts[i] >= t6 ? '6' : '11';
+    };
+    const speedAt = (i, z) => (z === 'pre' ? null : z === 'pen' ? (sp ? sp.v6_1 ?? sp.v1_11 : rec.speeds?.pen ?? null) : z === '21' ? sp.v21_11 : z === '11' ? (t6 != null ? sp.v11_6 : sp.v1_11) ?? sp.v1_11 : sp.v6_1 ?? sp.v1_11);
+    const rows = steps.map((st, i) => {
+      const last = i === steps.length - 1, z = zoneOf(i);
       const period = !last && Number.isFinite(ts[i + 1]) ? ts[i + 1] - ts[i] : null;
-      const v = speedAt(i), ok = st.contact != null && st.contact >= 0.07 && !st.missing;
+      const v = speedAt(i, z), ok = st.contact != null && st.contact >= 0.07 && !st.missing;
       return { n: total - (steps.length - 1 - i), foot: footOf(i, steps.length, rec.who), contact: ok ? st.contact : null, air: !last && ok ? st.air : null,
-        rate: period ? 1 / period : null, length: period && v ? v * period : null, takeoff: last, pen: i === steps.length - 2 };
+        rate: period ? 1 / period : null, length: period && v ? v * period : null, takeoff: last, pen: i === steps.length - 2, zone: z };
     });
     return { total, rows, sp };
   }
@@ -573,11 +581,15 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
     const L = lastSteps(rec);
     if (!L) return '';
     const scale = 420;
-    const rows = L.rows.map(r => `<div class="sp-row rb-row${r.takeoff || r.pen ? ' hl' : ''}"><span class="sp-i">${r.n}</span><span class="sp-f">${FOOT[r.foot]}</span>
+    const CONE = { 21: '21 m · Freelap', 11: '11 m', 6: '6 m' };
+    let lastZone = null;
+    const rows = L.rows.map(r => `${r.zone !== lastZone && CONE[r.zone] && (lastZone = r.zone) ? `<div class="sp-sep">${CONE[r.zone]}</div>` : ((lastZone = r.zone), '')}<div class="sp-row rb-row${r.takeoff || r.pen ? ' hl' : ''}"><span class="sp-i">${r.n}</span><span class="sp-f">${FOOT[r.foot]}</span>
         <span class="sp-bar">${r.contact != null ? `<span class="c" style="width:${(r.contact * scale).toFixed(0)}px"></span>` : ''}${r.air != null ? `<span class="fl" style="width:${(r.air * scale).toFixed(0)}px"></span>` : ''}</span>
         <span class="sp-n">${r.contact != null ? n3(r.contact) : '–'}</span><span class="sp-n">${r.takeoff ? 'odraz' : r.air != null ? n3(r.air) : '–'}</span>
         <span class="sp-n">${r.rate ? num(r.rate, 2) : '–'}</span><span class="sp-n">${r.length ? num(r.length, 2) : '–'}</span></div>`).join('');
-    return card(`Posledné kroky · 11–1 m (kroky ${L.rows[0].n}–${L.total})`, `<p class="sp-legend"><i class="c"></i>na zemi <i class="fl"></i>let · kr/s frekvencia · m dĺžka kroku</p>
+    const chart = stepChartHtml(L.rows.filter(r => !r.takeoff && r.rate != null && r.contact != null).map(r => ({ freq: r.rate, contact: r.contact, pre: r.zone === 'pre' })),
+      { how: 'Každý stĺpec je jeden krok rozbehu, frekvencia z videa. Sivé sú kroky pred kužeľom 21 m, modré v úseku Freelapu. Kde stĺpce rastú, zrýchľuješ frekvenciou; kde stoja, držíš.' });
+    return card(`Každý krok · rozbeh ${L.total} krokov`, `${chart}<p class="sp-legend"><i class="c"></i>na zemi <i class="fl"></i>let · kr/s frekvencia · m dĺžka kroku</p>
       <div class="sp-row rb-row sp-head"><span class="sp-i">#</span><span class="sp-f"></span><span class="sp-bar"></span><span class="sp-n">zem</span><span class="sp-n">let</span><span class="sp-n">kr/s</span><span class="sp-n">m</span></div>${rows}
       <p class="note s">Rozbeh ${L.total} krokov${runOf(rec)?.steps ? ' (Freelap)' : ''}: ${L.total} odraz, ${L.total - 1} predposledný. Zem a let ±0,01 s. Dĺžka kroku z rýchlosti Freelapu v úseku${L.sp ? '' : ' (bez Freelapu len z rýchlosti dráhy, ak ju appka zmerala)'}.</p>`);
   }
@@ -619,7 +631,7 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
       // values no runner produces are a frame-edge error, not a fault, and never reach the comment
       // (IMG_4658: a 0.025 s flight and 7.5 steps/s on the step into the board from a contact 2-4
       // frames off; the comment built its whole point on them)
-      posledneKroky: (L?.rows ?? []).map(r => {
+      posledneKroky: (L?.rows ?? []).filter(r => r.zone === '11' || r.zone === '6' || r.zone === 'pen').map(r => {
         const okRate = r.rate != null && r.rate >= 3 && r.rate <= 6;
         return { krok: r.n, noha: r.foot === 'r' ? 'pravá' : 'ľavá', zem: r.contact != null && r.contact <= 0.2 ? r2(r.contact) : null,
           let: r.air != null && r.air >= 0.05 && r.air <= 0.25 ? r2(r.air) : null, frekvencia: okRate ? r2(r.rate) : null, dlzka: okRate ? r2(r.length) : null,
