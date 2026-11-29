@@ -523,6 +523,22 @@ function stepsIn(steps, a, b) {
   return n;
 }
 
+// The timed stretch of an uploaded fly or run-up (no finish heard): the fastest run of steps that fills
+// the Freelap time, as many steps as that time takes (2026-11-30, Miška's run-up of 24 Nov uploaded
+// again: she ran on past the last gate at an even rate, and the last steady steps put the 20 m four
+// steps late, after the finish; the overlay in that video shows the clock running at frames 1058-1333).
+function fastestZone(full, lap) {
+  const t = median(full.map(s => s.step));
+  const n = Math.max(4, Math.round(lap / t));
+  if (full.length <= n) return full;
+  let best = 0, bestSum = Infinity;
+  for (let i = 0; i + n <= full.length; i++) {
+    const sum = full.slice(i, i + n).reduce((x, s) => x + s.step, 0);
+    if (sum < bestSum - 1e-9) { bestSum = sum; best = i; }
+  }
+  return full.slice(best, best + n);
+}
+
 // The steady stretch of a fly: the longest run of steps within 15 % of the typical step, then its
 // last steps, as many as the timed distance takes (the runner slows only after the finish).
 function flyZone(full, lap) {
@@ -595,7 +611,9 @@ export function analyzeSprint(video, run, { mode = null, who = null, height = nu
     // put before Freelap). The same rule legOf uses for the 10 m a step belongs to.
     const timed = bySeg(heard ? full.filter(s => s.td + s.step / 2 >= fin - lap && s.td + s.step / 2 < fin) : []);
     if (heard && timed.length < 3) return { ...out, steps: [], tooFew: true, zoneFrom: 'freelap', legStats: legs.map(l => ({ time: l, speed: r3(10 / l), stepLength: null })), sides: sidesOf([]) };
-    const zone = heard ? timed : flyZone(bySeg(full), lap);
+    // a run-up goes on past the last gate at an even rate, so its 20 m is its fastest stretch (checked on the
+    // overlay of Miška's run-up); a fly keeps the last steady steps (not checked against a clock yet)
+    const zone = heard ? timed : lap && k0 === 'rozbeh' ? fastestZone(bySeg(full), lap) : flyZone(bySeg(full), lap);
     out.zoneFrom = heard ? 'freelap' : 'steps';
     const span = zone.length ? zone.at(-1).td + zone.at(-1).step - zone[0].td : NaN;
     // Metres only where they are measured (Stanley, 2026-11-15: "nech to je reálne, nie 3,7 frekvencia
