@@ -31,7 +31,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.44.0';
+const APP_VERSION = '0.44.1';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1714,7 +1714,7 @@ function drawChat() {
     + (chat.busy ? '<div class="msg bot typing"><span></span><span></span><span></span></div>' : '')
     + (chat.error ? `<p class="banner bad">${esc(chat.error)}</p>` : '');
   $('ch-sugg').innerHTML = chat.messages.length ? '' : chatSuggestions().map(q => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('');
-  $('ch-input').disabled = chat.busy;
+  $('ch-input').disabled = chat.busy && !chat.thread;
   list.lastElementChild?.scrollIntoView({ block: 'end' });
 }
 // The same chat about a sprint run: its 10s, steps, the foot from the side, left and right, the
@@ -1814,30 +1814,44 @@ async function sessionCtx(day) {
 document.addEventListener('click', e => { const b = e.target.closest('[data-session]'); if (b) openSessionChat(b.dataset.session); });
 // A question of a chat: started on the server, its id kept on the chat, the answer fetched until it is
 // there (also after the app was closed and opened again).
+// Typing goes on while an answer is on its way (Stanley 2026-11-29: "keď píšem odpoveď a čakám, tak mám
+// vedieť písať ďalšiu"): a message sent meanwhile waits in the chat and goes with the next question,
+// the answer to the first one slotted in above it.
 async function sendThread(text) {
   const c = chat, t = loadThreads().find(x => x.id === c.id) ?? { id: c.id, day: c.day, created: Date.now(), messages: [] };
   c.messages.push({ role: 'user', text });
-  c.busy = true; c.error = null;
+  c.error = null;
   if (!t.title) { t.title = text.length > 42 ? `${text.slice(0, 40)}…` : text; $('ch-title').textContent = t.title; }
   t.messages = c.messages; t.error = null;
   putThread(t);
   drawChat();
+  if (t.pending) return;   // waits for the answer on its way
+  startThread(t.id);
+}
+async function startThread(id) {
+  const t = loadThreads().find(x => x.id === id);
+  if (!t || t.pending || t.messages.at(-1)?.role !== 'user') return;
+  if (chat?.id === id) { chat.busy = true; if (tab === 'chat') drawChat(); }
   try {
-    const ctx = await sessionCtx(c.day);
-    t.pending = { callId: await askStart(ctx, c.messages.slice(-12), { kind: 'session' }), text, at: Date.now() };
+    const ctx = await sessionCtx(t.day);
+    t.pending = { callId: await askStart(ctx, t.messages.slice(-12), { kind: 'session' }), text: t.messages.at(-1).text, at: Date.now(), upto: t.messages.length };
+    const now = loadThreads().find(x => x.id === id);   // messages typed during the start stay
+    if (now) t.messages = now.messages;
     putThread(t);
-    pollThread(t.id);
+    pollThread(id);
   } catch (err) {
-    failThread(t.id, err?.message || 'Odpoveď sa nepodarilo získať.', text);
+    failThread(id, err?.message || 'Odpoveď sa nepodarilo získať.', t.messages.at(-1)?.text);
   }
 }
 function failThread(id, msg, text) {
   const t = loadThreads().find(x => x.id === id);
   if (!t) return;
-  if (t.messages.at(-1)?.role === 'user') t.messages.pop();
+  // the question that failed goes back into the field; messages typed after it stay in the chat
+  const at = t.pending?.upto ?? t.messages.length;
+  if (t.messages[at - 1]?.role === 'user' && at === t.messages.length) t.messages.pop(); else text = '';
   t.pending = null; t.error = msg;
   putThread(t);
-  if (chat?.id === id) { chat.messages = t.messages; chat.busy = false; chat.error = msg; if (tab === 'chat') { $('ch-input').value = text ?? ''; drawChat(); } }
+  if (chat?.id === id) { chat.messages = t.messages; chat.busy = false; chat.error = msg; if (tab === 'chat') { if (text && !$('ch-input').value) $('ch-input').value = text; drawChat(); } }
   if (tab === 'chats') drawThreads();
 }
 const polling = new Set();
@@ -1851,11 +1865,13 @@ async function pollThread(id) {
       let r;
       try { r = await askResult(t.pending.callId); } catch { r = null; }   // offline for a moment: try again
       if (r?.state === 'done') {
-        t.messages.push({ role: 'assistant', text: r.answer });
+        t.messages.splice(t.pending.upto ?? t.messages.length, 0, { role: 'assistant', text: r.answer });
         t.pending = null; t.error = null;
         putThread(t);
-        if (chat?.id === id) { chat.messages = t.messages; chat.busy = false; chat.error = null; if (tab === 'chat') drawChat(); }
+        const more = t.messages.at(-1)?.role === 'user';   // typed while waiting: asked now
+        if (chat?.id === id) { chat.messages = t.messages; chat.busy = more; chat.error = null; if (tab === 'chat') drawChat(); }
         if (tab === 'chats') drawThreads();
+        if (more) setTimeout(() => startThread(id), 0);
         refreshFeeds();
         return;
       }
@@ -1888,10 +1904,11 @@ async function openChat() {
 }
 async function sendChat(text) {
   text = String(text ?? '').trim();
-  if (!text || chat.busy) return;
+  if (!text) return;
+  if (chat.thread) return sendThread(text);
+  if (chat.busy) return;
   // this chat object, also when the screen moves to another one meanwhile: a training's answer takes a
   // minute, and it is kept on the day even when the athlete has gone back to the list
-  if (chat.thread) return sendThread(text);
   const c = chat, id = c.id;
   c.messages.push({ role: 'user', text });
   c.busy = true; c.error = null;
