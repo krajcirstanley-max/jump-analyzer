@@ -26,7 +26,7 @@ const METRICS = {
   speed: { name: 'Rýchlosť', unit: 'm/s', val: p => p.speed, fmt: x => Number(x).toFixed(1).replace('.', ','), min: 1.5, byStretch: true,
     how: 'Freelap meria celú desiatku, preto jedna rýchlosť na desiatku.' },
   length: { name: 'Dĺžka kroku', short: 'Dĺžka', unit: 'm', val: p => p.length, fmt: n2, min: 0.4,
-    how: 'Rýchlosť desiatky z Freelapu krát čas kroku z videa.' },
+    how: 'Nie je zmeraná: rýchlosť desiatky z Freelapu × čas kroku z videa, takže v desiatke len zrkadlí frekvenciu.' },
   contact: { name: 'Na zemi', unit: 'ms', val: p => (p.contact != null ? p.contact * 1000 : null), fmt: x => String(Math.round(x)), min: 60,
     how: 'Z videa, ±8 ms (jedna snímka).' },
   flight: { name: 'Let', unit: 'ms', val: p => (p.flight != null ? p.flight * 1000 : null), fmt: x => String(Math.round(x)), min: 60,
