@@ -36,8 +36,13 @@ export function stepChartHtml(rows, { how = '', sum = null } = {}) {
   for (let v = lo; v <= top + 1e-9; v += stepY) grid.push(`<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--line)"/><text x="${L - 4}" y="${(Y(v) + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--muted)">${stepY < 1 ? n2(v) : v}</text>`);
   if (bySpeed) for (let x = 0; x <= Dm; x += 10) grid.push(`<text x="${X(x).toFixed(1)}" y="${H - 6}" text-anchor="${x === 0 ? 'start' : x === Dm ? 'end' : 'middle'}" font-size="10" fill="var(--muted)">${x} m</text>`);
   else {
-    const no = p => p.no ?? p.n, last = no(P.at(-1));
-    for (const p of P) if (p.n === 1 || (no(p) % 5 === 0 && last - no(p) >= 2 && no(p) - no(P[0]) >= 2) || p.n === P.length) grid.push(`<text x="${X(p.n).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" fill="var(--muted)">${no(p)}.</text>`);
+    // every step numbered on a run-up, every 2nd on a long run (2026-11-29: "po 5 nestačí, potrebujem
+    // vidieť častejšie"); a faint line at each step so a dot can be read off its number
+    const no = p => p.no ?? p.n, every = P.length <= 16 ? 1 : 2;
+    P.forEach((p, i) => {
+      grid.push(`<line x1="${X(p.n).toFixed(1)}" x2="${X(p.n).toFixed(1)}" y1="${T}" y2="${H - B}" stroke="var(--line)" stroke-width="0.6"/>`);
+      if ((i % every === 0 && P.length - 1 - i >= every) || i === P.length - 1) grid.push(`<text x="${X(p.n).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="${every === 1 && P.length > 12 ? 9 : 9.5}" fill="var(--muted)">${no(p)}</text>`);
+    });
   }
   const cx = p => (bySpeed ? X(p.at) : X(p.n));
   const pre = P.filter(p => p.pre), timed = P.filter(p => !p.pre);
