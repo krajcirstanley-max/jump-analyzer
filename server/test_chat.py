@@ -108,3 +108,18 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             fn()
             print("ok  ", name)
+
+
+def test_a_whole_training_gets_the_training_coach_and_room():
+    seen = {}
+    def run(args, input, **kw):
+        seen["system"] = args[args.index("--system-prompt") + 1]
+        seen["input"] = input
+        seen["timeout"] = kw.get("timeout")
+        class P: returncode = 0; stdout = '{"result": "Tréning…"}'; stderr = ""
+        return P()
+    big = {"den": "2026-11-29", "trening": [{"co": "Miška · akcel 30 m", "riadok": "x" * 400}] * 150}
+    out = C.answer({"session": big, "messages": [{"role": "user", "text": "Zhodnoť tréning."}]}, "tok", run=run)
+    assert out == {"answer": "Tréning…"}
+    assert "CELÝ TRÉNING" in seen["system"] and "oboch" in seen["system"]
+    assert seen["input"].startswith("Kontext tréningu") and seen["timeout"] >= 140

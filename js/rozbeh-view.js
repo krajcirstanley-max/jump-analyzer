@@ -731,6 +731,8 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
 
   return {
     upload, resume, retry, summary,
+    // the run-up's numbers for the whole training's chat (session-ctx.js)
+    contextOf: id => { const r = load().find(x => x.id === id); try { return r && !r.pending && !r.error ? contextOf(r) : null; } catch { return null; } },
     records: () => load(),
     open(id) { current = id; player = null; draw(); },
     // while it is on its way only the state line changes, so the video keeps playing

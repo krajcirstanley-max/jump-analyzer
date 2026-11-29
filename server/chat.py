@@ -15,6 +15,7 @@ MODEL = "claude-opus-5-5"
 MAX_MESSAGES = 20
 MAX_TEXT = 2000
 MAX_CONTEXT = 24000
+MAX_SESSION = 120000   # a whole training with the earlier days
 
 SYSTEM = """Si tréner v slovenskej appke na rozbor skoku do diaľky pre dvoch atlétov, Stanleyho a Mišku. Atlét sa pýta na jeden konkrétny skok.
 
@@ -74,6 +75,24 @@ Pravidlá komentára:
 """
 
 
+# A whole training (2026-11-29, Stanley: "Claude by mal vedieť zhodnotiť aj celý tréning, porovnať to s
+# minulými a aj sa ho môžem opýtať na hocičo a mať všetky dáta"): every jump, sprint, run-up, drop jump and
+# Freelap time of the day with its numbers, and the earlier training days' rows to compare with.
+SESSION_SYSTEM = """Si tréner v slovenskej appke pre skok do diaľky dvoch atlétov, Stanleyho a Mišku. Máš pred sebou CELÝ TRÉNING jedného dňa: každý skok, šprint (akcelerácie a letmé úseky s časmi Freelap po 10 m, krokmi, zemou a letom), rozbeh, odrazy (RSI) a časy Freelap, a pod tým riadky predošlých tréningov na porovnanie.
+
+Pravidlá odpovede:
+- Po slovensky, ako tréner po tréningu. Hodnotenie celého tréningu najviac 250 slov, odpoveď na otázku najviac 150 slov. Krátke odseky; mená atlétov tučne (**Stanley**, **Miška**) sú v poriadku, inak bez nadpisov.
+- Keď v tréningu boli obaja, zhodnoť VŽDY oboch, každého zvlášť.
+- Hodnotenie: čo bolo najlepšie (konkrétny beh alebo skok s časom a číslom), ako sa vyvíjal tréning od začiatku po koniec (rýchlosť, zem, únava), a porovnanie s predošlými tréningmi rovnakého druhu číslami (napríklad najlepšia desiatka, akcelerácia 30 m, let). Potom JEDNA vec na ďalší tréning pre každého.
+- Porovnávaj len to, čo je naozaj porovnateľné (rovnaký druh úseku a dĺžka, rovnaký druh skoku). Keď predošlé tréningy niečo také nemajú, povedz to rovno.
+- Hovor pozitívne, o zlepšení: čo urobiť a čo to prinesie, nie čo je zlé.
+- Povel najviac jeden na atléta, vonkajší obraz v úvodzovkách „takto“, iba z povolených povelov v poznámkach atlétov; pri šprinte podľa fázy (akcelerácia „tlač zem dozadu“, maximálna rýchlosť „udri zem ako ťažké vrece“ a podobne). Nikdy slovo „float“.
+- Nikdy si nevymýšľaj čísla. Používaj len čísla z kontextu a z poznámok. Čo appka nezmerala, povedz rovno. Neobmedzuj atlétov odhadmi typu „za sezónu“.
+- Cviky alebo zmeny tréningu daj iba vtedy, keď sa na ne atlét výslovne opýta, a drž sa jeho poznámok.
+- Nespomínaj umelú inteligenciu, modely ani značky. Nepíš, že si program.
+"""
+
+
 def validate(payload):
     """(context dict, messages list) or raises ValueError with a Slovak message."""
     if not isinstance(payload, dict):
@@ -88,15 +107,15 @@ def validate(payload):
         clean.append({"role": m["role"], "text": m["text"][:MAX_TEXT]})
     if clean[-1]["role"] != "user" or not clean[-1]["text"].strip():
         raise ValueError("Chýba otázka.")
-    kind = "sprint" if payload.get("sprint") is not None else "rozbeh" if payload.get("rozbeh") is not None else "jump"
+    kind = next((k for k in ("sprint", "rozbeh", "session") if payload.get(k) is not None), "jump")
     ctx = payload.get(kind) or {}
-    if len(json.dumps(ctx, ensure_ascii=False)) > MAX_CONTEXT:
+    if len(json.dumps(ctx, ensure_ascii=False)) > (MAX_SESSION if kind == "session" else MAX_CONTEXT):
         raise ValueError("Kontext je príliš veľký.")
     return ctx, clean, kind
 
 
 def build_prompt(ctx, msgs, kind="jump"):
-    lines = [f"Kontext {'behu' if kind == 'sprint' else 'rozbehu' if kind == 'rozbeh' else 'skoku'} (JSON z appky):", json.dumps(ctx, ensure_ascii=False, indent=1), "", "Rozhovor:"]
+    lines = [f"Kontext {'behu' if kind == 'sprint' else 'rozbehu' if kind == 'rozbeh' else 'tréningu' if kind == 'session' else 'skoku'} (JSON z appky):", json.dumps(ctx, ensure_ascii=False, indent=1), "", "Rozhovor:"]
     for m in msgs:
         lines.append(("Atlét: " if m["role"] == "user" else "Tréner: ") + m["text"])
     lines.append("")
@@ -109,7 +128,7 @@ def build_prompt(ctx, msgs, kind="jump"):
 
 
 def system_prompt(knowledge, kind="jump"):
-    return (SPRINT_SYSTEM if kind == "sprint" else RUNUP_SYSTEM if kind == "rozbeh" else SYSTEM) + ("\n\nPoznámky atlétov (ich vlastný vault):\n\n" + knowledge if knowledge else "")
+    return (SPRINT_SYSTEM if kind == "sprint" else RUNUP_SYSTEM if kind == "rozbeh" else SESSION_SYSTEM if kind == "session" else SYSTEM) + ("\n\nPoznámky atlétov (ich vlastný vault):\n\n" + knowledge if knowledge else "")
 
 
 def answer(payload, token, knowledge="", bin="claude", timeout=100, run=subprocess.run):
@@ -123,7 +142,7 @@ def answer(payload, token, knowledge="", bin="claude", timeout=100, run=subproce
     args = [bin, "-p", "--safe-mode", "--tools", "", "--no-session-persistence", "--max-turns", "1",
             "--model", MODEL, "--effort", "medium", "--output-format", "json", "--system-prompt", system_prompt(knowledge, kind)]
     try:
-        p = run(args, input=build_prompt(ctx, msgs, kind), capture_output=True, text=True, env=env, timeout=timeout)
+        p = run(args, input=build_prompt(ctx, msgs, kind), capture_output=True, text=True, env=env, timeout=max(timeout, 140) if kind == "session" else timeout)
     except subprocess.TimeoutExpired:
         raise RuntimeError("Odpoveď trvala príliš dlho, skús znova.")
     finally:

@@ -21,6 +21,7 @@ import { initCompare } from './compare-view.js';
 let compareView = null;   // two jumps side by side (compare-view.js), set up below
 import { jumpSummary, listHtml, todayHtml, trendsHtml } from './train-view.js';
 import { initRecap, recapButtons } from './recap-view.js';
+import { sessionContext, fitContext } from './session-ctx.js';
 import { CLOUD_URL } from './config.js';
 import { cloudReady, getCloudToken, setCloudToken, analyzeInCloud, enableNotifications, pendingCloudJob, resumeCloudJob, warmCloud, askAboutJump } from './cloud.js';
 import { whatIf, bestAngle } from './analysis/whatif.js';
@@ -29,7 +30,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.39.0';
+const APP_VERSION = '0.40.0';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1188,7 +1189,7 @@ async function feedItems() {
 async function refreshFeeds() {
   const items = await feedItems();
   // "Video z tréningu" for every athlete who jumped that day
-  const recapOf = day => recapButtons(items, day);
+  const recapOf = day => sessionButton(items, day) + recapButtons(items, day);
   $('today').innerHTML = todayHtml(items, recapOf);
   if (histFilter !== 'freelap') $('hist-list').innerHTML = listHtml(items, histFilter, recapOf);
 }
@@ -1599,6 +1600,7 @@ async function chatContext() {
   };
 }
 function chatSuggestions() {
+  if (chat.kind === 'session') return ['Čo bolo dnes najlepšie?', 'Ako sme na tom oproti minulým?', 'Čo na budúci tréning?'];
   if (chat.kind === 'sprint') {
     const c = sprintView.contextOf(chat.id)?.ctx, t = c?.tens ?? [], out = [];
     if (t.length >= 2 && t[1].time > t[0].time + 0.015) out.push('Prečo bola druhá desiatka pomalšia?');
@@ -1637,6 +1639,37 @@ function openSprintChat(id) {
   showTab('chat');
   drawChat();
 }
+// "Zhodnotiť tréning" (Stanley, 2026-11-29): the whole day for Claude, every jump, sprint, run-up, drop
+// jump and Freelap time of both athletes and the earlier training days (session-ctx.js); the answer
+// comes at once and the chat stays open for any question. Kept per day on the phone.
+const SESSION_CHATS = 'jump.session.chats';
+const sessionChats = () => { try { return JSON.parse(localStorage.getItem(SESSION_CHATS) || '{}'); } catch { return {}; } };
+function saveSessionChat(day, messages) {
+  try { const all = sessionChats(); all[day] = messages.slice(-30); localStorage.setItem(SESSION_CHATS, JSON.stringify(all)); } catch { /* storage full: the chat still works */ }
+}
+function sessionButton(items, day) {
+  const n = items.filter(it => new Date(it.at).toLocaleDateString('sv-SE') === day).length;
+  if (!n || !cloudReady()) return '';
+  const had = (sessionChats()[day] ?? []).length > 0;
+  return `<button class="recap-btn" data-session="${esc(day)}"><span>✦</span> ${had ? 'Hodnotenie tréningu' : 'Zhodnotiť tréning'}<small>${n} ${n === 1 ? 'záznam' : n < 5 ? 'záznamy' : 'záznamov'} · s predošlými tréningmi</small></button>`;
+}
+async function sessionCtx(day) {
+  const items = await feedItems();
+  const attempts = (await Promise.all(Object.keys(ATHLETES).map(a => hist.listAttempts(a)))).flat();
+  return fitContext(sessionContext(day, { items, attempts, views: { sprint: sprintView, rozbeh: rozbehView, rsi: rsiView, freelap: freelapView }, athletes: ATHLETES, profiles }));
+}
+function openSessionChat(day) {
+  const id = `day:${day}`;
+  if (!(chat?.id === id && chat.busy)) chat = { id, kind: 'session', day, messages: sessionChats()[day] ?? [], busy: false, error: null };
+  const d = new Date(`${day}T12:00:00`);
+  $('ch-sub').textContent = `Tréning ${d.getDate()}. ${d.getMonth() + 1}.`;
+  $('ch-ctx').innerHTML = 'Vidí <b>všetky skoky, behy, rozbehy, odrazy a časy Freelap</b> z tohto dňa, predošlé tréningy a tvoje poznámky.';
+  chatBack = TABS.includes(tab) ? tab : backTo;
+  showTab('chat');
+  drawChat();
+  if (!chat.messages.length && !chat.busy) sendChat('Zhodnoť celý tréning a porovnaj ho s predošlými.');
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-session]'); if (b) openSessionChat(b.dataset.session); });
 let chatBack = 'result';
 async function openChat() {
   if (!jump || jump.error || !resultId) return;
@@ -1657,27 +1690,29 @@ async function openChat() {
 async function sendChat(text) {
   text = String(text ?? '').trim();
   if (!text || chat.busy) return;
-  const id = chat.id;
-  chat.messages.push({ role: 'user', text });
-  chat.busy = true; chat.error = null;
+  // this chat object, also when the screen moves to another one meanwhile: a training's answer takes a
+  // minute, and it is kept on the day even when the athlete has gone back to the list
+  const c = chat, id = c.id;
+  c.messages.push({ role: 'user', text });
+  c.busy = true; c.error = null;
   drawChat();
   try {
-    const sprint = chat.kind === 'sprint';
-    const ctx = sprint ? sprintView.contextOf(id)?.ctx : await chatContext();
-    if (!ctx) throw new Error('Tento beh sa nenašiel.');
-    const answer = await askAboutJump(ctx, chat.messages.slice(-12), { kind: chat.kind });
-    if (chat.id !== id) return;
-    chat.messages.push({ role: 'assistant', text: answer });
+    const ctx = c.kind === 'session' ? await sessionCtx(c.day) : c.kind === 'sprint' ? sprintView.contextOf(id)?.ctx : await chatContext();
+    if (!ctx) throw new Error(c.kind === 'session' ? 'Tréning sa nenašiel.' : 'Tento beh sa nenašiel.');
+    const answer = await askAboutJump(ctx, c.messages.slice(-12), { kind: c.kind });
+    if (chat !== c && c.kind !== 'session') return;
+    c.messages.push({ role: 'assistant', text: answer });
   } catch (err) {
-    if (chat.id !== id) return;
-    chat.error = err?.message || 'Odpoveď sa nepodarilo získať.';
-    chat.messages.pop();
+    c.messages.pop();
+    if (chat !== c) { c.busy = false; return; }
+    c.error = err?.message || 'Odpoveď sa nepodarilo získať.';
     $('ch-input').value = text;
   }
-  chat.busy = false;
-  drawChat();
-  if (chat.kind === 'sprint') sprintView.saveChat(id, chat.messages);
-  else await hist.patchAttempt(id, { chat: chat.messages.slice(-30) }).catch(() => {});
+  c.busy = false;
+  if (chat === c) drawChat();
+  if (c.kind === 'session') { saveSessionChat(c.day, c.messages); refreshFeeds(); }
+  else if (c.kind === 'sprint') sprintView.saveChat(id, c.messages);
+  else await hist.patchAttempt(id, { chat: c.messages.slice(-30) }).catch(() => {});
 }
 $('res-ask').addEventListener('click', () => openChat());
 $('ch-form').addEventListener('submit', e => { e.preventDefault(); const v = $('ch-input').value; $('ch-input').value = ''; sendChat(v); });
@@ -1692,6 +1727,7 @@ window.__loadPose = result => { pose = result; cloudCoach = null; $('res-progres
 window.__analyzePose = (file, opts) => analyzePose(file, () => true, opts);
 // Test hook: runs the cloud flow against a fake job ({ signal, onResult, onProgress }) => Promise.
 window.__followCloud = start => followCloud(runId, start);
+window.__sessionCtx = day => sessionCtx(day);   // test hook: the whole training's context
 if (TABS.includes(window.__bootTab)) { tab = null; showTab(window.__bootTab); } // tapped before the app had loaded
 // The app starts in a few hundred ms from the phone's own files, which made the splash a flicker.
 // Keep it about a second from launch so it reads as a loading screen.

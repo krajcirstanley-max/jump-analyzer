@@ -170,7 +170,7 @@ def create_api(jobs, clips_dir, commit_clips, start_job, warm, tokens, push_key=
         if chat is None:
             raise HTTPException(503, "Chat nie je na serveri zapnutý.")
         raw = await request.body()
-        if len(raw) > 60_000:
+        if len(raw) > 300_000:   # a whole training with the earlier days (chat.py MAX_SESSION)
             raise HTTPException(413, "Otázka je príliš dlhá.")
         try:
             payload = json.loads(raw or b"{}")
