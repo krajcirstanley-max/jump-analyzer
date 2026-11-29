@@ -7,15 +7,31 @@ const CLOSED_FIRST = [/^Každý krok/, /^Rytmus/, /^Kde zrýchľovanie/, /^Odkia
 let saved = (() => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } })();
 const nameOf = h => h.textContent.split(' · ')[0].replace(/\s+/g, ' ').trim().slice(0, 40);
 
+// everything under the title goes into one box that slides open and shut (2026-11-29: "je pri toggle
+// aj jemná animácia?"); a card redrawn from inside gets its box again
+function wrap(card, h) {
+  if (card.querySelector(':scope > .fold-body')) return;
+  const body = document.createElement('div');
+  body.className = 'fold-body';
+  const inner = document.createElement('div');
+  inner.className = 'fold-in';
+  for (const n of [...card.childNodes]) if (n !== h) inner.appendChild(n);
+  body.appendChild(inner);
+  card.appendChild(body);
+}
 function foldCards(root) {
   for (const card of root.querySelectorAll('.card')) {
-    if (card.dataset.fold != null || card.classList.contains('no-fold')) continue;
+    if (card.classList.contains('no-fold')) continue;
     const h = card.querySelector(':scope > h2');
     if (!h) continue;
-    const k = nameOf(h);
-    card.dataset.fold = k;
-    card.classList.add('foldable');
-    card.classList.toggle('folded', k in saved ? !!saved[k] : CLOSED_FIRST.some(r => r.test(k)));
+    if (card.dataset.fold == null) {
+      const k = nameOf(h);
+      card.dataset.fold = k;
+      card.classList.add('foldable', 'fold-still');   // no slide on the first draw
+      card.classList.toggle('folded', k in saved ? !!saved[k] : CLOSED_FIRST.some(r => r.test(k)));
+      requestAnimationFrame(() => requestAnimationFrame(() => card.classList.remove('fold-still')));
+    }
+    wrap(card, h);
   }
 }
 

@@ -855,12 +855,16 @@ details.sp-fold[open] > summary::after, details.fl-fold[open] > summary::after {
 .ch-ctx select { font: inherit; font-weight: 700; color: var(--accent); border: 0; background: var(--accent-bg); border-radius: 8px; padding: 2px 6px; }
 /* the athlete switch on every open video: a pill, so it reads as a button */
 .top-who, .who-pill { display: inline-flex; align-items: center; gap: 4px; background: var(--soft); border: 0; border-radius: 999px; padding: 6px 12px; min-height: 34px; font-size: 15px; font-weight: 700; color: var(--text); cursor: pointer; touch-action: manipulation; }
-/* sections that fold on their title, a toggle list (2026-11-29) */
-.card.foldable > h2 { display: flex; align-items: center; gap: 8px; cursor: pointer; min-height: 32px; -webkit-tap-highlight-color: transparent; }
-.card.foldable > h2::after { content: '›'; margin-left: auto; color: var(--muted); font-size: 24px; font-weight: 400; line-height: 1; transform: rotate(90deg); transition: transform .15s; }
+/* sections that fold on their title, a toggle list that slides (2026-11-29) */
+.card.foldable { display: grid; grid-template-rows: auto 1fr; transition: grid-template-rows .3s cubic-bezier(.2, .7, .2, 1); }
+.card.foldable.folded { grid-template-rows: auto 0fr; }
+.card.foldable > h2 { display: flex; align-items: center; gap: 8px; cursor: pointer; min-height: 32px; margin: 0; -webkit-tap-highlight-color: transparent; user-select: none; }
+.card.foldable > h2::after { content: '›'; margin-left: auto; color: var(--muted); font-size: 24px; font-weight: 400; line-height: 1; transform: rotate(90deg); transition: transform .3s cubic-bezier(.2, .7, .2, 1); }
 .card.folded > h2::after { transform: none; }
-.card.folded > :not(h2) { display: none !important; }
-.card.folded > h2 { margin-bottom: 0; }
+.fold-body { overflow: hidden; min-height: 0; }
+.fold-in { padding-top: 10px; transition: opacity .25s ease, transform .3s cubic-bezier(.2, .7, .2, 1); }
+.card.folded .fold-in { opacity: 0; transform: translateY(-6px); }
+.card.fold-still, .card.fold-still .fold-in, .card.fold-still > h2::after { transition: none !important; }
 /* the step tables: numbers only, one step a row */
 .sp-num .sp-n { flex: 1 1 0; width: auto; }
 .sp-num .sp-i { width: 34px; } .sp-num .sp-f { width: 20px; }
