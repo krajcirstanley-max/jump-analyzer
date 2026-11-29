@@ -140,6 +140,7 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
   let draftExtra = 0;                  // empty 10 m fields added on it, not saved until filled
   let error = null, packets = 0, lastHex = '', heard = null, lastChip = '';
   let armed = null, armTimer = null;   // the delete button waiting for its second tap
+  let whoF = '';                       // whose runs the list shows, set by the app's athlete filter
   const subs = new Set();              // the Sprint tab listens for runs while it films
   const save = () => store(KEY, reps.slice(0, 500));
 
@@ -213,9 +214,19 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
     </div>`;
   }
 
+  // whose run it is, or what kind; a run-up keeps its steps or takes the planned ones
+  function setOne(key, { who, type } = {}) {
+    const i = reps.findIndex(x => x.key === key);
+    if (i < 0) return null;
+    const r = { ...reps[i], ...(who ? { who } : {}) };
+    if (type) { r.type = type; if (type === 'rozbeh') r.steps = r.steps ?? open?.plan?.steps ?? 12; else delete r.steps; }
+    reps[i] = r;
+    return r;
+  }
+
   function trainingsHtml() {
     if (!reps.length) return '<div class="card"><p class="note">Zatiaľ žiadny čas.</p></div>';
-    const shown = reps.filter(r => matches(r, filter));
+    const shown = reps.filter(r => matches(r, filter) && (!whoF || r.who === whoF));
     if (!shown.length) return '<div class="card"><p class="note">Žiadny beh tohto typu.</p></div>';
     return trainings(shown).map(t => {
       const current = open && !open.ended && t.id === open.id;
@@ -236,7 +247,7 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
         ${t.runs.map(r => runHtml(r, t.best, t.count)).join('')}
         <div class="row fl-tactions">
           ${current ? '<button class="btn" data-fl="end">Ukončiť tréning</button>' : ''}
-          ${filter.type === 'all' ? `<button class="btn danger${delT ? ' armed' : ''}" data-fl="del-t" data-id="${esc(t.id)}">${delT ? 'Naozaj zmazať tréning?' : 'Zmazať tréning'}</button>` : ''}
+          ${filter.type === 'all' && !whoF ? `<button class="btn danger${delT ? ' armed' : ''}" data-fl="del-t" data-id="${esc(t.id)}">${delT ? 'Naozaj zmazať tréning?' : 'Zmazať tréning'}</button>` : ''}
         </div>
       </section>`;
     }).join('');
@@ -436,12 +447,18 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
     addTyped({ who, at, legs, from = 0 }) { return addHeard({ key: `hand:${at}`, who, lap: sumLegs(legs), legs, from, at, edited: true }); },
     // whose run it is, or what kind (accel / fly), set by hand from the Sprint screen
     setRun(key, { who, type } = {}) {
-      const i = reps.findIndex(x => x.key === key);
-      if (i < 0) return null;
-      reps[i] = { ...reps[i], ...(who ? { who } : {}), ...(type ? { type } : {}) };
-      save(); draw();
-      return reps[i];
+      const r = setOne(key, { who, type });
+      if (r) { save(); draw(); }
+      return r;
     },
+    // several runs at once, picked on the list (Stanley 2026-11-29: "zmeniť napríklad fly na rozbeh")
+    setMany(keys, { who, type } = {}) {
+      const out = keys.map(k => setOne(k, { who, type })).filter(Boolean);
+      if (out.length) { save(); draw(); drawDetail(); onChange(out[0]); }
+      return out;
+    },
+    // whose runs the list shows ('' = both)
+    setWho(w) { whoF = w || ''; draw(); },
     openRun(key) { draftExtra = 0; detailKey = key; drawDetail(); return !!reps.find(x => x.key === key); },
     planHtml, planEvent,
   };

@@ -67,6 +67,7 @@
       <div class="filt" id="hist-filter">
         <button data-f="all" class="on">Všetko</button><button data-f="skok">Skok</button><button data-f="rozbeh">Rozbeh</button><button data-f="sprint">Šprint</button><button data-f="rsi">RSI</button><button data-f="freelap">Freelap</button>
       </div>
+      <div id="hist-who"></div>
       <div id="hist-list"></div>
     </div>
     <div class="stack hidden" id="freelap"></div>
@@ -142,6 +143,15 @@
   </section>
 
 </main>
+
+<!-- Several runs picked at once: what they were and whose (Stanley 2026-11-29) -->
+<div class="sel-bar hidden" id="sel-bar" role="toolbar" aria-label="Vybrané behy">
+  <div class="sel-in">
+    <div class="sel-top"><b id="sel-n"></b><button data-sel="all">Vybrať všetky</button><button data-sel="cancel">Zrušiť</button></div>
+    <div class="sel-row"><span>Druh</span><button data-sel-type="accel">Akcel</button><button data-sel-type="fly">Letmý</button><button data-sel-type="rozbeh">Rozbeh</button></div>
+    <div class="sel-row"><span>Atlét</span><button data-sel-who="stanley">Stanley</button><button data-sel-who="miska">Miška</button></div>
+  </div>
+</div>
 
 <nav class="tabs" aria-label="Hlavná navigácia">
   <button class="tab on" data-tab="train" aria-current="page">

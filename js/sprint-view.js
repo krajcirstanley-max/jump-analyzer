@@ -668,6 +668,17 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
     chatOf: id => load().find(r => r.id === id)?.chat ?? [],
     saveChat: (id, messages) => patch(id, x => { x.chat = messages.slice(-30); }),
     open(id) { current = id; slDraft = null; draw(); if (cloudReady()) rerunOld(id); },
+    // several runs at once, picked on the list: what they were and whose (Stanley 2026-11-29). The
+    // Freelap run goes along, so the Freelap list and Progres count it the same way.
+    setMany(ids, { mode, who } = {}) {
+      const list = load();
+      for (const r of list) {
+        if (!ids.includes(r.id)) continue;
+        if (mode) { r.mode = mode; if (r.runKey) freelap?.setRun?.(r.runKey, { type: mode }); }
+        if (who) { r.who = who; const run = r.runKey ? freelap?.setRun?.(r.runKey, { who }) : null; if (r.run) r.run = { ...r.run, ...(run ?? {}), who }; }
+      }
+      store(list); draw();
+    },
     busy: () => busy > 0,
     // One line for the Tréning and História lists.
     summary(rec) {

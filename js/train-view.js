@@ -35,9 +35,16 @@ export function itemHtml(it, { showTime = true } = {}) {
     <span class="feed-v">${esc(it.value)}<small>${esc(it.valueSub)}</small></span></button>`;
 }
 
-// All analyses, newest first; filter: 'all' | 'skok' | 'sprint' | 'rsi'.
-export function listHtml(items, filter = 'all', dayExtra = null) {
-  const list = items.filter(it => filter === 'all' || it.kind === filter).sort((a, b) => b.at - a.at);
+// Who the lists show, and the way into picking several rows (Stanley 2026-11-29: "filtrovať aj podľa
+// atléta" and "viacero zápisov selectnúť a zmeniť napríklad fly na rozbeh").
+export function whoBarHtml(athletes, who, picking = false) {
+  const b = (v, l) => `<button data-whof="${esc(v)}" class="${who === v ? 'on' : ''}">${esc(l)}</button>`;
+  return `<div class="who-bar"><div class="filt">${b('', 'Obaja')}${Object.entries(athletes).map(([k, a]) => b(k, a.name)).join('')}</div><button class="sel-go" data-sel="start">${picking ? 'Hotovo' : 'Vybrať'}</button></div>`;
+}
+
+// All analyses, newest first; filter: 'all' | 'skok' | 'sprint' | 'rsi'; who: an athlete or '' for both.
+export function listHtml(items, filter = 'all', dayExtra = null, who = '') {
+  const list = items.filter(it => (filter === 'all' || it.kind === filter) && (!who || it.who === who)).sort((a, b) => b.at - a.at);
   if (!list.length) return '<p class="note">Zatiaľ tu nič nie je.</p>';
   let day = '', out = '';
   for (const it of list) {
@@ -48,9 +55,9 @@ export function listHtml(items, filter = 'all', dayExtra = null) {
   return out;
 }
 
-export function todayHtml(items, dayExtra = null) {
-  const today = items.filter(it => dayKey(it.at) === dayKey(Date.now())).sort((a, b) => b.at - a.at);
-  return `<p class="feed-day">Dnes · najnovšie hore</p>${dayExtra ? dayExtra(dayKey(Date.now())) : ''}${today.length ? today.map(it => itemHtml(it)).join('') : '<p class="note">Dnes ešte nič. Natoč alebo nahraj video.</p>'}`;
+export function todayHtml(items, dayExtra = null, { who = '', bar = '' } = {}) {
+  const all = items.filter(it => dayKey(it.at) === dayKey(Date.now())), today = all.filter(it => !who || it.who === who).sort((a, b) => b.at - a.at);
+  return `<p class="feed-day">Dnes · najnovšie hore</p>${dayExtra ? dayExtra(dayKey(Date.now())) : ''}${all.length ? bar : ''}${today.length ? today.map(it => itemHtml(it)).join('') : `<p class="note">${all.length ? 'Dnes od tohto atléta nič.' : 'Dnes ešte nič. Natoč alebo nahraj video.'}</p>`}`;
 }
 
 // ---------- Progres ----------

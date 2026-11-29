@@ -19,7 +19,7 @@ import { pairRun } from './analysis/sprint.js';
 import { CHIPS } from './freelap/listen.js';
 import { initCompare } from './compare-view.js';
 let compareView = null;   // two jumps side by side (compare-view.js), set up below
-import { jumpSummary, listHtml, todayHtml, trendsHtml } from './train-view.js';
+import { jumpSummary, listHtml, todayHtml, trendsHtml, whoBarHtml } from './train-view.js';
 import { initRecap, recapButtons } from './recap-view.js';
 import { sessionContext, fitContext } from './session-ctx.js';
 import { CLOUD_URL } from './config.js';
@@ -30,7 +30,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.40.1';
+const APP_VERSION = '0.41.0';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -50,6 +50,11 @@ const ATHLETES = {
   stanley: { name: 'Stanley', sex: 'male', goal: 8, height: 186 },
   miska: { name: 'Miška', sex: 'female', goal: null, height: 171 },
 };
+// the lists' athlete filter and the rows picked at once (both below, at refreshFeeds)
+const WHO_F = 'jump.whoFilter';
+let whoF = (() => { try { return localStorage.getItem(WHO_F) || ''; } catch { return ''; } })();
+if (!ATHLETES[whoF]) whoF = '';
+const sel = { on: false, scope: 'feed', ids: new Set() };
 const profileKey = a => `jump.profile.${a}`;
 const profiles = {};
 for (const a of Object.keys(ATHLETES)) {
@@ -1190,9 +1195,95 @@ async function refreshFeeds() {
   const items = await feedItems();
   // "Video z tréningu" for every athlete who jumped that day
   const recapOf = day => sessionButton(items, day) + recapButtons(items, day);
-  $('today').innerHTML = todayHtml(items, recapOf);
-  if (histFilter !== 'freelap') $('hist-list').innerHTML = listHtml(items, histFilter, recapOf);
+  $('today').innerHTML = todayHtml(items, recapOf, { who: whoF, bar: whoBarHtml(ATHLETES, whoF, sel.on) });
+  $('hist-who').innerHTML = whoBarHtml(ATHLETES, whoF, sel.on);
+  if (histFilter !== 'freelap') $('hist-list').innerHTML = listHtml(items, histFilter, recapOf, whoF);
 }
+
+// Whose rows the lists show: Tréning, História and the Freelap times alike, remembered.
+freelapView.setWho(whoF);
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-whof]');
+  if (!b) return;
+  whoF = b.dataset.whof;
+  try { localStorage.setItem(WHO_F, whoF); } catch { /* the filter just isn't remembered */ }
+  freelapView.setWho(whoF); refreshFeeds();
+});
+
+// Several runs at once (Stanley 2026-11-29: "viacero zápisov selectnúť a zmeniť napríklad fly na
+// rozbeh"): "Vybrať" or a long press on a run, tap the others, then what they were or whose. Sprint
+// rows on Tréning and História, or Freelap times; the two lists are not mixed.
+const PICKABLE = '.feed-item[data-item="sprint"], #freelap .fl-rep[data-key]';
+const rowId = el => el.dataset.key ?? el.dataset.id;
+const rowScope = el => (el.dataset.key ? 'freelap' : 'feed');
+function selDraw() {
+  document.body.classList.toggle('sel-mode', sel.on);
+  document.body.classList.toggle('sel-fl', sel.on && sel.scope === 'freelap');
+  $('sel-bar').classList.toggle('hidden', !sel.on);
+  for (const el of document.querySelectorAll('.feed-item, #freelap .fl-rep')) el.classList.toggle('picked', sel.on && sel.ids.has(rowId(el)));
+  for (const el of document.querySelectorAll('.sel-go')) el.textContent = sel.on ? 'Hotovo' : 'Vybrať';
+  const n = sel.ids.size;
+  $('sel-n').textContent = n ? `${n} ${n === 1 ? 'vybraný' : n < 5 ? 'vybrané' : 'vybraných'}` : 'Ťukni na behy';
+  for (const b of $('sel-bar').querySelectorAll('[data-sel-type], [data-sel-who]')) b.disabled = !n;
+}
+function selStart(scope, id) { sel.on = true; sel.scope = scope; sel.ids = new Set(id ? [id] : []); selDraw(); }
+function selEnd() { if (!sel.on) return; sel.on = false; sel.ids.clear(); selDraw(); }
+function selVisible() {
+  if (sel.scope === 'freelap') return [...document.querySelectorAll('#freelap .fl-rep[data-key]')];
+  return [...document.querySelectorAll(`#${tab === 'history' ? 'hist-list' : 'today'} .feed-item[data-item="sprint"]`)];
+}
+// lists redraw themselves (a new Freelap time, an analysis landing): the ticks go back on
+for (const id of ['today', 'hist-list', 'freelap']) new MutationObserver(() => { if (sel.on) selDraw(); }).observe($(id), { childList: true });
+// while picking, a tap on a row picks it instead of opening it
+let swallow = false;
+document.addEventListener('click', e => {
+  if (swallow) { swallow = false; e.preventDefault(); e.stopPropagation(); return; }
+  const go = e.target.closest('[data-sel="start"]');
+  if (go) { e.stopPropagation(); return sel.on ? selEnd() : selStart(tab === 'history' && histFilter === 'freelap' ? 'freelap' : 'feed'); }
+  if (!sel.on) return;
+  if (e.target.closest('.tabs, #back')) return selEnd();
+  const row = e.target.closest('.feed-item, #freelap .fl-rep');
+  if (!row) return;
+  e.preventDefault(); e.stopPropagation();
+  if (!row.matches(PICKABLE) || rowScope(row) !== sel.scope) return;
+  const id = rowId(row);
+  if (sel.ids.has(id)) sel.ids.delete(id); else sel.ids.add(id);
+  selDraw();
+}, true);
+// a long press on a run starts picking with it
+let lp = null, lpFired = false;
+document.addEventListener('pointerdown', e => {
+  const row = !sel.on && e.target.closest?.(PICKABLE);
+  if (!row) return;
+  lp = { x: e.clientX, y: e.clientY, t: setTimeout(() => { lp = null; lpFired = true; navigator.vibrate?.(10); selStart(rowScope(row), rowId(row)); }, 450) };
+});
+const lpCancel = () => { if (lp) { clearTimeout(lp.t); lp = null; } };
+document.addEventListener('pointermove', e => { if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) lpCancel(); });
+document.addEventListener('pointercancel', lpCancel);
+document.addEventListener('pointerup', () => {
+  lpCancel();
+  if (lpFired) { lpFired = false; swallow = true; setTimeout(() => { swallow = false; }, 400); }   // the tap that ends the press
+});
+document.addEventListener('contextmenu', e => { if (e.target.closest?.(PICKABLE)) e.preventDefault(); });
+$('sel-bar').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || b.disabled) return;
+  if (b.dataset.sel === 'cancel') return selEnd();
+  if (b.dataset.sel === 'all') {
+    const ids = selVisible().map(rowId), all = ids.length && ids.every(id => sel.ids.has(id));
+    sel.ids = new Set(all ? [] : ids);
+    return selDraw();
+  }
+  const type = b.dataset.selType, who = b.dataset.selWho;
+  if ((!type && !who) || !sel.ids.size) return;
+  const ids = [...sel.ids];
+  if (sel.scope === 'freelap') {
+    freelapView.setMany(ids, { type, who });
+    const sp = ids.map(sprintOfRun).filter(Boolean);   // the analysis of a run says the same
+    if (sp.length) sprintView.setMany(sp, { mode: type, who });
+  } else sprintView.setMany(ids, { mode: type, who });
+  selEnd(); refreshFeeds(); drawFreelapMini();
+});
 $('hist-filter').addEventListener('click', e => {
   const b = e.target.closest('[data-f]');
   if (!b) return;
