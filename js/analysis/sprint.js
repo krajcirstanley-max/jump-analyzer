@@ -723,10 +723,15 @@ export function analyzeSprint(video, run, { mode = null, who = null, height = nu
   out.steps = out.steps.map(s => (s.freq == null && s.step ? { ...s, freq: r3(1 / s.step) } : s));
   if (out.steps.filter(s => s.step).length < 3) return { ...out, steps: [], tooFew: true, sides: sidesOf([]) };
   const st = out.steps, withStep = st.filter(s => s.step);
-  out.freqFrom = r3(1 / withStep[0]?.step); out.freqTo = r3(1 / median(withStep.slice(-3).map(s => s.step)));
-  out.contactFrom = r3(median(st.slice(1, 3).map(s => s.contact))); out.contactTo = r3(median(st.slice(-3).map(s => s.contact)));
-  out.flightFrom = r3(median(st.slice(0, 3).filter(s => s.flight != null).map(s => s.flight)));
-  out.flightTo = r3(median(st.filter(s => s.flight != null).slice(-3).map(s => s.flight)));
+  // start and end: the first 4 and the last 4 steps (two of each leg), rate as steps over their time
+  // (2026-11-29: the start was one step, the end the median of three, so "4,0 → 4,4" disagreed with the
+  // step curve drawn as means of 4)
+  const rate = l => (l.length ? l.length / l.reduce((x, s) => x + s.step, 0) : NaN);
+  const cOk = st.filter(s => Number.isFinite(s.contact) && !s.estContact), fOk = st.filter(s => s.flight != null && !s.estFlight);
+  out.freqFrom = r3(rate(withStep.slice(0, 4))); out.freqTo = r3(rate(withStep.slice(-4)));
+  out.contactFrom = r3(mean(cOk.slice(0, 4).map(s => s.contact))); out.contactTo = r3(mean(cOk.slice(-4).map(s => s.contact)));
+  out.flightFrom = r3(mean(fOk.slice(0, 4).map(s => s.flight)));
+  out.flightTo = r3(mean(fOk.slice(-4).map(s => s.flight)));
   out.sides = sidesOf(st.slice(1)); // the first step out of the start is no running step
   // seen from the side: the shin at touchdown and the trunk, per 10 m (the advice reads the first
   // steps out of the start and the rise); no timed window, so no foot-in-front in cm from speed

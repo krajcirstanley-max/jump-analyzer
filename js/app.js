@@ -21,6 +21,7 @@ import { initCompare } from './compare-view.js';
 let compareView = null;   // two jumps side by side (compare-view.js), set up below
 import { jumpSummary, listHtml, todayHtml, trendsHtml, whoBarHtml } from './train-view.js';
 import { analysisSteps } from './progress-steps.js';
+import { watchFolds } from './folds.js';
 import { initRecap, recapButtons } from './recap-view.js';
 import { sessionContext, fitContext } from './session-ctx.js';
 import { CLOUD_URL } from './config.js';
@@ -31,7 +32,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.45.2';
+const APP_VERSION = '0.46.0';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -175,6 +176,7 @@ $('res-compare').addEventListener('click', async () => {
   compareView.pick(resultId);
 });
 freelapView.setLinker(sprintOfRun);
+watchFolds($('sprint'), $('rozbeh'));   // a run's sections open and close on their title
 
 // Blank clears the field; anything outside a plausible jump is ignored.
 function parseMetres(s) {

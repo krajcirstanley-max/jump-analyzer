@@ -583,15 +583,13 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
     const scale = 420;
     const CONE = { 21: '21 m · Freelap', 11: '11 m', 6: '6 m' };
     let lastZone = null;
-    const rows = L.rows.map(r => `${r.zone !== lastZone && CONE[r.zone] && (lastZone = r.zone) ? `<div class="sp-sep">${CONE[r.zone]}</div>` : ((lastZone = r.zone), '')}<div class="sp-row rb-row${r.takeoff || r.pen ? ' hl' : ''}"><span class="sp-i">${r.n}</span><span class="sp-f">${FOOT[r.foot]}</span>
-        <span class="sp-bar">${r.contact != null ? `<span class="c" style="width:${(r.contact * scale).toFixed(0)}px"></span>` : ''}${r.air != null ? `<span class="fl" style="width:${(r.air * scale).toFixed(0)}px"></span>` : ''}</span>
+    const rows = L.rows.map(r => `${r.zone !== lastZone && CONE[r.zone] && (lastZone = r.zone) ? `<div class="sp-sep">${CONE[r.zone]}</div>` : ((lastZone = r.zone), '')}<div class="sp-row sp-num rb-row${r.takeoff || r.pen ? ' hl' : ''}"><span class="sp-i">${r.n}.</span><span class="sp-f">${FOOT[r.foot]}</span>
         <span class="sp-n">${r.contact != null ? n3(r.contact) : '–'}</span><span class="sp-n">${r.takeoff ? 'odraz' : r.air != null ? n3(r.air) : '–'}</span>
         <span class="sp-n">${r.rate ? num(r.rate, 2) : '–'}</span><span class="sp-n">${r.length ? num(r.length, 2) : '–'}</span></div>`).join('');
     // grey (before the 21 m cone) only where Freelap timed the run-up; without it all steps are alike
     const chart = stepChartHtml(L.rows.filter(r => !r.takeoff && r.rate != null && r.contact != null).map(r => ({ freq: r.rate, contact: r.contact, pre: !!L.sp && r.zone === 'pre', no: r.n })),
-      { how: `Každý stĺpec je jeden krok rozbehu (frekvencia z videa), čiara je priemer 4 krokov.${L.sp ? ' Sivé sú kroky pred kužeľom 21 m, modré v úseku Freelapu.' : ''} Kde čiara stúpa, zrýchľuješ frekvenciou; kde je rovná, držíš. Ľavá a pravá sa striedajú, preto stĺpce skáču. Presné čísla sú v tabuľke pod grafom.` });
-    return card(`Každý krok · rozbeh ${L.total} krokov`, `${chart}<p class="sp-legend"><i class="c"></i>na zemi <i class="fl"></i>let · kr/s frekvencia · m dĺžka kroku</p>
-      <div class="sp-row rb-row sp-head"><span class="sp-i">#</span><span class="sp-f"></span><span class="sp-bar"></span><span class="sp-n">zem</span><span class="sp-n">let</span><span class="sp-n">kr/s</span><span class="sp-n">m</span></div>${rows}
+      { how: `${L.sp ? 'Sivé sú kroky pred kužeľom 21 m, modré v úseku Freelapu. ' : ''}Kde hrubá čiara stúpa, zrýchľuješ frekvenciou; kde je rovná, držíš. Bodky skáču, lebo sa strieda ľavá a pravá.` });
+    return (chart ? card('Krivka krokov', chart) : '') + card(`Každý krok · rozbeh ${L.total} krokov`, `<div class="sp-row sp-num rb-row sp-head"><span class="sp-i">krok</span><span class="sp-f"></span><span class="sp-n">zem s</span><span class="sp-n">let s</span><span class="sp-n">kr/s</span><span class="sp-n">krok m</span></div>${rows}
       <p class="note s">Rozbeh ${L.total} krokov${runOf(rec)?.steps ? ' (Freelap)' : ''}: ${L.total} odraz, ${L.total - 1} predposledný. Zem a let ±0,01 s. Dĺžka kroku z rýchlosti Freelapu v úseku${L.sp ? '' : ' (bez Freelapu len z rýchlosti dráhy, ak ju appka zmerala)'}.</p>`);
   }
 
