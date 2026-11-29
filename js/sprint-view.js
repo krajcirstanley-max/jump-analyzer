@@ -15,7 +15,7 @@ import { sprintTimeline, hudOverlay } from './hud.js';
 import { burnAndSave } from './burn.js';
 import { sprintAdvice, runSummary } from './analysis/sprint-advice.js';
 import { analyzeInCloud, cloudReady, CloudError, warmCloud } from './cloud.js';
-import { analyzeSprint, pairRun, modeOfRun, runMetres, cleanSteps, SPRINT_ALGO } from './analysis/sprint.js';
+import { analyzeSprint, pairRun, modeOfRun, runMetres, cleanSteps, guessKind, SPRINT_ALGO } from './analysis/sprint.js';
 import { accelCurveHtml } from './accel-curve.js';
 import { accelStallHtml, bandsHtml } from './analysis/accel-stall.js';
 
@@ -300,7 +300,7 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
     const who = run?.who ?? rec.who ?? rec.video.who?.id ?? getAthlete()?.id ?? null;
     // Akcel / Fly set by hand wins, also over the Freelap run (2026-11-29: a typed acceleration without
     // its first 10 m read as a fly)
-    const a = analyzeSprint(rec.video, run, { mode: rec.mode ?? null, who, height: athletes[who]?.height ?? null });
+    const a = analyzeSprint(rec.video, run, { mode: rec.mode ?? (run ? null : guessKind(rec, load())), who, height: athletes[who]?.height ?? null });
     const bestAccel = a.kind === 'accel' && run ? bestAccelOf(rec, who, run, all) : null;
     return { a, run, html: resultHtml(rec, a, run, all, athletes, { vals: slDraft?.id === rec.id ? slDraft.vals : null, others: othersOf(rec, who), canAsk: !!onAsk && cloudReady(), bestAccel }) };
   }
@@ -319,9 +319,10 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
   // The athlete's earlier runs, as the advice compares them (their own usual contact, foot, sides).
   function othersOf(rec, who) {
     const all = runs();
-    return load().filter(r => r.id !== rec.id && !r.pending && r.video?.steps && (r.who ?? r.run?.who) === who).slice(0, 12).map(r => {
+    const list = load();
+    return list.filter(r => r.id !== rec.id && !r.pending && r.video?.steps && (r.who ?? r.run?.who) === who).slice(0, 12).map(r => {
       const run = cleanLegs(r.runKey ? all.find(x => x.key === r.runKey) ?? r.run ?? null : null);
-      try { return runSummary(analyzeSprint(r.video, run, { who, height: athletes[who]?.height ?? null })); } catch { return null; }
+      try { return runSummary(analyzeSprint(r.video, run, { mode: r.mode ?? (run ? null : guessKind(r, list)), who, height: athletes[who]?.height ?? null })); } catch { return null; }
     }).filter(Boolean);
   }
   // for the chat: the analysis on screen, as numbers
@@ -444,7 +445,7 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
     const body = rec ? view(rec).html + delHtml(rec) : '';
     const past = list.length ? `<div class="card"><h2>Rozbory</h2><ul class="sp-list">${list.map(r => {
       const who = athletes[r.run?.who ?? r.who]?.name ?? '';
-      const k = r.pending ? null : r.mode ?? (r.run ? modeOfRun(r.run) : r.video.modeGuess);
+      const k = r.pending ? null : r.mode ?? (r.run ? modeOfRun(r.run) : guessKind(r, load()));
       if (r.pending) return `<li><button class="sp-item${r.id === current ? ' on' : ''}" data-sp-open="${esc(r.id)}"><b>${esc(who)} · šprint · ${r.error ? 'analýza zlyhala' : 'analýza beží…'}</b><small>${esc(when(r.at))}</small></button></li>`;
       return `<li><button class="sp-item${r.id === current ? ' on' : ''}" data-sp-open="${esc(r.id)}"><b>${esc(who)} · ${KIND[k]}${r.run ? `${runMetres(cleanLegs(r.run)) ? ` ${runMetres(cleanLegs(r.run))} m` : ''} · ${n2(r.run.lap)}` : ''}</b><small>${esc(when(r.at))}</small></button></li>`;
     }).join('')}</ul></div>` : '';
@@ -670,7 +671,7 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
         return { kind: 'sprint', id: rec.id, at: rec.at, who, title: `${athletes[who]?.name ?? ''}${who ? ' · ' : ''}šprint`, sub: rec.error ? 'analýza zlyhala' : 'analýza beží…', value: rec.run ? n2(rec.run.lap) : '…', valueSub: rec.run ? 's' : '' };
       }
       const run = cleanLegs(rec.runKey ? runs().find(r => r.key === rec.runKey) ?? rec.run ?? null : rec.run ?? null);
-      const who = run?.who ?? rec.who ?? null, k = rec.mode ?? (run ? modeOfRun(run) : rec.video.modeGuess);
+      const who = run?.who ?? rec.who ?? null, k = rec.mode ?? (run ? modeOfRun(run) : guessKind(rec, load()));
       // the steps the result screen shows (impossible ones dropped), so list and screen agree
       const steps = cleanSteps((rec.video.steps ?? []).filter(x => x.contact != null), { accel: k === 'accel' && !!rec.video.start, fps: rec.video.fps ?? 120 });
       const contact = steps.length ? steps.reduce((a, x) => a + (x.contact ?? 0), 0) / steps.length : null;

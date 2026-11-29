@@ -29,7 +29,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.37.0';
+const APP_VERSION = '0.38.0';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1329,11 +1329,14 @@ async function pickFromGallery() {
 }
 async function pickBatch() {
   let files;
-  try { files = (await globalThis.Capacitor.nativePromise('SprintCamera', 'pickVideo', { limit: 10 }))?.files ?? []; }
+  // no limit (0): a whole training at once (2026-11-29, Stanley: "chcem celý tréning"; it was 10)
+  try { files = (await globalThis.Capacitor.nativePromise('SprintCamera', 'pickVideo', { limit: 0 }))?.files ?? []; }
   catch (err) { return alert(`Galériu sa nepodarilo otvoriť: ${err?.message ?? err}`); }
   const picked = kind;   // the switch can change while the clips wait their turn
   const pickedFor = athlete, rest = [];
   for (const [k, f] of files.entries()) {
+    // background jumps are read one by one when listed, not all into memory here
+    if (!['rozbeh', 'sprint', 'rsi'].includes(picked) && k > 0 && cloudReady()) { rest.push(f); continue; }
     let file;
     try {
       const blob = await (await fetch(globalThis.Capacitor.convertFileSrc(f.path))).blob();
@@ -1349,8 +1352,6 @@ async function pickBatch() {
       // watched is not swapped for the next upload (2026-11-17)
       inBatch = k > 0;
       try { await (picked === 'sprint' ? view.upload(file, null, null, null, false, inBatch) : view.analyze(file, null, null, inBatch)); } finally { inBatch = false; }
-    } else if (k > 0 && cloudReady()) {
-      rest.push(file);
     } else {
       const run = runId + 1;
       analyzeFile(file);
@@ -1362,7 +1363,16 @@ async function pickBatch() {
     bgStatus();
     // every waiting clip is stored and listed first, so it still goes out if iOS closes the app
     const ready = [];
-    for (const f of rest) { const w = await waitInBackground(f, pickedFor); background.delete(`wait:${f.name}:${f.size}`); if (w) { background.set(w.id, null); ready.push(w); } }
+    // a stored clip leaves memory until its turn: a big batch held every video in memory at once
+    for (const f of rest) {
+      let file = null;
+      try { const blob = await (await fetch(globalThis.Capacitor.convertFileSrc(f.path))).blob(); file = withPath(new File([blob], f.name || `video-${Date.now()}.mov`, { type: blob.type || 'video/quicktime', lastModified: Date.now() }), f.path); }
+      catch { bgStatus(`Video ${f.name ?? ''} sa nepodarilo otvoriť.`); }
+      const w = file && await waitInBackground(file, pickedFor);
+      background.delete(`wait:${f.name}:${f.size}`);
+      // stored and listed: the clip leaves memory until its turn and is read again from the picked file
+      if (w) { w.path = f.path; w.name = file.name; w.file = null; background.set(w.id, null); ready.push(w); }
+    }
     bgStatus();
     await runQueue(ready);
   }
@@ -1371,7 +1381,17 @@ async function pickBatch() {
 // All of them go to the server at once and wait in its queue (2026-11-19: two at a time, the rest
 // waited on a locked phone while the server sat idle).
 async function runQueue(list) {
-  const worker = async () => { for (let w; (w = list.shift());) { background.delete(w.id); await cloudJumpInBackground(w.file, w.clip, w.athlete); } };
+  const worker = async () => {
+    for (let w; (w = list.shift());) {
+      background.delete(w.id);
+      let file = w.file;
+      if (!file && w.path) {
+        try { const blob = await (await fetch(globalThis.Capacitor.convertFileSrc(w.path))).blob(); file = withPath(new File([blob], w.name || 'video.mov', { type: blob.type || 'video/quicktime', lastModified: Date.now() }), w.path); }
+        catch { bgStatus(`Video ${w.name ?? ''} sa nepodarilo otvoriť.`); continue; }
+      }
+      await cloudJumpInBackground(file, w.clip, w.athlete);
+    }
+  };
   await Promise.all(Array.from({ length: Math.min(8, list.length) }, worker));
 }
 // The screen stays on while anything is on its way, so iOS does not pause the app mid-upload.

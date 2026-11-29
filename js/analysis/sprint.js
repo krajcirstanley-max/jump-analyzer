@@ -449,7 +449,26 @@ export function pairRun(runs, video, who = null) {
 // A type set by hand on the Freelap list wins (Stanley 2026-11-14): a long-jump run-up ('rozbeh')
 // looks like a fly from its splits alone, so only he can say it was one.
 export const modeOfRun = run => (['accel', 'fly', 'rozbeh'].includes(run?.type) ? run.type
+  // the first 10 m untimed (typed runs): 10-20 m against 20-30 m, a standing start still gains ~12 %
+  // there (S 1.21/1.07, M 1.30/1.16 on 29 Nov) while a fly's 10 m differ by 5 % at most
+  : run?.from ? (run.legs?.length >= 2 && run.legs[0] >= 1.08 * run.legs[1] ? 'accel' : 'fly')
   : run?.legs?.length >= 2 && run.legs[0] > 1.35 * run.legs[1] ? 'accel' : 'fly');
+
+// Accel or fly from the video when there are no Freelap times (2026-11-29, Stanley: "zle vyhodnocuje u
+// Mišky akcel a fly"). The set position seen (a long contact) says accel, as before; but from the far
+// end of the hall Miška's start was never seen. Now also: the first three steps on the ground 0.15 s or
+// more (a fly's are 0.08-0.135), and else a run within 6 minutes that the video reads as accel (the two
+// take turns at the same drill). On all 45 stored runs whose kind is known: 44 right, against 32.
+const firstContact = rec => {
+  const s = cleanSteps((rec.video?.steps ?? []).filter(x => x.contact != null), { accel: false, fps: rec.video?.fps ?? 120 }).filter(x => x.step);
+  return s.length >= 6 ? median(s.slice(0, 3).map(x => x.contact)) : null;
+};
+const seenAccel = rec => !!rec.video?.start || (firstContact(rec) ?? 0) >= 0.15;
+export function guessKind(rec, recs = []) {
+  if (!rec?.video) return 'fly';
+  if (seenAccel(rec)) return 'accel';
+  return recs.some(x => x !== rec && x.id !== rec.id && x.video && Math.abs(x.at - rec.at) <= 6 * 60e3 && seenAccel(x)) ? 'accel' : 'fly';
+}
 
 // Mono-exponential speed from a standing start: v = vmax (1 - e^(-t/tau)), the usual sprint
 // model. t counts from a virtual onset r seconds before the Touch Pro release; the chip starts d0

@@ -73,7 +73,14 @@ public class SprintCameraPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func pickVideo(_ call: CAPPluginCall) {
-        let limit = max(0, call.getInt("limit") ?? 1)
+        let limit = max(0, call.getInt("limit") ?? 1)   // 0: no limit
+        // copies from earlier picks over a day old go: a whole training a day would pile up gigabytes
+        let tmp = FileManager.default.temporaryDirectory
+        if let old = try? FileManager.default.contentsOfDirectory(at: tmp, includingPropertiesForKeys: [.contentModificationDateKey]) {
+            for u in old where u.lastPathComponent.hasPrefix("pick-") {
+                if let d = try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, d < Date().addingTimeInterval(-86400) { try? FileManager.default.removeItem(at: u) }
+            }
+        }
         DispatchQueue.main.async {
             guard let host = self.bridge?.viewController else { call.reject("No view"); return }
             var cfg = PHPickerConfiguration(photoLibrary: .shared())
