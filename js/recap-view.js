@@ -55,7 +55,7 @@ export function initRecap({ hist, athletes, profiles }) {
         if (!m?.clip || !m?.pose) continue;
         // read again with today's code and the athlete's corrections (tape, Freelap, hand-set frames)
         const split = r.split != null ? r.split : null;
-        const j = analyzeJump(m.pose, a.sex, m.pose.ts ?? null, { height: a.height, pb: profiles[who]?.pb ?? null, runup: r.runup ?? null, tape: r.measured ?? null, tapeFrom: r.tapeFrom ?? null, split, edges: cleanEdges(r.edges) });
+        const j = analyzeJump(m.pose, a.sex, m.pose.ts ?? null, { height: a.height, takeoffFoot: a.takeoffFoot, pb: profiles[who]?.pb ?? null, runup: r.runup ?? null, tape: r.measured ?? null, tapeFrom: r.tapeFrom ?? null, split, edges: cleanEdges(r.edges) });
         if (j.error) continue;
         Object.assign(j, { coach: r.jump?.coach ?? j.coach, split, runup: r.runup ?? null });
         jumps.push({ jump: j, pose: m.pose, at: Date.parse(r.recordedAt || r.analysedAt) });

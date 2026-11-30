@@ -298,7 +298,7 @@ export function poseContacts(result) {
 // trustTakeoff: the take-off the server named stands even when the flight's speeds look wrong
 // (Rozbeh only, 2026-11-19: a run-up has no flight to measure; Miška's IMG_4655 read vx −11 m/s
 // from its short arc and lost a clear take-off). Skok never passes it.
-export function analyzeJump(result, sex, ts, { height = null, pb = null, runup = null, tape = null, tapeFrom = null, split = null, edges = null, preGround = false, trustTakeoff = false } = {}) {
+export function analyzeJump(result, sex, ts, { height = null, pb = null, runup = null, tape = null, tapeFrom = null, split = null, edges = null, preGround = false, trustTakeoff = false, takeoffFoot = null } = {}) {
   const clean = result.clean, smooth = result.smooth;
   if (!clean || !smooth) return { error: 'Chýba vyčistený záznam pohybu.' };
   const fps = result.fps ?? (ts ? (ts.length - 1) / (ts.at(-1) - ts[0]) : NaN);
@@ -322,7 +322,7 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   if (refined && result.ground?.lineM != null && Number.isInteger(claudeFixed.events.TD)) refined.events.TD = claudeFixed.events.TD;
   const named = refined ? refined.events : null;
   const detected = detectContacts(clean, result.first, result.last, fps);
-  let contacts = withEvents(clean, detected, named, fps);
+  let contacts = withEvents(clean, detected, named, fps, takeoffFoot);
   let ev = keyFrames(clean, contacts, fps, sex, { events: named, height, runup: trustTakeoff });
   if (ev.error) return { ...ev, error: 'V zázname sa nenašiel odraz.' };
   // The penultimate touchdown comes out one frame late on 4 of 4 clips checked by eye on zoomed feet
@@ -366,7 +366,7 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
     const e = { ...base, ...hand };
     const order = [e.penTD, e.penTO, e.TD, e.TO].filter(v => v != null);
     if (order.every((v, k) => k === 0 || v > order[k - 1]) && e.TO > e.TD) {
-      const c2 = withEvents(clean, detected, e, fps), ev2 = keyFrames(clean, c2, fps, sex, { events: e, height });
+      const c2 = withEvents(clean, detected, e, fps, takeoffFoot), ev2 = keyFrames(clean, c2, fps, sex, { events: e, height });
       if (!ev2.error) { contacts = c2; ev = ev2; handUsed = hand; }
     }
   }

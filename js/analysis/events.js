@@ -72,10 +72,15 @@ export function detectContacts(track, first, last, fps, opts = {}) {
   }
   // Direction of travel: the nose points the way the athlete runs (side view). Fallback
   // when the face gives no clear answer: the lower (planted) foot slides opposite to it.
+  // Only where the athlete is near full size (torso at least 0.6 of its largest): a phone that
+  // follows the run from far away sees the face head-on for most of the clip, and there the nose
+  // against the ears is noise (2026-11-30: two of 13 jumps read +1 against −1 at the board, and the
+  // free leg was then graded as the take-off leg, knee drive −73° and −83°).
+  const big = Math.max(0, ...Array.from(torso).filter(Number.isFinite));
   const face = [];
   for (let i = 0; i < n; i++) {
     const kp = track[i + first];
-    if (kp && has(kp, 'nose', 'lear', 'rear')) face.push((P(kp, 'nose')[0] - (P(kp, 'lear')[0] + P(kp, 'rear')[0]) / 2) / torso[i]);
+    if (kp && has(kp, 'nose', 'lear', 'rear') && torso[i] >= 0.6 * big) face.push((P(kp, 'nose')[0] - (P(kp, 'lear')[0] + P(kp, 'rear')[0]) / 2) / torso[i]);
   }
   face.sort((a, b) => a - b);
   const faceMed = face.length ? face[face.length >> 1] : 0;
@@ -240,7 +245,9 @@ export function detectContactsVertical(track, first, last, fps, opts = {}) {
 // replace the detected contacts around the jump. Each forced contact takes its foot from the
 // detected contact it overlaps most, else from the lower ankle. Detected "contacts" after
 // toe-off are leg swing in the air and are dropped. e: { td3, penTD, penTO, TD, TO, landing }.
-export function withEvents(track, contacts, e, fps) {
+// takeoffFoot: the athlete's take-off leg ('r' / 'l', from the profile), used when the picture
+// itself doesn't decide.
+export function withEvents(track, contacts, e, fps, takeoffFoot = null) {
   if (e?.TD == null || e?.TO == null) return contacts;
   const dir = contacts[0]?.dir ?? 1;
   const overlap = (td, to) => {
@@ -249,7 +256,16 @@ export function withEvents(track, contacts, e, fps) {
     return most >= 0 ? best : null;
   };
   const lower = i => { const kp = track[i]; return kp && has(kp, 'lank', 'rank') ? (P(kp, 'lank')[1] > P(kp, 'rank')[1] ? 'l' : 'r') : null; };
-  const foot = overlap(e.TD, e.TO)?.foot ?? lower(Math.round((e.TD + e.TO) / 2)) ?? 'l';
+  // The stance leg in the middle of the board contact: the lower ankle and the straighter knee,
+  // when both say the same leg. The detected contact's own label lost to it on 2 of 11 jumps of
+  // 30 Nov (both take off from the right: label left, the left knee at 34-38° swinging, the right
+  // at 135-142° on the board, the right ankle lower), and the free leg was graded as the stance leg.
+  const midF = Math.round((e.TD + e.TO) / 2), kp = track[midF];
+  const kneeOf = s => (kp && has(kp, s + 'hip', s + 'knee', s + 'ank') ? angle3(P(kp, s + 'hip'), P(kp, s + 'knee'), P(kp, s + 'ank')) : NaN);
+  const kl = kneeOf('l'), kr = kneeOf('r'), low = lower(midF);
+  const straighter = Math.abs(kl - kr) >= 20 ? (kr > kl ? 'r' : 'l') : null;
+  const seen = low && straighter === low ? low : null;
+  const foot = seen ?? takeoffFoot ?? overlap(e.TD, e.TO)?.foot ?? low ?? 'l';
   const other = foot === 'l' ? 'r' : 'l';
   const make = (f, td, to, tag) => ({ foot: f, td, to, dir, contactTime: (to - td + 1) / fps, forced: tag });
   const forced = [];

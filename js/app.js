@@ -32,7 +32,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.48.1';
+const APP_VERSION = '0.48.2';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -49,8 +49,8 @@ else if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 
 // ---------- athletes and their PB / goal ----------
 const ATHLETES = {
-  stanley: { name: 'Stanley', sex: 'male', goal: 8, height: 186 },
-  miska: { name: 'Miška', sex: 'female', goal: null, height: 171 },
+  stanley: { name: 'Stanley', sex: 'male', goal: 8, height: 186, takeoffFoot: 'r' },   // both always take off from the right (Stanley, 30 Nov)
+  miska: { name: 'Miška', sex: 'female', goal: null, height: 171, takeoffFoot: 'r' },
 };
 // the lists' athlete filter and the rows picked at once (both below, at refreshFeeds)
 const WHO_F = 'jump.whoFilter';
@@ -831,11 +831,11 @@ function hookRingTap() {
 
 function showJump() {
   const a = resultAthlete ?? athlete, who = ATHLETES[a];
-  jump = analyzeJump(pose, who.sex, player.ts, { height: who.height, pb: profiles[a].pb });
+  jump = analyzeJump(pose, who.sex, player.ts, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb });
   const self = currentClip?.file ? hist.attemptId(a, currentClip.file) : null;
   const fl = jumpRun(currentClip, a, takeoffTime(jump, pose, player.ts), self), split = runSplit(fl);
   if (split && self) runOwner.set(fl.key, self);
-  if (split) { jump = analyzeJump(pose, who.sex, player.ts, { height: who.height, pb: profiles[a].pb, split }); if (!jump.error) { jump.split = split; jump.runKey = fl.key; } }
+  if (split) { jump = analyzeJump(pose, who.sex, player.ts, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb, split }); if (!jump.error) { jump.split = split; jump.runKey = fl.key; } }
   if (!jump.error) scoreJump(jump, a, self);
   setOverlays();
   player.refresh();
@@ -921,7 +921,7 @@ async function rejudge(id, v, force = false) {
       await hist.patchAttempt(id, { split: null, runKey: null });
     }
   }
-  const next = analyzeJump(pose, who.sex, player?.ts ?? null, { height: who.height, pb: profiles[a].pb, runup: v, tape: jump.measured, tapeFrom: jump.tapeFrom ?? null, split: typedSplit(jump), edges: jump.edges ?? null });
+  const next = analyzeJump(pose, who.sex, player?.ts ?? null, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb, runup: v, tape: jump.measured, tapeFrom: jump.tapeFrom ?? null, split: typedSplit(jump), edges: jump.edges ?? null });
   if (next.error || id !== resultId) return;
   // the written coaching stays unless today's numbers contradict it; then the template speaks
   const coach = coachFits(jump.coach, next.metrics) || jump.coach == null ? jump.coach : coaching(next.metrics, who.sex, { name: who.name });
@@ -1570,10 +1570,10 @@ async function followBackground(ctx, start) {
 // jump came out: the row stays, with its stored clip, so it can be tried again.
 async function saveNumbers(ctx, result, jobId) {
   const a = result?.who?.id in ATHLETES ? result.who.id : ctx.athlete, who = ATHLETES[a];
-  let j = result && !result.error ? analyzeJump(result, who.sex, result.ts ?? null, { height: who.height, pb: profiles[a].pb }) : { error: 'no result' };
+  let j = result && !result.error ? analyzeJump(result, who.sex, result.ts ?? null, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb }) : { error: 'no result' };
   const fl = jumpRun(ctx.clip, a, takeoffTime(j, result, result?.ts), hist.attemptId(a, ctx.clip.file)), split = runSplit(fl);
   if (split) runOwner.set(fl.key, hist.attemptId(a, ctx.clip.file));
-  if (split) j = analyzeJump(result, who.sex, result.ts ?? null, { height: who.height, pb: profiles[a].pb, split });
+  if (split) j = analyzeJump(result, who.sex, result.ts ?? null, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb, split });
   if (j.error) { bgSet(ctx.id, { stage: 'skok sa nenašiel · ťukni a skús znova', error: true }); return null; }
   j.coach = null;
   if (split) j.split = split;   // Freelap's time stands like a typed one
@@ -2008,7 +2008,7 @@ async function rereadJumps() {
       const run = runKey ? freelapView.runs().find(x => x.key === runKey) : null, t0 = Date.parse(r.recordedAt ?? '');
       if (run && Number.isFinite(t0) && Number.isFinite(p.ts?.[old.takeoff?.td]) && !runFits(run, t0 + p.ts[old.takeoff.td] * 1000)) { runOwner.delete(runKey); split = null; runKey = null; }
       let j;
-      try { j = analyzeJump(p, who.sex, p.ts, { height: who.height, pb: profiles[a].pb, runup: r.runup ?? null, tape: r.measured ?? null, tapeFrom: r.tapeFrom ?? null, split, edges: old.edges ?? null }); } catch { continue; }
+      try { j = analyzeJump(p, who.sex, p.ts, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb, runup: r.runup ?? null, tape: r.measured ?? null, tapeFrom: r.tapeFrom ?? null, split, edges: old.edges ?? null }); } catch { continue; }
       if (j.error) continue;
       const coach = coachFits(old.coach, j.metrics) || old.coach == null ? old.coach ?? null : coaching(j.metrics, who.sex, { name: who.name });
       Object.assign(j, { coach, feel: old.feel ?? r.feel ?? null, measured: r.measured ?? null, split, runKey, tapeFrom: r.tapeFrom ?? null, runup: r.runup ?? null, edges: old.edges ?? null });
