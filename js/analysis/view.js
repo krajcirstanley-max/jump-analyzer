@@ -158,6 +158,8 @@ export function firstCellHtml(s, ru) {
   const t = ru?.split ?? s?.split1to11 ?? null;
   if (t == null) return `<div id="sp-first">${cellHtml('Do odrazu', s?.last)}</div>`;
   const typed = ru?.split != null && !same(ru.split, s?.split1to11);
+  // a Freelap time: its speed under it, the only speed shown
+  if (s?.freelap > 0) return `<div id="sp-first"><span>1–11 m</span><b>${sec(t)}</b><small>Freelap · ${num(s.freelap, 2)} m/s</small></div>`;
   return `<div id="sp-first"><span>1–11 m</span><b>${sec(t)}</b>${typed ? '<small>zapísané</small>' : shown(s?.last) ? `<small>posledný krok ${value(s.last, Math.abs(s.last.value))}</small>` : ''}</div>`;
 }
 const cellHtml = (label, m) => `<span>${label}</span><b>${shown(m) ? value(m, Math.abs(m.value)) : '–'}</b>`;

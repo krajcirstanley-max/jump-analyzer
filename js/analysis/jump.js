@@ -200,6 +200,12 @@ function tapeNote(t) {
 // The last step's speed is the body's (flight.js lastStepByBody) whenever it reads, said first.
 function speedCard(flight, by, ev, track) {
   const c = speedCardOf(flight, by, ev, track);
+  // Freelap's time is the speed whenever there is one; the card says so instead of the video's step.
+  if (flight && !flight.error && flight.approachFrom === 'freelap' && flight.approach > 0) {
+    c.freelap = +flight.approach.toFixed(2); c.last = null;
+    c.note = `Rýchlosť je z Freelapu (1–11 m pred doskou): ${String(c.freelap.toFixed(2)).replace('.', ',')} m/s. ${c.note}`;
+    return c;
+  }
   if (flight && !flight.error && by.speedLast?.from === 'body')
     c.note = `Rýchlosť v predposlednom kroku z veľkosti tela (tvoja výška): proti Freelapu ±3 % na 6 skokoch zboku, v plnej hale s mobilom za skokanom (30. 11.) −7 až +10 % na 8 skokoch. ${c.note}`;
   if (flight && !flight.error && flight.approachFrom === 'video' && flight.videoSplit?.s1to11 > 0) {
