@@ -311,7 +311,8 @@ export function flightMetrics(f, ev, sex = 'male') {
     row('vyTO', f.vyTO, ev.takeoff.to),
     // the body's scale first, also over the runway's: on the five Freelap jumps that have both the
     // runway read +4.9, +3.0, −2.4, +3.3, +10.6 %, the body +1.4, −0.1, −6.3, −2.6, −1.1 % (2026-11-25)
-    Number.isFinite(f.speedLastBody) ? bodyRow(f, ev, g) : row('speedLast', f.speedLast, ev.pen?.td ?? null),
+    // a human range: 30 Nov's pop-up of Stanley read −162 m/s on the body when the pose lost him
+    f.speedLastBody > 3 && f.speedLastBody < 13 ? bodyRow(f, ev, g) : row('speedLast', f.speedLast, ev.pen?.td ?? null),
     row('speedApproach', f.approach, ev.pen?.td ?? null),
     row('speedKeep', f.speedKeep, ev.pen?.td ?? null),
     row('speedTO', f.vxTO, ev.takeoff.to),

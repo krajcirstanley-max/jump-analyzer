@@ -32,7 +32,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.48.0';
+const APP_VERSION = '0.48.1';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -833,7 +833,7 @@ function showJump() {
   const a = resultAthlete ?? athlete, who = ATHLETES[a];
   jump = analyzeJump(pose, who.sex, player.ts, { height: who.height, pb: profiles[a].pb });
   const self = currentClip?.file ? hist.attemptId(a, currentClip.file) : null;
-  const fl = jump.error ? null : jumpRun(currentClip, a, player.ts?.[jump.takeoff.td] ?? null, self), split = runSplit(fl);
+  const fl = jumpRun(currentClip, a, takeoffTime(jump, pose, player.ts), self), split = runSplit(fl);
   if (split && self) runOwner.set(fl.key, self);
   if (split) { jump = analyzeJump(pose, who.sex, player.ts, { height: who.height, pb: profiles[a].pb, split }); if (!jump.error) { jump.split = split; jump.runKey = fl.key; } }
   if (!jump.error) scoreJump(jump, a, self);
@@ -1119,6 +1119,13 @@ const jumpCam = (() => {
 // filming is no exception (2026-11-24, Miška 19:18: her chip sent 1.78, 3.06, 1.08, 2.24, 0.86 ... s
 // passing gates off the runway, and the 1.08 heard as the recording began became her 1-11 m, 9.26 m/s).
 const RUN_AT_TAKEOFF = { before: 1500, after: 3000 };
+// When the jump's own take-off is known its time pairs the Freelap run; a jump refused only for the
+// arc's speed (noTakeoff) pairs by the server's named touchdown, and Freelap's speed then stands in
+// for the arc (jump.js freelapV: three real jumps of 30 Nov were refused under a following phone).
+function takeoffTime(j, res, ts) {
+  if (!j?.error) return ts?.[j.takeoff.td] ?? null;
+  return j.noTakeoff && Number.isInteger(res?.events?.TD) ? ts?.[res.events.TD] ?? null : null;
+}
 function runFits(run, at) { return !!run && Number.isFinite(at) && run.at >= at - RUN_AT_TAKEOFF.before && run.at <= at + RUN_AT_TAKEOFF.after; }
 function jumpRun(clip, who = null, tTake = null, self = null) {
   const t = typeof clip?.recordedAt === 'string' ? Date.parse(clip.recordedAt) : clip?.recordedAt;
@@ -1564,7 +1571,7 @@ async function followBackground(ctx, start) {
 async function saveNumbers(ctx, result, jobId) {
   const a = result?.who?.id in ATHLETES ? result.who.id : ctx.athlete, who = ATHLETES[a];
   let j = result && !result.error ? analyzeJump(result, who.sex, result.ts ?? null, { height: who.height, pb: profiles[a].pb }) : { error: 'no result' };
-  const fl = j.error ? null : jumpRun(ctx.clip, a, result.ts?.[j.takeoff.td] ?? null, hist.attemptId(a, ctx.clip.file)), split = runSplit(fl);
+  const fl = jumpRun(ctx.clip, a, takeoffTime(j, result, result?.ts), hist.attemptId(a, ctx.clip.file)), split = runSplit(fl);
   if (split) runOwner.set(fl.key, hist.attemptId(a, ctx.clip.file));
   if (split) j = analyzeJump(result, who.sex, result.ts ?? null, { height: who.height, pb: profiles[a].pb, split });
   if (j.error) { bgSet(ctx.id, { stage: 'skok sa nenašiel · ťukni a skús znova', error: true }); return null; }

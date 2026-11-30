@@ -201,10 +201,10 @@ function tapeNote(t) {
 function speedCard(flight, by, ev, track) {
   const c = speedCardOf(flight, by, ev, track);
   if (flight && !flight.error && by.speedLast?.from === 'body')
-    c.note = `Rýchlosť v predposlednom kroku z veľkosti tela (tvoja výška): proti Freelapu na 6 skokoch ±3 %. ${c.note}`;
+    c.note = `Rýchlosť v predposlednom kroku z veľkosti tela (tvoja výška): proti Freelapu ±3 % na 6 skokoch zboku, v plnej hale s mobilom za skokanom (30. 11.) −7 až +10 % na 8 skokoch. ${c.note}`;
   if (flight && !flight.error && flight.approachFrom === 'video' && flight.videoSplit?.s1to11 > 0) {
     c.split1to11 = flight.videoSplit.s1to11; c.split11to21 = null; c.split6to11 = null; c.split1to6 = null;
-    c.note = `Čas 1–11 m z videa: kroky od dosky dozadu na mierke tvojho tela, s uhlom mobilu (${String(Math.round(flight.videoSplit.d)).replace('.', ',')} m od dráhy). Proti Freelapu na 5 skokoch 4× do ±1 %, raz +5 %. ${c.note}`;
+    c.note = `Čas 1–11 m z videa: kroky od dosky dozadu na mierke tvojho tela, s uhlom mobilu (${String(Math.round(flight.videoSplit.d)).replace('.', ',')} m od dráhy). Proti Freelapu na 5 skokoch zboku 4× do ±1 %, raz +5 %; v plnej hale s mobilom za skokanom (30. 11.) −29 až +17 % na 6 skokoch, ber ho len orientačne. ${c.note}`;
   }
   return c;
 }
@@ -389,7 +389,11 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   // With the runway measured its speed is the horizontal one checked: a pop-up's low arc gives the
   // gravity scale nothing to hold (2026-11-19, Miška's run-through IMG_1084: vx −49 m/s from the arc,
   // the runway measured fine, the jump refused as "no take-off").
-  const vxSeen = ground && !ground.error && Number.isFinite(ground.vxTO) ? ground.vxTO : air.vxTO;
+  // Without the runway a Freelap 1-11 m time is the measured horizontal speed (2026-11-30, a full
+  // hall, the phone following the jumper: the arc read −81, 14.5 and 15.4 m/s on three real jumps
+  // that Freelap timed at 8.7, 8.85 and 8.06 m/s, and the jumps were refused as "no take-off").
+  const freelapV = split > 0.8 && split < 2.5 ? 10 / split : null;
+  const vxSeen = ground && !ground.error && Number.isFinite(ground.vxTO) ? ground.vxTO : freelapV ?? air.vxTO;
   // A run-through's arc is too short and low to read the vertical speed from (2026-11-19, two server
   // runs of Miška's IMG_1084: vy 0.59 and −0.19 m/s), so only the horizontal floor holds there.
   const popUp = result.events?.kind === 'runthrough';
@@ -446,8 +450,10 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   // The horizontal ceiling holds for the runway's speed, or the arc of a full jump. A pop-up's short
   // arc gives no speed to trust (2026-11-19, IMG_1083: 14.5 m/s from the arc, refused before the
   // server's first pass could measure the runway); its metres stay hidden by the scale checks.
+  // A Freelap time stands in for the arc there (freelapV above), and it is checked instead.
   const vxTrusted = (ground && !ground.error) || !(popUp || (preGround && !result.ground));
-  if (!keepTakeoff && !flight.error && ((flight.angleOk || flight.apexOk) && flight.vyTO > 4.5 || (vxTrusted && flight.vxTO > 13))) {
+  const vxCheck = ground && !ground.error ? flight.vxTO : freelapV ?? flight.vxTO;
+  if (!keepTakeoff && !flight.error && ((flight.angleOk || flight.apexOk) && flight.vyTO > 4.5 || (vxTrusted && vxCheck > 13))) {
     return { error: 'V zázname sa nenašiel odraz.', noTakeoff: { vx: flight.vxTO, vy: flight.vyTO } };
   }
   // A run-through (pop-up, named by Claude on the server) lands on one foot and runs out: no
