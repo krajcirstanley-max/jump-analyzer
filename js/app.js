@@ -32,7 +32,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.47.5';
+const APP_VERSION = '0.48.0';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -842,7 +842,7 @@ function showJump() {
   if (jump.error) {
     console.warn('No jump', jump.error);
     showMsg('bad', ...(/nedá zmerať/.test(jump.error)
-      ? ['Skok sa nedá zmerať', 'V zábere chýba doska alebo čiary dráhy, z ktorých sa počítajú metre a rýchlosť. Video si môžeš pozrieť; nabudúce natoč tak, aby bolo vidno dosku aj dráhu.']
+      ? ['Skok sa nedá zmerať', 'V zábere chýba doska alebo čiary dráhy, z ktorých sa počítajú metre a rýchlosť. Video si môžeš pozrieť.']
       : NOT_FOUND));
     return null;
   }

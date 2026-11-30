@@ -345,7 +345,7 @@ export function coaching(metrics = [], sex = 'male', { name, all = false } = {})
   let take;
   if (fixes.length) take = `${who}, ${top[0].f.take}.`;
   else if (visible.length) take = `${who}, v tomto skoku nie je nič mimo normy, cue nechaj taký, aký máš.`;
-  else take = `${who}, z tohto záberu sa nedá nič spoľahlivo zmerať, nabudúce to natoč presne zboku.`;
+  else take = `${who}, z tohto záberu sa nedá nič spoľahlivo zmerať.`;
 
   return {
     source: 'template', take,

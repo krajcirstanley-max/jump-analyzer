@@ -93,3 +93,21 @@ test('rejoinTracks with back = false joins the landing after the pick, not the s
   assert.deepEqual([pick.points[0].frame, pick.points.at(-1).frame], [100, 400]);
   assert.ok(tracks.includes(before));
 });
+
+test('a full hall: picks the small runner over a big child standing still, with the phone panning (30 Nov)', () => {
+  // the phone pans 6 px per sample from frame 300; everyone standing slides by the pan
+  const pan = f => (f < 300 ? 0 : -(f - 300) * 0.75);
+  const samples = Array.from({ length: 100 }, (_, i) => i * 8).map(f => {
+    const crowd = [[200, 900], [700, 950], [850, 880], [400, 1000]].map(([x, y]) => [x + pan(f), y - 60, x + pan(f) + 30, y + 60, 0.8]);
+    const child = [300 + pan(f), 700, 420 + pan(f), 1100, 0.9];          // big, central-ish, never moves in the hall
+    const t = Math.min(1, f / 790), h = 60 + 140 * t;                     // the runner: small, comes closer
+    const rx = f < 300 ? 340 + f * 0.67 : 540;                            // runs across, then the phone follows him
+    const runner = [rx - h * 0.2, 960 - h * 0.6, rx + h * 0.2, 960 + h * 0.4, 0.8];
+    return { frame: f, boxes: [...crowd, child, runner] };
+  });
+  const tracks = () => linkTracks(samples);
+  const old = pickAthlete(tracks(), W, H);
+  assert.ok(old.points[0].box[1] === 700, 'without the frame rate the big child still wins (unchanged behaviour)');
+  const a = pickAthlete(tracks(), W, H, { fps: 120 });
+  assert.notEqual(a.points[0].box[1], 700, 'the runner, not the child');
+});

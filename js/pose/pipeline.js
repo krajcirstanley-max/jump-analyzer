@@ -4,7 +4,7 @@
 //
 // frames: { N, W, H, fps, get(i) -> rgba, sequential(from, to, step) -> async iterable of { i, rgba } }
 // engine: PoseEngine with 'detector', fast and accurate models loaded.
-import { linkTracks, pickAthlete, rejoinTracks, personBox, predictBox, searchRoi, bestMatch, interpolateBoxes, boxFromKeypoints, boxH, iou } from './tracker.js';
+import { linkTracks, pickAthlete, rejoinTracks, personBox, predictBox, searchRoi, bestMatch, interpolateBoxes, boxFromKeypoints, boxH, iou, boxColors, COLOR_WEIGHT } from './tracker.js';
 import { meanScore } from './engine.js';
 import { MODELS, boxToCenterScale, poseInput } from './models.js';
 import { cleanTrack } from './clean.js';
@@ -26,14 +26,18 @@ export async function runPipeline(frames, engine, opts = {}) {
   const t0 = performance.now(), spent0 = {};
 
   // Pass 1: find people every Nth frame, link them into tracks, pick the jumper.
+  // opts.color: weight of the clothing colour in linking people from sample to sample (tracker.js
+  // COLOR_WEIGHT by default; 0 links by place and size alone, as before 2026-11-30)
+  const colorW = o.color ?? COLOR_WEIGHT;
+  const dressed = (rgba, boxes) => (colorW ? boxes.map(b => [...b.slice(0, 5), ...boxColors(rgba, W, H, b)]) : boxes);
   const samples = [];
   for await (const { i, rgba } of frames.sequential(0, N - 1, o.sampleStep)) {
-    const boxes = await engine.detect(rgba, W, H);
+    const boxes = dressed(rgba, await engine.detect(rgba, W, H));
     samples.push({ frame: i, boxes: o.dropWide ? boxes.filter(b => personBox(b, W, H)) : boxes });
     progress('Finding the jumper', i, N);
   }
-  const tracks = linkTracks(samples);
-  const athlete = pickAthlete(tracks, W, H);
+  const tracks = linkTracks(samples, 1.2, 3, { color: colorW });
+  const athlete = pickAthlete(tracks, W, H, { fps: frames.fps });
   if (!athlete) return { error: 'No person found in this clip.' };
   // opts.dropWide: leave out the detections no athlete makes (personBox); jumps and run-ups ask for it.
   // opts.rejoinS: tracks that pick up within that many seconds where the athlete was lost are
@@ -42,7 +46,7 @@ export async function runPipeline(frames, engine, opts = {}) {
   // opts.rejoinAfterS: the same, only for tracks after the pick (a jump: the athlete's track broke
   // in the air or in the sand and the landing was lost, Miška 22 Nov 5231/5232)
   else if (o.rejoinAfterS) rejoinTracks(athlete, tracks, o.rejoinAfterS * (frames.fps || 30), { back: false });
-  const points = athlete.points.map(p => ({ frame: p.frame, box: p.box }));
+  const points = athlete.points.map(p => ({ frame: p.frame, box: p.box.slice(0, 5) }));
 
   // Extend the track both ways by searching around the predicted position. This
   // re-finds the athlete while they are too small for the full-frame detector.
@@ -52,8 +56,9 @@ export async function runPipeline(frames, engine, opts = {}) {
       f >= 0 && f < N && misses < (o.extendMisses ?? 2); f += dir * o.sampleStep) {
       const pred = predictBox(points, f);
       const roi = searchRoi(pred, W, H);
-      const hit = bestMatch(await engine.detect(await frames.get(f), W, H, roi), pred);
-      if (hit) { misses = 0; dir < 0 ? points.unshift({ frame: f, box: hit }) : points.push({ frame: f, box: hit }); }
+      const rgba = await frames.get(f);
+      const hit = bestMatch(dressed(rgba, await engine.detect(rgba, W, H, roi)), pred, colorW ? athlete.col : null, colorW);
+      if (hit) { misses = 0; const box = hit.slice(0, 5); dir < 0 ? points.unshift({ frame: f, box }) : points.push({ frame: f, box }); }
       else misses++;
       progress('Following the jumper', points.length, N / o.sampleStep);
     }

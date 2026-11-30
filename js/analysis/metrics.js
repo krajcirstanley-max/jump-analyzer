@@ -256,7 +256,7 @@ const SCALE_FREE = new Set(['hipDrop', 'comDropBoard', 'speedLossTO']);
 
 // Why metres from the flight are withheld, in the athlete's words.
 export function scaleReason(f) {
-  if (f?.scaleWhy === 'depth') return `v lete sa vzďaľuješ od kamery (telo sa na videu zmenší o ${Math.round(Math.abs(1 - f.depth) * 100)} %), takže mierka v metroch nesedí; natoč skok zboku z väčšej diaľky`;
+  if (f?.scaleWhy === 'depth') return `v lete sa vzďaľuješ od kamery (telo sa na videu zmenší o ${Math.round(Math.abs(1 - f.depth) * 100)} %), takže mierka v metroch z letu nesedí`;
   if (f?.scaleWhy === 'fit') return 'let na videu nesedí s pádom pod gravitáciou, pravdepodobne pre pohyb kamery, takže mierka v metroch nesedí';
   if (f?.scaleWhy === 'torso') return 'mierka z letu nesedí s veľkosťou tela';
   return `z letu je vidno len ${(f?.fitSeconds ?? 0).toFixed(2).replace('.', ',')} s, na mierku v metroch to nestačí`;
