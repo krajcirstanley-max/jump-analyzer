@@ -1042,3 +1042,6 @@ details.sp-fold[open] > summary::after, details.fl-fold[open] > summary::after {
 .ch-in input { min-height: 48px; border-radius: 24px; border: 1.5px solid var(--line); padding: 0 18px; background: #fff; }
 .ch-in input:focus { outline: none; border-color: var(--text); }
 .ch-in button { width: 48px; height: 48px; background: var(--text); font-size: 20px; font-weight: 700; }
+/* one athlete's day: their own tiles, two a row when there are four */
+.day-best.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.db-cell b .db-u { display: inline; font-size: 13px; font-weight: 600; color: #6b6b6b; }

@@ -116,10 +116,19 @@ function dayBestHtml(all, athletes, kind) {
   if (!cells.length) return '';
   return `<div class="day-best">${cells.join('')}<div class="db-cell"><span>Spolu</span><b>${all.length}</b><small>${all.length === 1 ? 'video' : all.length < 5 ? 'videá' : 'videí'}</small></div></div>`;
 }
-export function todayHtml(items, dayExtra = null, { who = '', bar = '', sort = 'time', athletes = null, kind = null } = {}) {
+// One athlete picked (2026-12-01, Stanley: "keď prepnem na Stanley, nech je počet videí len mojich a len
+// moje stats"): that athlete's own tiles for the kind picked above (stats from the app) and their clips.
+function myDayHtml(who, athletes, mine, stats) {
+  const tiles = (stats?.(who) ?? []).filter(t => t && t.value != null);
+  const n = mine.length;
+  const cells = [...tiles.map(t => `<div class="db-cell who-${esc(who)}"><span>${esc(t.label)}</span><b>${esc(t.value)}${t.unit ? `<small class="db-u"> ${esc(t.unit)}</small>` : ''}</b>${t.sub ? `<small>${esc(t.sub)}</small>` : ''}</div>`),
+    `<div class="db-cell"><span>Videá</span><b>${n}</b><small>${esc(athletes?.[who]?.name ?? '')} dnes</small></div>`];
+  return `<div class="day-best${cells.length === 4 ? ' four' : ''}">${cells.join('')}</div>`;
+}
+export function todayHtml(items, dayExtra = null, { who = '', bar = '', sort = 'time', athletes = null, kind = null, stats = null } = {}) {
   const all = items.filter(it => dayKey(it.at) === dayKey(Date.now())), mine = all.filter(it => !who || it.who === who).sort((a, b) => b.at - a.at);
   const today = sort === 'best' ? bestFirst(mine) : mine;
-  return `${headHtml(`Dnes · ${sort === 'best' ? 'najlepšie' : 'najnovšie'} hore`, sort)}${dayBestHtml(all, athletes, kind)}${dayExtra ? dayExtra(dayKey(Date.now())) : ''}${all.length ? bar : ''}${today.length ? today.map(it => itemHtml(it)).join('') : `<p class="note">${all.length ? 'Dnes od tohto atléta nič.' : 'Dnes ešte nič. Natoč alebo nahraj video.'}</p>`}`;
+  return `${headHtml(`Dnes · ${sort === 'best' ? 'najlepšie' : 'najnovšie'} hore`, sort)}${who && all.length ? myDayHtml(who, athletes, mine, stats) : dayBestHtml(all, athletes, kind)}${dayExtra ? dayExtra(dayKey(Date.now())) : ''}${all.length ? bar : ''}${today.length ? today.map(it => itemHtml(it)).join('') : `<p class="note">${all.length ? 'Dnes od tohto atléta nič.' : 'Dnes ešte nič. Natoč alebo nahraj video.'}</p>`}`;
 }
 
 // ---------- Progres ----------

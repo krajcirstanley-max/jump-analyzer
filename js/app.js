@@ -16,7 +16,7 @@ import { initRsi } from './rsi-view.js';
 import { initRozbeh, splitsOf } from './rozbeh-view.js';
 import { initFreelap } from './freelap-view.js';
 import { initSprint } from './sprint-view.js';
-import { pairRun } from './analysis/sprint.js';
+import { pairRun, modeOfRun } from './analysis/sprint.js';
 import { CHIPS } from './freelap/listen.js';
 import { initCompare } from './compare-view.js';
 let compareView = null;   // two jumps side by side (compare-view.js), set up below
@@ -34,7 +34,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.50.0';
+const APP_VERSION = '0.50.1';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1193,7 +1193,7 @@ document.querySelector('.segc').addEventListener('click', e => {
   if (!b) return;
   kind = b.dataset.kind;
   try { localStorage.setItem('jump.kind', kind); } catch { /* storage blocked */ }
-  drawKind(); drawFreelapMini();
+  drawKind(); drawFreelapMini(); refreshFeeds();   // the day's tiles follow the kind
 });
 $('train-film').addEventListener('click', () => {
   if (cloudReady()) warmCloud();   // the server boots (~3 min) while the athlete films
@@ -1227,6 +1227,40 @@ $('fl-mini').addEventListener('click', e => {
 freelapView.onRun(() => { drawFreelapMini(); refreshFeeds(); });
 setTimeout(drawFreelapMini, 1500);   // a Start left on comes back on by itself
 
+// One athlete's tiles for today and the kind picked above (2026-12-01): drop jumps their best RSI,
+// shortest contact and highest rebound; sprints the best flying 10 and 0-10 m; run-ups 21-11 and 11-1 m;
+// jumps the best score and the longest tape.
+function dayStats(who, items) {
+  const today = new Date().toDateString(), isToday = t => new Date(t).toDateString() === today;
+  const n2s = (x, dp = 2) => (Number.isFinite(x) ? x.toFixed(dp).replace('.', ',') : null);
+  if (kind === 'rsi') {
+    const js = rsiView.records().filter(x => x.who === who && isToday(x.rec.at)).flatMap(x => x.rec.jumps ?? []);
+    if (!js.length) return [];
+    const best = js.reduce((a, b) => (b.rsi > a.rsi ? b : a));
+    return [{ label: 'Najlepšie RSI', value: n2s(best.rsi), sub: `zem ${best.contactMs} ms` },
+      { label: 'Najkratšia zem', value: String(Math.min(...js.map(j => j.contactMs))), unit: 'ms' },
+      { label: 'Najvyšší odraz', value: n2s(Math.max(...js.map(j => j.heightCm)), 1), unit: 'cm' }];
+  }
+  if (kind === 'sprint' || kind === 'rozbeh') {
+    const modes = new Map(sprintView.records().filter(r => r.mode && r.runKey).map(r => [r.runKey, r.mode]));
+    const runs = freelapView.runs().filter(r => r.who === who && isToday(r.at) && r.legs?.length);
+    const of = m => runs.filter(r => (modes.get(r.key) ?? modeOfRun(r)) === m);
+    if (kind === 'sprint') {
+      const fly = of('fly').filter(r => r.legs.length >= 2), acc = of('accel').filter(r => r.legs.length >= 2);
+      return [fly.length ? { label: 'Letmá 10 m', value: n2s(Math.min(...fly.flatMap(r => r.legs))), unit: 's', sub: `${fly.length} ${fly.length === 1 ? 'beh' : fly.length < 5 ? 'behy' : 'behov'}` } : null,
+        acc.length ? { label: '0–10 m', value: n2s(Math.min(...acc.map(r => r.legs[0]))), unit: 's', sub: `${acc.length} ${acc.length === 1 ? 'beh' : acc.length < 5 ? 'behy' : 'behov'}` } : null].filter(Boolean);
+    }
+    const ups = of('rozbeh');
+    const s1 = r => (r.legs.length >= 3 ? r.legs.at(-1) + r.legs.at(-2) : r.legs.at(-1)), s2 = r => (r.legs.length >= 3 ? r.legs.at(-3) : r.legs.length === 2 ? r.legs[0] : null);
+    const a = ups.map(s2).filter(Number.isFinite), b = ups.map(s1).filter(Number.isFinite);
+    return [a.length ? { label: '21–11 m', value: n2s(Math.min(...a)), unit: 's' } : null, b.length ? { label: '11–1 m', value: n2s(Math.min(...b)), unit: 's' } : null].filter(Boolean);
+  }
+  const jumps = items.filter(it => it.kind === 'skok' && it.who === who && isToday(it.at) && !it.pending);
+  const scores = jumps.map(it => parseFloat(String(it.value).replace(',', '.'))).filter(Number.isFinite);
+  const tapes = jumps.map(it => (/^\d/.test(it.valueSub ?? '') ? parseFloat(it.valueSub.replace(',', '.')) : NaN)).filter(Number.isFinite);
+  return [scores.length ? { label: 'Najlepšie skóre', value: String(Math.max(...scores)) } : null, tapes.length ? { label: 'Najdlhší skok', value: n2s(Math.max(...tapes)), unit: 'm' } : null].filter(Boolean);
+}
+
 async function feedItems() {
   const jumps = (await Promise.all(Object.keys(ATHLETES).map(a => hist.listAttempts(a)))).flat().map(r => jumpSummary(r, ATHLETES));
   // one row per filmed clip, also for duplicates saved before 2026-12-01 (dedupe.js)
@@ -1238,7 +1272,7 @@ async function refreshFeeds() {
   // "Video z tréningu" for every athlete who jumped that day
   // the training review and the training video: small buttons on the day's line (2026-11-29: "nie takto veľké")
   const recapOf = day => { const h = sessionButton(items, day) + recapButtons(items, day); return h ? `<div class="day-acts">${h}</div>` : ''; };
-  $('today').innerHTML = todayHtml(items, recapOf, { who: whoF, bar: whoBarHtml(ATHLETES, whoF, sel.on), sort: sortF, athletes: ATHLETES, kind });
+  $('today').innerHTML = todayHtml(items, recapOf, { who: whoF, bar: whoBarHtml(ATHLETES, whoF, sel.on), sort: sortF, athletes: ATHLETES, kind, stats: who => dayStats(who, items) });
   $('hist-who').innerHTML = whoBarHtml(ATHLETES, whoF, sel.on);
   if (histFilter !== 'freelap') $('hist-list').innerHTML = listHtml(items, histFilter, recapOf, whoF, sortF);
 }
