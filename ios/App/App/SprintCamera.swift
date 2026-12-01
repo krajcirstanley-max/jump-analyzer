@@ -772,7 +772,8 @@ final class RecorderViewController: UIViewController, AVCaptureFileOutputRecordi
     private let freelapLabel = UILabel()
     private let toast = UILabel()
     private let overlayView = UIImageView()
-    private let liveDiameter: CGFloat = 132
+    // small, in the band beside the shutter, off the picture (2026-12-01 design)
+    private let liveDiameter: CGFloat = 76
     private var reveal: CADisplayLink?
     private var revealStart: CFTimeInterval = 0
     private var liveKey = ""
@@ -813,7 +814,15 @@ final class RecorderViewController: UIViewController, AVCaptureFileOutputRecordi
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        preview.frame = view.bounds
+        // The whole frame, uncovered (2026-12-01, Stanley: "výška telefónu je najviac dôležitá"): the
+        // bars lay over the top and the bottom of the picture, where the feet and the floor are. The
+        // portrait 9:16 frame now sits between the top and bottom bands, as large as fits.
+        let safe = view.safeAreaInsets, top = safe.top + Self.topBand, bottom = safe.bottom + Self.bottomBand
+        let room = max(0, view.bounds.height - top - bottom)
+        let w = min(view.bounds.width - 24, room * 9 / 16), h = w * 16 / 9
+        preview.frame = CGRect(x: (view.bounds.width - w) / 2, y: top + (room - h) / 2, width: w, height: h)
+        preview.cornerRadius = 14
+        preview.masksToBounds = true
         if let c = preview.connection, c.isVideoOrientationSupported { c.videoOrientation = .portrait }
     }
 
@@ -827,8 +836,12 @@ final class RecorderViewController: UIViewController, AVCaptureFileOutputRecordi
         queue.async { self.session.stopRunning() }
     }
 
+    static let topBand: CGFloat = 56, bottomBand: CGFloat = 108
+    private static let chip = UIColor(white: 1, alpha: 0.14)
+
     private func buildUI() {
-        for v in [topBar, bottomBar] { v.backgroundColor = UIColor(white: 0, alpha: 0.55); v.translatesAutoresizingMaskIntoConstraints = false }
+        // the bands are plain black now: nothing lies over the picture
+        for v in [topBar, bottomBar] { v.backgroundColor = .clear; v.translatesAutoresizingMaskIntoConstraints = false }
 
         shutter.translatesAutoresizingMaskIntoConstraints = false
         shutter.addTarget(self, action: #selector(toggleRecord), for: .touchUpInside)
@@ -837,6 +850,8 @@ final class RecorderViewController: UIViewController, AVCaptureFileOutputRecordi
         closeButton.translatesAutoresizingMaskIntoConstraints = false
         closeButton.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .semibold)), for: .normal)
         closeButton.tintColor = .white
+        closeButton.backgroundColor = Self.chip
+        closeButton.layer.cornerRadius = 22
         closeButton.accessibilityLabel = "Zavrieť"
         closeButton.addTarget(self, action: #selector(close), for: .touchUpInside)
 
@@ -844,12 +859,17 @@ final class RecorderViewController: UIViewController, AVCaptureFileOutputRecordi
         timeLabel.textColor = .white
         timeLabel.textAlignment = .center
         timeLabel.text = "00:00:00"
-        timeLabel.layer.cornerRadius = 6
+        timeLabel.backgroundColor = Self.chip
+        timeLabel.layer.cornerRadius = 8
         timeLabel.clipsToBounds = true
 
         badge.font = .systemFont(ofSize: 13, weight: .semibold)
         badge.textColor = .white
-        badge.text = "HD · \(fps)"
+        badge.textAlignment = .center
+        badge.backgroundColor = Self.chip
+        badge.layer.cornerRadius = 8
+        badge.clipsToBounds = true
+        setBadge(fps, locked: nil)
 
         modeLabel.font = .systemFont(ofSize: 14, weight: .semibold)
         modeLabel.textColor = UIColor(red: 1, green: 0.84, blue: 0.04, alpha: 1)
@@ -878,38 +898,52 @@ final class RecorderViewController: UIViewController, AVCaptureFileOutputRecordi
             topBar.topAnchor.constraint(equalTo: view.topAnchor),
             topBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             topBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            topBar.bottomAnchor.constraint(equalTo: g.topAnchor, constant: 48),
+            topBar.bottomAnchor.constraint(equalTo: g.topAnchor, constant: Self.topBand),
             bottomBar.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             bottomBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             bottomBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            bottomBar.topAnchor.constraint(equalTo: g.bottomAnchor, constant: -150),
+            bottomBar.topAnchor.constraint(equalTo: g.bottomAnchor, constant: -Self.bottomBand),
 
+            // top band: close, the time, the frame rate
             closeButton.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 12),
-            closeButton.centerYAnchor.constraint(equalTo: topBar.bottomAnchor, constant: -24),
+            closeButton.centerYAnchor.constraint(equalTo: g.topAnchor, constant: Self.topBand / 2),
             closeButton.widthAnchor.constraint(equalToConstant: 44),
             closeButton.heightAnchor.constraint(equalToConstant: 44),
             timeLabel.centerXAnchor.constraint(equalTo: g.centerXAnchor),
             timeLabel.centerYAnchor.constraint(equalTo: closeButton.centerYAnchor),
-            timeLabel.widthAnchor.constraint(equalToConstant: 96),
-            timeLabel.heightAnchor.constraint(equalToConstant: 28),
-            badge.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -16),
+            timeLabel.widthAnchor.constraint(equalToConstant: 100),
+            timeLabel.heightAnchor.constraint(equalToConstant: 30),
+            badge.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -12),
             badge.centerYAnchor.constraint(equalTo: closeButton.centerYAnchor),
+            badge.heightAnchor.constraint(equalToConstant: 30),
+            badge.widthAnchor.constraint(greaterThanOrEqualToConstant: 84),
 
+            // bottom band: the live Freelap ring, the shutter, what is filmed and whether Freelap listens
             shutter.widthAnchor.constraint(equalToConstant: 78),
             shutter.heightAnchor.constraint(equalToConstant: 78),
             shutter.centerXAnchor.constraint(equalTo: g.centerXAnchor),
-            shutter.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -22),
-            modeLabel.centerXAnchor.constraint(equalTo: g.centerXAnchor),
-            modeLabel.bottomAnchor.constraint(equalTo: shutter.topAnchor, constant: -14),
-            freelapLabel.centerYAnchor.constraint(equalTo: shutter.centerYAnchor),
-            freelapLabel.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 22),
+            shutter.centerYAnchor.constraint(equalTo: g.bottomAnchor, constant: -Self.bottomBand / 2 + 4),
+            modeLabel.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -22),
+            modeLabel.bottomAnchor.constraint(equalTo: shutter.centerYAnchor, constant: -2),
+            freelapLabel.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -22),
+            freelapLabel.topAnchor.constraint(equalTo: shutter.centerYAnchor, constant: 4),
 
-            overlayView.centerXAnchor.constraint(equalTo: g.centerXAnchor),
-            overlayView.bottomAnchor.constraint(equalTo: bottomBar.topAnchor, constant: -16),
+            overlayView.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 14),
+            overlayView.centerYAnchor.constraint(equalTo: shutter.centerYAnchor),
+            overlayView.trailingAnchor.constraint(lessThanOrEqualTo: shutter.leadingAnchor, constant: -8),
             toast.centerXAnchor.constraint(equalTo: g.centerXAnchor),
             toast.centerYAnchor.constraint(equalTo: g.centerYAnchor),
             toast.widthAnchor.constraint(lessThanOrEqualTo: g.widthAnchor, constant: -48),
         ])
+    }
+
+    /// The frame rate in the top band: a grey dot while the camera starts, green once it holds the rate,
+    /// red when it fell back to 30 (2026-12-01 design).
+    private func setBadge(_ rate: Int, locked: Bool?) {
+        let dot: UIColor = locked == nil ? UIColor(white: 1, alpha: 0.5) : locked! ? UIColor(red: 0.19, green: 0.82, blue: 0.35, alpha: 1) : UIColor(red: 1, green: 0.23, blue: 0.19, alpha: 1)
+        let t = NSMutableAttributedString(string: "●", attributes: [.foregroundColor: dot, .font: UIFont.systemFont(ofSize: 10, weight: .bold)])
+        t.append(NSAttributedString(string: " \(rate) fps", attributes: [.foregroundColor: UIColor.white, .font: UIFont.systemFont(ofSize: 13, weight: .bold)]))
+        badge.attributedText = t
     }
 
     /// A short message in the middle, as the Camera app shows them.
@@ -980,7 +1014,7 @@ final class RecorderViewController: UIViewController, AVCaptureFileOutputRecordi
             let ok = self.actualFps >= 60
             DispatchQueue.main.async {
                 self.shutter.isEnabled = ok
-                self.badge.text = "HD · \(Int(self.actualFps))"
+                self.setBadge(Int(self.actualFps), locked: ok)
                 if !ok { self.show("Kamera sa nenastavila na \(self.fps) fps, len na 30. Zatvor kameru a otvor ju znova.", hold: true) }
             }
         }
@@ -1031,7 +1065,7 @@ final class RecorderViewController: UIViewController, AVCaptureFileOutputRecordi
         let ok = error == nil || ((error as NSError?)?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool ?? false)
         DispatchQueue.main.async {
             self.ticker?.invalidate()
-            self.timeLabel.backgroundColor = .clear
+            self.timeLabel.backgroundColor = Self.chip
             self.timeLabel.text = "00:00:00"
             self.shutter.recording = false
             if ok { self.finish(url) } else { self.saving += 1; self.done("Natáčanie sa nepodarilo.", burned: false) }
