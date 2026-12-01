@@ -33,7 +33,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.48.11';
+const APP_VERSION = '0.48.12';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -110,7 +110,7 @@ const rsiView = initRsi({
   onProgress: t => trainProgress(t),
   onDone: ({ rec, who }, o) => { refreshFeeds(); if (!o?.quiet && !inBatch) openDetail('rsi', rec.id, who); },
   onDeleted: () => { refreshFeeds(); renderLists(); showTab(backTo); },
-  saveClip: (id, f) => { navigator.storage?.persist?.().catch(() => {}); return hist.storeClip(id, f); }, loadClip: hist.loadClip, dropClip: hist.deleteMedia,
+  saveClip: (id, f, o) => { navigator.storage?.persist?.().catch(() => {}); return hist.storeClip(id, f, o); }, loadClip: hist.loadClip, dropClip: hist.deleteMedia,
   makePlayer: clipPlayer,
 });
 
@@ -127,7 +127,7 @@ const sprintView = initSprint({
   onProgress: t => trainProgress(t),
   onDone: (rec, o) => { refreshFeeds(); if (!o?.quiet && !inBatch) openDetail('sprint', rec.id); },
   onDeleted: () => { refreshFeeds(); renderLists(); showTab(backTo); },
-  saveClip: (id, f) => { navigator.storage?.persist?.().catch(() => {}); return hist.storeClip(id, f); }, loadClip: hist.loadClip, dropClip: hist.deleteMedia,
+  saveClip: (id, f, o) => { navigator.storage?.persist?.().catch(() => {}); return hist.storeClip(id, f, o); }, loadClip: hist.loadClip, dropClip: hist.deleteMedia,
   makePlayer: clipPlayer,
   onAsk: id => openFocusChat('sprint', id),
 });
@@ -146,7 +146,7 @@ const rozbehView = initRozbeh({
   onProgress: t => trainProgress(t),
   onChange: () => { clearTimeout(rbFeedTimer); rbFeedTimer = setTimeout(() => { refreshFeeds(); rozbehView.refresh(); }, 250); },
   onDeleted: () => { refreshFeeds(); renderLists(); showTab(backTo); },
-  saveClip: (id, f) => { navigator.storage?.persist?.().catch(() => {}); return hist.storeClip(id, f); },
+  saveClip: (id, f, o) => { navigator.storage?.persist?.().catch(() => {}); return hist.storeClip(id, f, o); },
   loadClip: hist.loadClip, loadOriginal: hist.loadOriginal, dropClip: hist.deleteMedia, storePose: hist.storePose, loadPose: id => hist.loadMedia(id).then(m => m.pose),
   makePlayer: clipPlayer,
   onAsk: id => openFocusChat('rozbeh', id),

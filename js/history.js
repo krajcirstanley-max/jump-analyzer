@@ -262,7 +262,14 @@ async function removeMedia(id) {
 }
 
 // A clip held for a server job the app may have to resume after being closed.
-export const storeClip = (id, clip) => { storeView(id, clip); return putMedia(id, 'clip', clip); };
+// view: false when a cut of the clip is coming, whose watching copy is the one to play (rsi-view). A clip
+// that is itself a watching copy (trimRange's 'cut.mp4': keyframe every 4 frames) is kept as both, not
+// encoded a third time (2026-12-01: a drop jump was encoded three times on the phone while being cut).
+export async function storeClip(id, clip, { view = true } = {}) {
+  if (clip?.name === 'cut.mp4') { const r = await putMedia(id, 'clip', clip); await putMedia(id, 'view', clip); return r; }
+  if (view) storeView(id, clip);
+  return putMedia(id, 'clip', clip);
+}
 export const deleteMedia = id => removeMedia(id);
 export const loadClip = async id => (await getMedia(id, 'view')) ?? getMedia(id, 'clip');
 // the clip as filmed, for anything that saves or uploads it again (the watching copy is for playing)

@@ -1446,7 +1446,9 @@ enum JumpWindow {
         // a 13 s 240 fps clip on the Mac: 1.7 s against 7.0 s. On 14 RSI clips 10 windows are the
         // same and 4 start 0.2-0.7 s later; on the frames those seconds are standing still (always
         // 2 s kept before the motion's peak).
-        guard let (frames, times, gw, gh, ratio) = layered(asset, vt, dur, progress) else { return nil }
+        // decoding is 0-70 %, the motion search 70-100 % (2026-12-01: the page sat on one number while
+        // the search ran, and in a build without Swift optimisation it took 21 of 22 s on the Mac)
+        guard let (frames, times, gw, gh, ratio) = layered(asset, vt, dur, { progress?(0.7 * $0) }) else { return nil }
         // the comparisons and the smoothing keep their time span at the lower rate: frame i against
         // the one 2 frames back at the filmed rate, smoothed over 6 frames each side
         let lag = max(1, Int((2 * ratio).rounded())), smooth = max(1, Int((6 * ratio).rounded()))
@@ -1485,6 +1487,7 @@ enum JumpWindow {
             } }
             let med = d.sorted()[d.count / 2]
             m[i] = box / Float(B * B) - med
+            if i % 20 == 0 { progress?(0.7 + 0.3 * Double(i) / Double(n)) }
         }
         var pk = 0, top: Float = -1, sm = [Float](repeating: 0, count: n)
         for i in 0..<n {

@@ -407,7 +407,11 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
   // nothing showed for 3, then 10 minutes, unlike a jump). The cut and the upload come after it, and a
   // clip filmed while another is still being read shows at once too, waiting its turn.
   let lastPid = 0;
+  // A clip from the phone is cut before the upload: its watching copy comes from the cut, so none is
+  // encoded from the whole clip meanwhile (it competed with the cut for the phone; 2026-12-01).
+  const willCut = file => !!file?.nativePath && cloudReady();
   function addPending(file, pwho, stage = 'Nahrávam video', quiet = false) {
+    const opts = { view: !willCut(file) };
     // the same clip uploaded again: its record, under whoever it was saved for (dedupe.js, 2026-12-01)
     for (const w of Object.keys(athletes)) {
       const dup = load(w).find(r => (!r.pending || r.error) && sameFilm(r.at, file?.lastModified ?? null));
@@ -416,7 +420,7 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
       // replaced the file under the playing video and every frame failed "object can not be found")
       if (current?.rec.id === dup.id) drop();
       const x = patch(w, dup.id, r => { r.uploads = (r.uploads ?? 1) + 1; r.pending = true; r.error = null; r.stage = stage; r.hasClip = false; });
-      if (saveClip) saveClip(dup.id, file).then(() => { const y = patch(w, dup.id, r => { r.hasClip = true; }); if (y && current?.rec.id === dup.id) show(y, w); }).catch(() => {});
+      if (saveClip) saveClip(dup.id, file, opts).then(() => { const y = patch(w, dup.id, r => { r.hasClip = true; }); if (y && current?.rec.id === dup.id) show(y, w); }).catch(() => {});
       if (!quiet || !current) show(x, w);
       onDone({ rec: x, who: w });
       return { id: dup.id, who: w };
@@ -426,7 +430,7 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     const pend = { id: pid, at: new Date(file?.lastModified || Date.now()).toISOString(),   // filmed, not uploaded (2026-11-29)
       file: file?.name ?? '', pending: true, stage, hasClip: false, jumps: [], standing: [] };
     const list = load(pwho); list.push(pend); put(pwho, list);
-    if (saveClip) saveClip(pid, file).then(() => { const x = patch(pwho, pid, r => { r.hasClip = true; }); if (x && current?.rec.id === pid) show(x, pwho); }).catch(() => {});
+    if (saveClip) saveClip(pid, file, opts).then(() => { const x = patch(pwho, pid, r => { r.hasClip = true; }); if (x && current?.rec.id === pid) show(x, pwho); }).catch(() => {});
     // a later clip of several picked at once waits in the list: the screen keeps the one being watched
     if (!quiet || !current) show(pend, pwho);
     onDone({ rec: pend, who: pwho });   // opens the screen now: the video first
@@ -468,6 +472,8 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
       };
       cutStage(0);
       const t = await trimJump(file.nativePath, undefined, cutStage);
+      // not cut (short clip, a series, or the cut failed): the whole clip is the one to watch
+      if (!t) saveClip?.(pid, file).catch(() => {});
       if (t) {
         full = file; file = t.file; cutFrom = t.from;
         // The record's video is the cut, so the numbers' frames sit on it; its watching copy (keyframe
