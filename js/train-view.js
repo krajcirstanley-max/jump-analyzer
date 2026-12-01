@@ -3,7 +3,7 @@
 // Progres (trends for the athlete chosen in the header, then PB and goal). Every row opens its
 // detail screen. The capture and analysis code stays in each module; this file only lists and
 // routes.
-import { modeOfRun } from './analysis/sprint.js';
+import { modeOfRun, isFlyRun } from './analysis/sprint.js';
 import { airLabel } from './history.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -198,7 +198,7 @@ function trendCard(label, series, { unit = '', dp = 2, lowerBetter = false, colo
 export function trendsHtml({ who, name, runs, attempts, rsi, rozbeh = [], modes = new Map(), group = 'speed', athletes = null }) {
   const modeOf = r => modes.get(r.key) ?? modeOfRun(r);
   const mine = runs.filter(r => r.who === who && r.legs?.length >= 2);
-  const fly = byDay(mine.filter(r => modeOf(r) === 'fly').map(r => ({ at: r.at, v: Math.min(...r.legs) })), true);
+  const fly = byDay(mine.filter(r => isFlyRun(r, modes.get(r.key))).map(r => ({ at: r.at, v: Math.min(...r.legs) })), true);
   const acc = byDay(mine.filter(r => modeOf(r) === 'accel').map(r => ({ at: r.at, v: r.legs[0] })), true);
   const score = byDay(attempts.map(r => ({ at: Date.parse(r.recordedAt || r.analysedAt), v: r.score })), false);
   const rsiDays = byDay(rsi.filter(x => x.who === who).flatMap(({ rec }) => (rec.jumps ?? []).map(j => ({ at: Date.parse(rec.at), v: j.rsi }))), false);

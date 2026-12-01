@@ -448,6 +448,16 @@ export function pairRun(runs, video, who = null) {
 // A standing start makes the first 10 m far slower than the next; a fly keeps them close.
 // A type set by hand on the Freelap list wins (Stanley 2026-11-14): a long-jump run-up ('rozbeh')
 // looks like a fly from its splits alone, so only he can say it was one.
+// A flying run for the best-10 m numbers (2026-12-01, Stanley: "toto je nejaký nezmysel ten letmý 10 m"):
+// one set to fly, or one only guessed fly whose 10 m splits stay within 12 % of each other. A run-up on a
+// jump day with no type (24 Nov, Miška 1,29 + 1,62: slowing into the take-off) was taken for a fly and
+// stood as her "last time" 1,29 against a real 1,08.
+export const isFlyRun = (run, mode = null) => {
+  const set = mode ?? (['accel', 'fly', 'rozbeh'].includes(run?.type) ? run.type : null);
+  if (set) return set === 'fly';
+  const l = run?.legs ?? [];
+  return l.length >= 2 && modeOfRun(run) === 'fly' && Math.max(...l) <= 1.12 * Math.min(...l);
+};
 export const modeOfRun = run => (['accel', 'fly', 'rozbeh'].includes(run?.type) ? run.type
   // the first 10 m untimed (typed runs): 10-20 m against 20-30 m, a standing start still gains ~12 %
   // there (S 1.21/1.07, M 1.30/1.16 on 29 Nov) while a fly's 10 m differ by 5 % at most

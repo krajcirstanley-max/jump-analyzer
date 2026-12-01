@@ -16,7 +16,7 @@ import { initRsi } from './rsi-view.js';
 import { initRozbeh, splitsOf } from './rozbeh-view.js';
 import { initFreelap } from './freelap-view.js';
 import { initSprint } from './sprint-view.js';
-import { pairRun, modeOfRun } from './analysis/sprint.js';
+import { pairRun, modeOfRun, isFlyRun } from './analysis/sprint.js';
 import { CHIPS } from './freelap/listen.js';
 import { initCompare } from './compare-view.js';
 let compareView = null;   // two jumps side by side (compare-view.js), set up below
@@ -34,7 +34,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.50.5';
+const APP_VERSION = '0.50.6';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1254,7 +1254,7 @@ function dayStats(who, items, day) {
       const runs = freelapView.runs().filter(r => r.who === who && dk(r.at) === d && r.legs?.length);
       const of = m => runs.filter(r => (modes.get(r.key) ?? modeOfRun(r)) === m);
       if (kind === 'sprint') {
-        const fly = of('fly').filter(r => r.legs.length >= 2), acc = of('accel').filter(r => r.legs.length >= 2);
+        const fly = runs.filter(r => isFlyRun(r, modes.get(r.key))), acc = of('accel').filter(r => r.legs.length >= 2);
         const fr = fly.length ? fly.reduce((x, y) => (Math.min(...y.legs) < Math.min(...x.legs) ? y : x)) : null, ar = acc.length ? acc.reduce((x, y) => (y.legs[0] < x.legs[0] ? y : x)) : null;
         const f = fr ? Math.min(...fr.legs) : null, a = ar ? ar.legs[0] : null;
         return [f != null ? { label: 'Letmá 10 m', v: f, value: n2s(f), unit: 's', lower: true, open: videoOf(fr) } : null, a != null ? { label: '0–10 m', v: a, value: n2s(a), unit: 's', lower: true, open: videoOf(ar) } : null].filter(Boolean);
