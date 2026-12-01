@@ -1199,32 +1199,71 @@ final class GalleryPickerDelegate: NSObject, PHPickerViewControllerDelegate {
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         picker.dismiss(animated: true)
         if results.isEmpty { call.resolve(["files": []]); done(); return }
+        // A slow-motion clip comes out of the picker rendered: slowed down to 30 fps (2026-12-01: a
+        // 240 fps drop jump arrived as 567 frames over 18.9 s). Its original file, at the filmed rate,
+        // is only in the photo library, which needs read access; asked once, the first time.
+        let go = { self.load(results) }
+        if PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined {
+            PHPhotoLibrary.requestAuthorization(for: .readWrite) { _ in DispatchQueue.main.async(execute: go) }
+        } else { go() }
+    }
+
+    private func load(_ results: [PHPickerResult]) {
         let group = DispatchGroup(), lock = NSLock()
         var files = [[String: Any]?](repeating: nil, count: results.count)
         var failure: String?
+        let put: (Int, [String: Any]?, String?) -> Void = { i, f, err in
+            lock.lock(); if let f = f { files[i] = f } else if let err = err { failure = err }; lock.unlock()
+        }
         for (i, r) in results.enumerated() {
-            let p = r.itemProvider
-            let type = p.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .movie) == true } ?? UTType.movie.identifier
             group.enter()
-            p.loadFileRepresentation(forTypeIdentifier: type) { url, err in
-                defer { group.leave() }
-                guard let url = url else { lock.lock(); failure = err?.localizedDescription ?? "Video sa nepodarilo načítať."; lock.unlock(); return }
-                let ext = url.pathExtension.isEmpty ? "mov" : url.pathExtension
-                let dst = FileManager.default.temporaryDirectory.appendingPathComponent("pick-\(UUID().uuidString).\(ext)")
-                do {
-                    try FileManager.default.copyItem(at: url, to: dst)
-                    // when it was filmed (the clip's own date), so a run still waiting for its analysis or
-                    // one that failed shows that time, not the upload's (2026-11-29)
-                    var f: [String: Any] = ["path": dst.path, "name": url.lastPathComponent]
-                    if let d = AVURLAsset(url: dst).creationDate?.dateValue { f["recordedAt"] = Int(d.timeIntervalSince1970 * 1000) }
-                    lock.lock(); files[i] = f; lock.unlock()
-                } catch { lock.lock(); failure = error.localizedDescription; lock.unlock() }
+            original(r) { f in
+                if let f = f { put(i, f, nil); group.leave(); return }
+                self.fromProvider(r) { f, err in put(i, f, err); group.leave() }
             }
         }
         group.notify(queue: .main) {
             let got = files.compactMap { $0 }
             if got.isEmpty, let f = failure { self.call.reject(f) } else { self.call.resolve(["files": got]) }
             self.done()
+        }
+    }
+
+    /// The asset's original video file (resource type .video: the clip as filmed, 240 fps for slow
+    /// motion; .fullSizeVideo would be the edited render). nil without library access or for an
+    /// asset outside a limited selection: the picker's own copy is used then.
+    private func original(_ r: PHPickerResult, _ done: @escaping ([String: Any]?) -> Void) {
+        let st = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard st == .authorized || st == .limited, let id = r.assetIdentifier,
+              let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
+              let res = PHAssetResource.assetResources(for: asset).first(where: { $0.type == .video }) else { done(nil); return }
+        let name = res.originalFilename, ext = (name as NSString).pathExtension
+        let dst = FileManager.default.temporaryDirectory.appendingPathComponent("pick-\(UUID().uuidString).\(ext.isEmpty ? "mov" : ext)")
+        let o = PHAssetResourceRequestOptions()
+        o.isNetworkAccessAllowed = true   // an original kept in iCloud is downloaded
+        PHAssetResourceManager.default().writeData(for: res, toFile: dst, options: o) { err in
+            if err != nil { try? FileManager.default.removeItem(at: dst); done(nil); return }
+            var f: [String: Any] = ["path": dst.path, "name": name]
+            if let d = asset.creationDate { f["recordedAt"] = Int(d.timeIntervalSince1970 * 1000) }
+            done(f)
+        }
+    }
+
+    private func fromProvider(_ r: PHPickerResult, _ done: @escaping ([String: Any]?, String?) -> Void) {
+        let p = r.itemProvider
+        let type = p.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .movie) == true } ?? UTType.movie.identifier
+        p.loadFileRepresentation(forTypeIdentifier: type) { url, err in
+            guard let url = url else { done(nil, err?.localizedDescription ?? "Video sa nepodarilo načítať."); return }
+            let ext = url.pathExtension.isEmpty ? "mov" : url.pathExtension
+            let dst = FileManager.default.temporaryDirectory.appendingPathComponent("pick-\(UUID().uuidString).\(ext)")
+            do {
+                try FileManager.default.copyItem(at: url, to: dst)
+                // when it was filmed (the clip's own date), so a run still waiting for its analysis or
+                // one that failed shows that time, not the upload's (2026-11-29)
+                var f: [String: Any] = ["path": dst.path, "name": url.lastPathComponent]
+                if let d = AVURLAsset(url: dst).creationDate?.dateValue { f["recordedAt"] = Int(d.timeIntervalSince1970 * 1000) }
+                done(f, nil)
+            } catch { done(nil, error.localizedDescription) }
         }
     }
 }
