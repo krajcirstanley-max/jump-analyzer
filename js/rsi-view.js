@@ -366,7 +366,15 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
       }
     } finally { rechecking = false; }
   }
-  // on opening the app: every stored clip that looks misread, one after another
+  // on opening the app: every stored clip that looks misread, one after another. A re-measure the app was
+  // closed in the middle of (still "pending" with its old numbers, 2026-12-01: the server had answered,
+  // the phone never took it in) goes again.
+  for (const a of Object.keys(athletes)) {
+    const list = load(a);
+    let changed = false;
+    for (const r of list) if (r.pending && r.rechecked >= 1 && (r.jumps?.length || r.standing?.length)) { r.pending = false; r.stage = null; r.rechecked = 0; changed = true; }
+    if (changed) save(a, list);
+  }
   setTimeout(() => { for (const a of Object.keys(athletes)) for (const r of load(a)) if (suspect(r) && !(r.rechecked >= 1)) recheck(r.id, a); }, 4000);
   // Rows of 4+ rebounds saved as drop jumps (24 Nov: 11 rebounds on the track, no box; a panning phone
   // made the first stand look like a box): repeated hops, and no box height asked. Once, on start.
