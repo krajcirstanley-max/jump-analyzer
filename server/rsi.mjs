@@ -12,7 +12,7 @@ import { probe, openFrames } from './frames.mjs';
 import { trackCameraThread } from './ground.mjs';
 
 export const RSI_MODEL = 'claude-sonnet-5-5'; // naming a drill from a strip of frames is easy
-export const EXERCISES = ['drop_jump', 'drop_jump_single', 'pogo', 'repeated_hops', 'hurdle_hops', 'cmj', 'squat_jump', 'single_leg_hops', 'other'];
+export const EXERCISES = ['drop_jump', 'drop_jump_single', 'pogo', 'pogo_cones', 'repeated_hops', 'hurdle_hops', 'cmj', 'squat_jump', 'single_leg_hops', 'other'];
 const SCHEMA = {
   type: 'object', additionalProperties: false, required: ['exercise', 'leg', 'box', 'boxCm', 'boxFrom'],
   properties: {
@@ -24,7 +24,7 @@ const SCHEMA = {
   },
 };
 const PROMPT = `You see a plyometric jump drill filmed with a phone (from the front or the side, on a tripod or hand-held, the phone may follow the athlete). The image is a contact sheet: frames in time order, row by row, each stamped with its frame number in yellow.
-Name the drill: drop_jump (steps off a box, lands on both feet and rebounds up at once), drop_jump_single (the same on one leg), pogo (fast ankle bounces, knees nearly straight), repeated_hops (several rebound jumps in a row, both feet, in place or travelling forward, also over small cones or markers on the floor), hurdle_hops (repeated jumps over hurdles), cmj (one jump from standing with a dip first), squat_jump (one jump from a held squat, no dip), single_leg_hops (repeated hops on one leg), other.
+Name the drill: drop_jump (steps off a box, lands on both feet and rebounds up at once), drop_jump_single (the same on one leg), pogo (fast ankle bounces in place, knees nearly straight), pogo_cones (the same bounces travelling forward over small cones or markers on the floor: what the athletes call "pogo cez klobúčiky"), repeated_hops (several rebound jumps in a row, both feet, in place or travelling forward, with the knees bending), hurdle_hops (repeated jumps over hurdles), cmj (one jump from standing with a dip first), squat_jump (one jump from a held squat, no dip), single_leg_hops (repeated hops on one leg), other.
 leg: the leg(s) that take the contacts, from the athlete's point of view (the athlete's left foot is on the right side of the image when facing the camera). Decide it from the landing and rebound frames: if one foot stays off the floor while the other lands and pushes off, it is single-leg (left or right), even if the athlete stands on both feet before or after. A single-leg drop jump is drop_jump_single. box: true if the athlete starts standing on a box or step.
 boxCm: the box height in centimetres, or null without a box. If a height is printed on the box, read it (boxFrom "label") and convert inches to cm (12" = 30 cm, 18" = 46 cm, 24" = 61 cm, 30" = 76 cm). Otherwise estimate it from the athlete standing next to or on it (boxFrom "estimate"; a shin is about a quarter of a person's height). If the box is not visible well enough to judge, boxCm null and boxFrom "unknown": the athlete will type it in. No box: null and "none". Always centimetres, never inches.`;
 

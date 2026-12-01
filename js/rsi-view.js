@@ -14,7 +14,7 @@ import { analyzeInCloud, cloudReady, CloudError, warmCloud } from './cloud.js';
 const RSI_ALGO = 5;   // 5 (2026-11-21): toe-off from the peak rise, edges rounded (blind reads of every contact)
 
 const NAMES = {
-  drop_jump: 'Drop jump', drop_jump_single: 'Drop jump jednonož', pogo: 'Pogo', repeated_hops: 'Opakované odrazy',
+  drop_jump: 'Drop jump', drop_jump_single: 'Drop jump jednonož', pogo: 'Pogo', pogo_cones: 'Pogo cez klobúčiky', repeated_hops: 'Opakované odrazy',
   hops: 'Odrazy', hurdle_hops: 'Odrazy cez prekážky', cmj: 'Výskok z podrepu (CMJ)', squat_jump: 'Výskok z drepu (SJ)',
   single_leg_hops: 'Odrazy jednonož', unknown: 'Neznámy cvik', other: 'Iný cvik',
 };
@@ -289,6 +289,11 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     let changed = false;
     for (const r of list) if (String(r.exercise ?? '').startsWith('drop_jump') && (r.jumps?.length ?? 0) >= 4) { r.exercise = 'repeated_hops'; r.askBox = false; r.boxEstCm = null; changed = true; }
     if (changed) save(a, list);
+  }
+  // The 24 Nov rows were pogo over the cones (Stanley, 1 Dec: "Pogo cez klobúčiky nech sa to volá").
+  for (const [a, id] of [['miska', 'rsi1795543127286'], ['miska', 'rsi1795543424837'], ['stanley', 'rsi1795543791234'], ['stanley', 'rsi1795544042422']]) {
+    const list = load(a), r = list.find(x => x.id === id);
+    if (r && r.exercise !== 'pogo_cones' && (r.exercise === 'repeated_hops' || String(r.exercise).startsWith('drop_jump'))) { r.exercise = 'pogo_cones'; r.askBox = false; r.boxEstCm = null; save(a, list); }
   }
   // Two drop jumps of 1 Dec got the analysis time (18:25, 19:00) over their filming time; the clips'
   // own creation dates say 14:36:24 and 14:35:41. Put back once.
