@@ -93,6 +93,10 @@ export async function analyzeRsiClip(engine, { clip, sex = 'male', height = null
   const frames = openFrames(clip, meta);
   mark('probe');
   try {
+    // A contact of ~200 ms can't be read at 30 fps: a frame is 33 ms. On 1 Dec the app's recorder fell
+    // back to 30 fps when it couldn't lock the camera, and the rozbor showed "CMJ", 85 cm, RSI 8.5.
+    // 60 fps (17 ms) was usable on 14 Nov; under 50 the clip is refused with the reason.
+    if (meta.fps > 0 && meta.fps < 50) return { error: `Video má len ${Math.round(meta.fps)} snímok za sekundu. Čas na zemi trvá asi 0,2 s, a to je pri ${Math.round(meta.fps)} fps len ${Math.max(1, Math.round(meta.fps * 0.2))} snímky, takže sa z neho kontakt ani RSI zmerať nedajú.` };
     engine.ms = {};
     let stage = null, camP = null, whoP = null;
     // The phone's motion over the background on its own thread from the moment the athlete's place

@@ -949,7 +949,17 @@ final class RecorderViewController: UIViewController, AVCaptureFileOutputRecordi
             var rate = Double(self.fps)
             var format = device.formats.first { fits($0, rate) }
             if format == nil { rate = 60; format = device.formats.first { fits($0, rate) } }
-            if let f = format, (try? device.lockForConfiguration()) != nil {
+            // The lock can fail for a moment while the camera is still held from the last clip
+            // (1 Dec: from the 4th drop jump on, every clip came out at 30 fps and the rozbor read
+            // nonsense). Try a few times; if it never locks, don't film at 30 fps at all.
+            var locked = false
+            if format != nil {
+                for attempt in 0..<6 {
+                    if (try? device.lockForConfiguration()) != nil { locked = true; break }
+                    if attempt < 5 { Thread.sleep(forTimeInterval: 0.25) }
+                }
+            }
+            if let f = format, locked {
                 device.activeFormat = f
                 let d = CMTime(value: 1, timescale: CMTimeScale(rate))
                 device.activeVideoMinFrameDuration = d
@@ -961,9 +971,11 @@ final class RecorderViewController: UIViewController, AVCaptureFileOutputRecordi
             }
             self.session.commitConfiguration()
             self.session.startRunning()
+            let ok = self.actualFps >= 60
             DispatchQueue.main.async {
-                self.shutter.isEnabled = true
+                self.shutter.isEnabled = ok
                 self.badge.text = "HD · \(Int(self.actualFps))"
+                if !ok { self.show("Kamera sa nenastavila na \(self.fps) fps, len na 30. Zatvor kameru a otvor ju znova.", hold: true) }
             }
         }
     }
