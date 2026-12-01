@@ -34,16 +34,42 @@ const shownKind = it => (it.kind === 'sprint' && it.mode === 'rozbeh' ? 'rozbeh'
 
 // A row slides left to show Vymazať, as in iPhone lists (Stanley, 2026-12-01). A row still on its
 // way to the server (bg:) has nothing to delete yet.
+// Best first (2026-12-01, Stanley: "zoradiť napríklad podľa najvyššieho RSI"): rows of one kind and
+// unit together, groups in the order of their newest row, the best value first in each (a time: the
+// lowest), rows still running or without a number last.
+const rowValue = it => { const v = parseFloat(String(it.value ?? '').replace(',', '.')); return it.pending || !Number.isFinite(v) ? null : v; };
+const lowerBetter = it => it.valueSub === 's' || it.valueSub === '1–11 m';
+const groupOf = it => (shownKind(it) === 'skok' ? 'skok' : `${shownKind(it)}|${it.valueSub ?? ''}`);
+// the list's heading with the switch between newest and best first
+const headHtml = (label, sort) => `<div class="feed-head"><p class="feed-day">${label}</p><button class="sort-go" data-sortf="${sort === 'best' ? 'time' : 'best'}">⇅ ${sort === 'best' ? 'Najnovšie hore' : 'Najlepšie hore'}</button></div>`;
+export function bestFirst(list) {
+  const order = new Map();
+  for (const it of [...list].sort((a, b) => b.at - a.at)) if (!order.has(groupOf(it))) order.set(groupOf(it), order.size);
+  return [...list].sort((a, b) => {
+    const g = order.get(groupOf(a)) - order.get(groupOf(b));
+    if (g) return g;
+    const va = rowValue(a), vb = rowValue(b);
+    if (va == null || vb == null) return (va == null) - (vb == null) || b.at - a.at;
+    return (lowerBetter(a) ? va - vb : vb - va) || b.at - a.at;
+  });
+}
 export function itemHtml(it, opts = {}) {
   const row = rowHtml(it, opts);
   if (String(it.id).startsWith('bg:')) return row;
   const same = JSON.stringify(it.same ?? [{ kind: it.kind, id: it.id, who: it.who ?? null }]);
   return `<div class="swipe-row" data-del-items="${esc(same)}"><button class="feed-del" type="button" data-feed-del>Vymazať</button>${row}</div>`;
 }
-function rowHtml(it, { showTime = true } = {}) {
-  return `<button class="feed-item" data-item="${esc(it.kind)}" data-id="${esc(it.id)}" data-who="${esc(it.who ?? '')}">
+// Whose row, at a glance (2026-12-01, Stanley: "Miška nech má inú farbu aj ja"): a stripe in the
+// athlete's colour and the name in it. The badge keeps the kind's colour.
+const whoClass = it => (it.who ? ` who-${String(it.who).replace(/[^a-z0-9_-]/gi, '')}` : '');
+function titleHtml(it) {
+  const m = it.who ? /^(.+?) · (.*)$/.exec(it.title ?? '') : null;
+  return m ? `<span class="who-n">${esc(m[1])}</span> · ${esc(m[2])}` : esc(it.title);
+}
+function rowHtml(it, { showTime = true, showDay = false } = {}) {
+  return `<button class="feed-item${whoClass(it)}" data-item="${esc(it.kind)}" data-id="${esc(it.id)}" data-who="${esc(it.who ?? '')}">
     <span class="feed-ic k-${shownKind(it)}">${LABEL[shownKind(it)]}</span>
-    <span class="feed-t"><b>${esc(it.title)}</b><small>${showTime ? `${hm(it.at)}${it.air || it.sub ? ' · ' : ''}` : ''}${it.air ? `<b class="feed-air">${esc(it.air)}</b>${it.sub ? ' · ' : ''}` : ''}${esc(it.sub)}${it.uploads > 1 ? `${it.air || it.sub || showTime ? ' · ' : ''}nahrané ${it.uploads}×` : ''}</small></span>
+    <span class="feed-t"><b>${titleHtml(it)}</b><small>${showTime ? `${showDay ? `${esc(dayName(it.at))} ` : ''}${hm(it.at)}${it.air || it.sub ? ' · ' : ''}` : ''}${it.air ? `<b class="feed-air">${esc(it.air)}</b>${it.sub ? ' · ' : ''}` : ''}${esc(it.sub)}${it.uploads > 1 ? `${it.air || it.sub || showTime ? ' · ' : ''}nahrané ${it.uploads}×` : ''}</small></span>
     <span class="feed-v">${esc(it.value)}<small>${esc(it.valueSub)}</small></span></button>`;
 }
 
@@ -51,14 +77,17 @@ function rowHtml(it, { showTime = true } = {}) {
 // atléta" and "viacero zápisov selectnúť a zmeniť napríklad fly na rozbeh").
 export function whoBarHtml(athletes, who, picking = false) {
   const b = (v, l) => `<button data-whof="${esc(v)}" class="${who === v ? 'on' : ''}">${esc(l)}</button>`;
-  return `<div class="who-bar"><div class="filt">${b('', 'Obaja')}${Object.entries(athletes).map(([k, a]) => b(k, a.name)).join('')}</div><button class="sel-go" data-sel="start">${picking ? 'Hotovo' : 'Vybrať'}</button></div>`;
+  return `<div class="who-bar"><div class="filt">${b('', 'Obaja')}${Object.entries(athletes).map(([k, a]) => b(k, a.name)).join('')}</div>`
+    + `<button class="sel-go" data-sel="start">${picking ? 'Hotovo' : 'Vybrať'}</button></div>`;
 }
 
 // All analyses, newest first; filter: 'all' | 'skok' | 'sprint' | 'rsi'; who: an athlete or '' for both.
-export function listHtml(items, filter = 'all', dayExtra = null, who = '') {
+export function listHtml(items, filter = 'all', dayExtra = null, who = '', sort = 'time') {
   const list = items.filter(it => (filter === 'all' || shownKind(it) === filter) && (!who || it.who === who)).sort((a, b) => b.at - a.at);
   if (!list.length) return '<p class="note">Zatiaľ tu nič nie je.</p>';
-  let day = '', out = '';
+  // best first across all days: one list, each row with its day
+  if (sort === 'best') return `${headHtml('Všetko · najlepšie hore', sort)}${bestFirst(list).map(it => itemHtml(it, { showDay: true })).join('')}`;
+  let day = '', out = headHtml('Najnovšie hore', sort);
   for (const it of list) {
     const d = dayKey(it.at);
     if (d !== day) { day = d; out += `<p class="feed-day">${d === dayKey(Date.now()) ? 'Dnes' : esc(dayName(it.at))}</p>${dayExtra && (filter === 'all' || filter === 'skok') ? dayExtra(d) : ''}`; }
@@ -67,9 +96,10 @@ export function listHtml(items, filter = 'all', dayExtra = null, who = '') {
   return out;
 }
 
-export function todayHtml(items, dayExtra = null, { who = '', bar = '' } = {}) {
-  const all = items.filter(it => dayKey(it.at) === dayKey(Date.now())), today = all.filter(it => !who || it.who === who).sort((a, b) => b.at - a.at);
-  return `<p class="feed-day">Dnes · najnovšie hore</p>${dayExtra ? dayExtra(dayKey(Date.now())) : ''}${all.length ? bar : ''}${today.length ? today.map(it => itemHtml(it)).join('') : `<p class="note">${all.length ? 'Dnes od tohto atléta nič.' : 'Dnes ešte nič. Natoč alebo nahraj video.'}</p>`}`;
+export function todayHtml(items, dayExtra = null, { who = '', bar = '', sort = 'time' } = {}) {
+  const all = items.filter(it => dayKey(it.at) === dayKey(Date.now())), mine = all.filter(it => !who || it.who === who).sort((a, b) => b.at - a.at);
+  const today = sort === 'best' ? bestFirst(mine) : mine;
+  return `${headHtml(`Dnes · ${sort === 'best' ? 'najlepšie' : 'najnovšie'} hore`, sort)}${dayExtra ? dayExtra(dayKey(Date.now())) : ''}${all.length ? bar : ''}${today.length ? today.map(it => itemHtml(it)).join('') : `<p class="note">${all.length ? 'Dnes od tohto atléta nič.' : 'Dnes ešte nič. Natoč alebo nahraj video.'}</p>`}`;
 }
 
 // ---------- Progres ----------

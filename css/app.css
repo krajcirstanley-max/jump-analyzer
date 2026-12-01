@@ -758,6 +758,13 @@ div.att-open { cursor: default; }
 /* Athlete filter and picking several runs (Stanley 2026-11-29) */
 .who-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0 4px; }
 .who-bar .filt { margin: 0; }
+.feed-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.feed-head .feed-day { margin-bottom: 0; }
+.sort-go { flex: none; border: 0; background: none; color: var(--accent); font-weight: 700; font-size: 13px; padding: 6px 2px; min-height: 36px; cursor: pointer; touch-action: manipulation; }
+/* whose row (2026-12-01): a stripe and the name in the athlete's colour */
+.feed-item.who-stanley, .feed-item.who-miska { box-shadow: inset 4px 0 0 var(--who); padding-left: 12px; }
+.feed-item.who-stanley { --who: #2b59ff; } .feed-item.who-miska { --who: #d6336c; }
+.feed-item[class*="who-"] .who-n { color: var(--who); }
 .sel-go { flex: none; border: 0; background: none; color: var(--accent); font-weight: 700; font-size: 14px; padding: 6px 2px; min-height: 36px; cursor: pointer; touch-action: manipulation; }
 body.sel-mode .feed-item, body.sel-mode #freelap .fl-rep { position: relative; padding-left: 34px; }
 body.sel-mode .feed-item::before, body.sel-mode #freelap .fl-rep::before {

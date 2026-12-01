@@ -33,7 +33,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.48.17';
+const APP_VERSION = '0.48.18';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -56,6 +56,9 @@ const ATHLETES = {
 // the lists' athlete filter and the rows picked at once (both below, at refreshFeeds)
 const WHO_F = 'jump.whoFilter';
 let whoF = (() => { try { return localStorage.getItem(WHO_F) || ''; } catch { return ''; } })();
+// newest or best first in the lists, remembered (2026-12-01)
+const SORT_F = 'jump.sortFilter';
+let sortF = (() => { try { return localStorage.getItem(SORT_F) === 'best' ? 'best' : 'time'; } catch { return 'time'; } })();
 if (!ATHLETES[whoF]) whoF = '';
 const sel = { on: false, scope: 'feed', ids: new Set() };
 const profileKey = a => `jump.profile.${a}`;
@@ -1213,9 +1216,9 @@ async function refreshFeeds() {
   // "Video z tréningu" for every athlete who jumped that day
   // the training review and the training video: small buttons on the day's line (2026-11-29: "nie takto veľké")
   const recapOf = day => { const h = sessionButton(items, day) + recapButtons(items, day); return h ? `<div class="day-acts">${h}</div>` : ''; };
-  $('today').innerHTML = todayHtml(items, recapOf, { who: whoF, bar: whoBarHtml(ATHLETES, whoF, sel.on) });
+  $('today').innerHTML = todayHtml(items, recapOf, { who: whoF, bar: whoBarHtml(ATHLETES, whoF, sel.on), sort: sortF });
   $('hist-who').innerHTML = whoBarHtml(ATHLETES, whoF, sel.on);
-  if (histFilter !== 'freelap') $('hist-list').innerHTML = listHtml(items, histFilter, recapOf, whoF);
+  if (histFilter !== 'freelap') $('hist-list').innerHTML = listHtml(items, histFilter, recapOf, whoF, sortF);
 }
 
 // Whose rows the lists show: Tréning, História and the Freelap times alike, remembered.
@@ -1226,6 +1229,13 @@ document.addEventListener('click', e => {
   whoF = b.dataset.whof;
   try { localStorage.setItem(WHO_F, whoF); } catch { /* the filter just isn't remembered */ }
   freelapView.setWho(whoF); refreshFeeds();
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-sortf]');
+  if (!b) return;
+  sortF = b.dataset.sortf === 'best' ? 'best' : 'time';
+  try { localStorage.setItem(SORT_F, sortF); } catch { /* not remembered */ }
+  refreshFeeds();
 });
 
 // Several runs at once (Stanley 2026-11-29: "viacero zápisov selectnúť a zmeniť napríklad fly na
