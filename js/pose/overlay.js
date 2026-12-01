@@ -9,10 +9,13 @@ const DIMMED = 0.3; // frames where the athlete is covered and the pose is a gue
 
 // result: pipeline output; scale: frame-source pixels per pipeline pixel.
 // skip(index): frames where another skeleton is shown instead (the ideal pose).
-export function skeletonOverlay(result, scale, { skip = null } = {}) {
+// until: the last frame drawn. After a jump's landing the jumper sinks into the sand and the track
+// can hop to someone standing behind (2026-12-01, Stanley: "toto asi nie je správne", the skeleton on the
+// coach at the clip's end); nothing after the landing is measured, so nothing is drawn there.
+export function skeletonOverlay(result, scale, { skip = null, until = null } = {}) {
   const hidden = hiddenFrames(result);
   return (ctx, toCanvas, index) => {
-    if (skip?.(index)) return;
+    if (skip?.(index) || (until != null && index > until)) return;
     // Cleaned + smoothed track when available (score is 1 = present, 0 = gap).
     const sm = result.smooth?.[index];
     const acc = result.accurate?.[index];

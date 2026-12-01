@@ -34,7 +34,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.50.7';
+const APP_VERSION = '0.50.8';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -772,7 +772,9 @@ function setOverlays() {
   ideals = jump.error ? [] : idealsFor(jump, pose, ATHLETES[resultAthlete ?? athlete].sex);
   flightIdeal = null;
   ideal = null;
-  player.overlays.push(skeletonOverlay(pose, k));   // the ghost draws over it, never in place of it
+  // drawn up to just after the landing (the track may hop to a bystander once the jumper is down in the sand)
+  const landAt = jump.error ? null : pose.events?.landing;
+  player.overlays.push(skeletonOverlay(pose, k, { until: Number.isFinite(landAt) ? landAt + Math.round((pose.fps || 120) * 0.08) : null }));   // the ghost draws over it, never in place of it
   idealState.on = false;
   if (!jump.error) player.overlays.push(jointLabels(jump, pose, k, { skip: i => idealState.on && ideals.some(x => x.frame === i) }));
   if (ideals.length) player.overlays.push(idealOverlay(ideals, k, idealState));
