@@ -119,11 +119,18 @@ public class SprintCameraPlugin: CAPPlugin, CAPBridgedPlugin {
         guard let p = call.getString("path") else { call.reject("No path"); return }
         let src = p.hasPrefix("file://") ? (URL(string: p) ?? URL(fileURLWithPath: p)) : URL(fileURLWithPath: p)
         let t0 = CACurrentMediaTime()
+        // the page shows the cut as a step with its percentage (2026-12-01, Stanley: "orezávanie trvá
+        // celkom dosť, nech to vidím"): finding the jump is the first 40 %, writing it the rest
+        var last = -1
+        let say: (Double) -> Void = { [weak self] f in
+            let p = Int((f * 100).rounded())
+            if p != last { last = p; self?.notifyListeners("trimProgress", data: ["p": p]) }
+        }
         DispatchQueue.global(qos: .userInitiated).async {
-            guard let w = JumpWindow.find(src) else { call.resolve(["trimmed": false]); return }
+            guard let w = JumpWindow.find(src, progress: { say(0.4 * $0) }) else { call.resolve(["trimmed": false]); return }
             if !w.cut { call.resolve(["trimmed": false, "dur": w.dur]); return }
             let dst = FileManager.default.temporaryDirectory.appendingPathComponent("jump-\(UUID().uuidString).mp4")
-            ViewCopy.make(src, to: dst, range: CMTimeRange(start: CMTime(seconds: w.from, preferredTimescale: 600), end: CMTime(seconds: w.to, preferredTimescale: 600))) { err in
+            ViewCopy.make(src, to: dst, range: CMTimeRange(start: CMTime(seconds: w.from, preferredTimescale: 600), end: CMTime(seconds: w.to, preferredTimescale: 600)), progress: { say(0.4 + 0.6 * $0) }) { err in
                 if let err = err { call.reject(err) }
                 else { call.resolve(["trimmed": true, "path": dst.path, "from": w.from, "to": w.to, "dur": w.dur, "ms": Int((CACurrentMediaTime() - t0) * 1000)]) }
             }
@@ -1273,7 +1280,7 @@ final class GalleryPickerDelegate: NSObject, PHPickerViewControllerDelegate {
 // MARK: - The copy for watching
 
 enum ViewCopy {
-    static func make(_ src: URL, to dst: URL, range: CMTimeRange? = nil, done: @escaping (String?) -> Void) {
+    static func make(_ src: URL, to dst: URL, range: CMTimeRange? = nil, progress: ((Double) -> Void)? = nil, done: @escaping (String?) -> Void) {
         let q = DispatchQueue(label: "viewcopy", qos: .userInitiated)
         q.async {
             let asset = AVURLAsset(url: src)
@@ -1313,12 +1320,22 @@ enum ViewCopy {
             guard reader.startReading(), writer.startWriting() else { done(reader.error?.localizedDescription ?? writer.error?.localizedDescription ?? "Kópia zlyhala."); return }
             writer.startSession(atSourceTime: range?.start ?? .zero)
             let group = DispatchGroup()
+            var written = 0
             func pump(_ input: AVAssetWriterInput, _ output: AVAssetReaderTrackOutput, _ label: String) {
                 group.enter()
                 let qq = DispatchQueue(label: "viewcopy.\(label)")
                 input.requestMediaDataWhenReady(on: qq) {
                     while input.isReadyForMoreMediaData {
-                        if let sb = output.copyNextSampleBuffer() { if !input.append(sb) { reader.cancelReading(); input.markAsFinished(); group.leave(); return } }
+                        if let sb = output.copyNextSampleBuffer() {
+                            if !input.append(sb) { reader.cancelReading(); input.markAsFinished(); group.leave(); return }
+                            if label == "v", let progress = progress {
+                                written += 1
+                                if written % 15 == 0 {
+                                    let t0 = CMTimeGetSeconds(range?.start ?? .zero), len = CMTimeGetSeconds(range?.duration ?? asset.duration)
+                                    if len > 0 { progress(min(1, (CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sb)) - t0) / len)) }
+                                }
+                            }
+                        }
                         else { input.markAsFinished(); group.leave(); return }
                     }
                 }
@@ -1341,7 +1358,7 @@ enum ViewCopy {
 /// over 0.1 s. Checked on 8 RSI clips (2026-11-18) and 6 long ones (2026-11-22, see below).
 enum JumpWindow {
     struct W { let from: Double; let to: Double; let dur: Double; let cut: Bool }
-    static func find(_ src: URL) -> W? {
+    static func find(_ src: URL, progress: ((Double) -> Void)? = nil) -> W? {
         let asset = AVURLAsset(url: src)
         guard let vt = asset.tracks(withMediaType: .video).first, let reader = try? AVAssetReader(asset: asset) else { return nil }
         let dur = CMTimeGetSeconds(asset.duration)
@@ -1366,6 +1383,7 @@ enum JumpWindow {
                     g[y * gw + x] = (Float(base[o]) + Float(base[o + 1]) + Float(base[o + row]) + Float(base[o + row + 1])) / 4
                 } }
                 frames.append(g); times.append(CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sb)))
+                if frames.count % 20 == 0, let t = times.last { progress?(min(1, t / dur)) }
             }
             CVPixelBufferUnlockBaseAddress(pb, .readOnly)
         }

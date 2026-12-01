@@ -419,7 +419,9 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
     // the same clip uploaded again: its record, not a second one (dedupe.js, 2026-12-01)
     const dup = load().find(r => (!r.pending || r.error) && !inFlight.has(r.id) && sameFilm(r.recordedAt, info.recordedAt ?? file.lastModified ?? null));
     if (dup) {
-      patch(dup.id, x => { x.uploads = (x.uploads ?? 1) + 1; x.pending = true; x.stage = 'čaká v rade'; x.error = null; x.jobId = null; });
+      // the player lets go of the stored clip before it is written over; it plays again once saved
+      if (current === dup.id) { player = null; draw(); }
+      patch(dup.id, x => { x.uploads = (x.uploads ?? 1) + 1; x.pending = true; x.stage = 'čaká v rade'; x.error = null; x.jobId = null; x.hasClip = false; });
       onChange();
       try { await saveClip(dup.id, file); patch(dup.id, x => { x.hasClip = true; }); } catch { /* the upload still goes */ }
       queue.push({ id: dup.id, file, quiet });

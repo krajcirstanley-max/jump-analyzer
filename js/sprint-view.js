@@ -386,7 +386,9 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
       const dup = load().find(r => (!r.pending || r.error) && !inFlight.has(r.id) && sameFilm(r.video?.recordedAt ?? r.at, at0));
       if (dup) {
         pid = dup.id;
-        patch(pid, x => { x.uploads = (x.uploads ?? 1) + 1; });
+        // the player lets go of the stored clip before it is written over; it plays again once saved
+        if (live?.id === pid) { live.player?.dispose?.(); live.input?.dispose?.(); live = null; }
+        patch(pid, x => { x.uploads = (x.uploads ?? 1) + 1; x.hasClip = false; });
         if (saveClip) saveClip(pid, file).then(() => { patch(pid, x => { x.hasClip = true; }); if (current === pid) draw(); }).catch(() => {});
         if (!quiet || !current) current = pid;
         onDone(load().find(r => r.id === pid));

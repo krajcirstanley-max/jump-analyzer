@@ -220,7 +220,7 @@ function hudHtml(h) {
     <div class="hud-ring${h.ring?.best ? ' best' : ''}"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="hud-track" cx="50" cy="50" r="44"/><circle class="hud-arc" cx="50" cy="50" r="44" stroke-dasharray="${RING.toFixed(1)}" style="stroke-dashoffset:${RING.toFixed(1)}" data-to="${(RING * (1 - fill)).toFixed(1)}"/></svg>
       <div class="hud-val"><b>${esc(h.ring?.v ?? '')}</b><i>${esc(h.ring?.u ?? '')}</i></div></div>${tile(h.right, 'r')}</div>`;
 }
-const pendingSteps = rec => analysisSteps({ hasClip: rec.hasClip, stage: rec.stage, error: rec.error, find: 'Hľadám dotyky a lety', result: 'Zem, let, výška, RSI pre každý odraz',
+const pendingSteps = rec => analysisSteps({ hasClip: rec.hasClip, stage: rec.stage, error: rec.error, cutStep: true, find: 'Hľadám dotyky a lety', result: 'Zem, let, výška, RSI pre každý odraz',
   retry: rec.hasClip ? `data-rsi-retry="${esc(rec.id)}"` : '', note: 'Video si môžeš pozrieť hneď. Čísla a overlay sa doplnia samé.' });
 
 // bare: the Tréning tab owns the buttons and the lists; this root shows only the open result.
@@ -412,7 +412,10 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     for (const w of Object.keys(athletes)) {
       const dup = load(w).find(r => (!r.pending || r.error) && sameFilm(r.at, file?.lastModified ?? null));
       if (!dup) continue;
-      const x = patch(w, dup.id, r => { r.uploads = (r.uploads ?? 1) + 1; r.pending = true; r.error = null; r.stage = stage; });
+      // the player must let go of the stored clip before it is written over (1 Dec: a re-upload
+      // replaced the file under the playing video and every frame failed "object can not be found")
+      if (current?.rec.id === dup.id) drop();
+      const x = patch(w, dup.id, r => { r.uploads = (r.uploads ?? 1) + 1; r.pending = true; r.error = null; r.stage = stage; r.hasClip = false; });
       if (saveClip) saveClip(dup.id, file).then(() => { const y = patch(w, dup.id, r => { r.hasClip = true; }); if (y && current?.rec.id === dup.id) show(y, w); }).catch(() => {});
       if (!quiet || !current) show(x, w);
       onDone({ rec: x, who: w });
@@ -455,8 +458,20 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
       if (x && current?.rec.id === pid) show(x, pwho);
     }
     if ((!retry || pre) && file?.nativePath) {
-      const t = await trimJump(file.nativePath);
+      // the cut is its own step with a percentage (2026-12-01: it takes a while on a long clip)
+      const cutStage = p => {
+        const t = `Orezávam video${p > 0 ? ` ${p} %` : ''}`;
+        const x = patch(pwho, pid, r => { r.stage = t; });
+        prog.textContent = t;
+        const box = current?.rec.id === pid && root.querySelector(`[data-rsi-prog="${CSS.escape(pid)}"]`);
+        if (box && x) box.innerHTML = pendingSteps(x);
+      };
+      cutStage(0);
+      const t = await trimJump(file.nativePath, undefined, cutStage);
       if (t) { full = file; file = t.file; cutFrom = t.from; }
+      const x = patch(pwho, pid, r => { r.stage = 'Nahrávam video'; });
+      const box = current?.rec.id === pid && root.querySelector(`[data-rsi-prog="${CSS.escape(pid)}"]`);
+      if (box && x) box.innerHTML = pendingSteps(x);
     }
     let lastStage = '';
     try {
