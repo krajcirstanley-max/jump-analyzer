@@ -26,6 +26,22 @@ const asHops = r => (r.exercise === 'other' && (r.jumps?.length ?? 0) >= 3 ? { .
 const load = a => { try { return JSON.parse(localStorage.getItem(key(a)) || '[]').map(asHops); } catch { return []; } };
 const save = (a, list) => { try { localStorage.setItem(key(a), JSON.stringify(list.slice(-200))); } catch { /* storage blocked */ } };
 
+// Every drop jump, pogo and hop clip of an athlete as one line per day and drill: the best RSI with
+// its contact and height, how many rebounds (for the chats; 2026-12-01).
+function rsiHistory(who) {
+  const m = new Map();
+  for (const r of load(who)) {
+    if (r.pending || r.error || !(r.jumps?.length || r.standing?.length)) continue;
+    const day = new Date(r.at).toLocaleDateString('sv-SE'), cvik = NAMES[r.exercise] ?? r.exercise ?? '?', k = `${day}|${cvik}`;
+    const o = m.get(k) ?? { den: day, cvik, klipy: 0, odrazy: 0, najRsi: null, zemMs: null, vyskaCm: null, najVyskokCm: null };
+    o.klipy++; o.odrazy += r.jumps?.length ?? 0;
+    for (const j of r.jumps ?? []) if (o.najRsi == null || j.rsi > o.najRsi) { o.najRsi = j.rsi; o.zemMs = j.contactMs; o.vyskaCm = j.heightCm; }
+    for (const s of r.standing ?? []) if (o.najVyskokCm == null || s.heightCm > o.najVyskokCm) o.najVyskokCm = s.heightCm;
+    m.set(k, o);
+  }
+  return [...m.values()].sort((a, b) => a.den.localeCompare(b.den));
+}
+
 // Keep only what the screen and the trend need.
 function record(r, file) {
   // Which foot: the pose's own when it saw one foot on every rebound (left/right keypoints don't
@@ -232,7 +248,7 @@ const pendingSteps = rec => analysisSteps({ hasClip: rec.hasClip, stage: rec.sta
 
 // bare: the Tréning tab owns the buttons and the lists; this root shows only the open result.
 export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, cam = camera(), bare = false, onProgress = () => {}, onDone = () => {},
-  saveClip = null, loadClip = null, dropClip = null, makePlayer = null, onDeleted = () => {} }) {
+  saveClip = null, loadClip = null, dropClip = null, makePlayer = null, onDeleted = () => {}, onAsk = null }) {
   root.innerHTML = `
     <div class="card${bare ? ' hidden' : ''}"><h2>RSI</h2>
       <p class="note">Natáčaj <b>spredu</b>, pokojne aj z ruky (pohyb telefónu odrátam podľa pozadia), v zábere celé chodidlá a kus okolia. Najlepšie <b>240 fps</b> (Slo-mo). Cvik rozpoznám sám.</p>
@@ -275,7 +291,10 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     const old = (rec.algo ?? 1) < RSI_ALGO;
     const retryBtn = !rec.pending && !rec.error && rec.hasClip
       ? `<button class="btn${old ? ' primary' : ''}" data-rsi-retry="${esc(rec.id)}">${old ? 'Prepočítať s novým meraním' : 'Znovu analyzovať'}</button>` : '';
-    $('rsi-result').insertAdjacentHTML('beforeend', `${retryBtn}<button class="btn danger" data-rsi-del>Zmazať</button>`);
+    // a chat about this clip with all its rebounds and the athlete's earlier ones (2026-12-01, Stanley:
+    // "Claude by mal mať aj o opakovaných odrazoch, RSI a všetkom")
+    const ask = !rec.pending && !rec.error && onAsk && cloudReady() ? `<button class="btn primary sp-ask" data-rsi-ask="${esc(rec.id)}">✦ Opýtaj sa Claude na tento cvik</button>` : '';
+    $('rsi-result').insertAdjacentHTML('beforeend', `${ask}${retryBtn}<button class="btn danger" data-rsi-del>Zmazať</button>`);
     if (y != null) window.scrollTo(0, y);
     // let go of the height once the player is back, staying wherever the page is then
     attachClip(rec).finally(() => { if (y == null) return; const at = window.scrollY; release(); if (Math.abs(window.scrollY - at) > 1) window.scrollTo(0, at); });
@@ -419,6 +438,7 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
   };
   root.addEventListener('change', e => { if (e.target.matches('[data-rsi-box]')) saveBox(e.target); });
   root.addEventListener('click', e => { if (e.target.closest('[data-rsi-box-ok]')) saveBox(root.querySelector('[data-rsi-box]')); });
+  root.addEventListener('click', e => { const b = e.target.closest('[data-rsi-ask]'); if (b) onAsk?.(b.dataset.rsiAsk); });
   root.addEventListener('click', e => {
     // the scoreboard burned into a copy for Photos (an RSI clip filmed in the app already has it)
     const bn = e.target.closest('[data-rsi-burn]');
@@ -712,6 +732,18 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
   return {
     shown() { renderHistory(); },
     film, analyze, enqueue, busy: () => busy,
+    nameOf: k => NAMES[k] ?? k ?? null,
+    // One clip for a chat: every rebound, and the athlete's best per day and drill before it.
+    contextOf(id) {
+      const hit = Object.keys(athletes).flatMap(a => load(a).map(rec => ({ rec, who: a }))).find(x => x.rec.id === id);
+      if (!hit) return null;
+      const { rec, who } = hit;
+      return { cvik: NAMES[rec.exercise] ?? rec.exercise ?? null, kto: athletes[who]?.name ?? null, natocene: rec.at, noha: LEG[rec.leg] ?? rec.leg ?? null,
+        debnaCm: rec.boxCm ?? null, fps: rec.fps ?? null, presnostRsiPct: rec.rsiErrPct ?? null,
+        odrazy: (rec.jumps ?? []).map((j, k) => ({ c: k + 1, zemMs: j.contactMs, letMs: j.flightMs, vyskaCm: j.heightCm, rsi: j.rsi, letDelenoZem: j.ri, pomaly: !!j.slow, dopadVPodrepe: !!j.landingFlexed })),
+        najlepsich5: rec.best5 ?? null, vyskokyZMiesta: rec.standing ?? [], historia: rsiHistory(who) };
+    },
+    history: who => rsiHistory(who),
     records: () => Object.keys(athletes).flatMap(a => load(a).map(rec => ({ rec, who: a }))),
     open(id, who) { const rec = load(who).find(r => r.id === id); if (rec) show(rec, who); },
     // a swiped row's Vymazať (app.js)

@@ -64,7 +64,7 @@ export function sessionContext(day, { items, attempts, views, athletes, profiles
       if (it.kind === 'rozbeh') { const c = views.rozbeh.contextOf?.(it.id); if (c) return { ...base, rozbeh: nums(c) }; }
       if (it.kind === 'rsi') {
         const x = views.rsi.records().find(o => o.rec.id === it.id)?.rec;
-        if (x) return { ...base, cvik: x.exercise ?? null, noha: x.leg ?? null, boxCm: x.boxCm ?? null, odrazy: (x.jumps ?? []).map(j => ({ zemMs: j.contactMs, letMs: j.flightMs, vyskaCm: j.heightCm, rsi: j.rsi })), stojac: nums(x.standing ?? []) };
+        if (x) return { ...base, cvik: views.rsi.nameOf?.(x.exercise) ?? x.exercise ?? null, noha: x.leg ?? null, boxCm: x.boxCm ?? null, odrazy: (x.jumps ?? []).map(j => ({ zemMs: j.contactMs, letMs: j.flightMs, vyskaCm: j.heightCm, rsi: j.rsi })), stojac: nums(x.standing ?? []) };
       }
     } catch { /* a row whose numbers can't be read still goes as its line */ }
     return base;
@@ -84,6 +84,8 @@ export function sessionContext(day, { items, attempts, views, athletes, profiles
     atleti: [...who].map(a => ({ meno: athletes[a]?.name, pohlavie: athletes[a]?.sex, vyskaCm: athletes[a]?.height, osobak: profiles[a]?.pb ?? null, ciel: athletes[a]?.goal ?? null })),
     zataz: named(loadOf(items, day, rsiRecs)),
     trening: entries, freelapBezVidea: freelap, predosleTreningy: earlier,
+    // drop jumps, pogo and hops of every day so far, the best per day and drill (2026-12-01)
+    odrazyHistoria: Object.fromEntries(Object.keys(athletes).map(a => [athletes[a]?.name ?? a, views.rsi.history?.(a) ?? []])),
   };
 }
 
@@ -93,6 +95,7 @@ export function fitContext(ctx, max = 110000) {
   if (size() <= max) return ctx;
   for (const e of ctx.trening) delete e.kroky;
   while (size() > max && ctx.predosleTreningy.length) ctx.predosleTreningy.pop();
+  for (const k of Object.keys(ctx.odrazyHistoria ?? {})) while (size() > max && ctx.odrazyHistoria[k].length > 10) ctx.odrazyHistoria[k].shift();
   for (const e of ctx.trening) if (size() > max) { delete e.odrazy; delete e.rozbeh; }
   return ctx;
 }

@@ -33,7 +33,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.48.21';
+const APP_VERSION = '0.48.22';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -115,6 +115,7 @@ const rsiView = initRsi({
   onDeleted: () => { refreshFeeds(); renderLists(); showTab(backTo); },
   saveClip: (id, f, o) => { navigator.storage?.persist?.().catch(() => {}); return hist.storeClip(id, f, o); }, loadClip: hist.loadClip, dropClip: hist.deleteMedia,
   makePlayer: clipPlayer,
+  onAsk: id => openFocusChat('rsi', id),
 });
 
 // Freelap tab: Start listens for the chips, Stop takes nothing in.
@@ -1801,6 +1802,7 @@ async function chatContext() {
 function chatSuggestions() {
   if (chat.thread && loadThreads().find(t => t.id === chat.id)?.focus) {
     const k = loadThreads().find(t => t.id === chat.id).focus.kind;
+    if (k === 'rsi') return ['Zhodnoť tento cvik', 'Ako je to oproti predošlým?', 'Čo zlepšiť na odraze?'];
     return k === 'skok' ? ['Zhodnoť tento skok', 'Čo by mi najviac pridalo?', 'Ako je to oproti predošlým?']
       : ['Zhodnoť tento ' + (k === 'rozbeh' || /rozbeh/.test(loadThreads().find(t => t.id === chat.id).focus.label) ? 'rozbeh' : 'beh'), 'Kde zrýchľujem a kde držím?', 'Ako je to oproti predošlým?'];
   }
@@ -1939,6 +1941,7 @@ function focusData(f) {
   try {
     if (f.kind === 'sprint') return sprintView.contextOf(f.id)?.ctx ?? null;
     if (f.kind === 'rozbeh') return rozbehView.contextOf(f.id) ?? null;
+    if (f.kind === 'rsi') return rsiView.contextOf(f.id) ?? null;
     if (f.kind === 'skok' && f.id === resultId && jump && !jump.error) return chatContext();
   } catch { /* the day's row still has its numbers */ }
   return null;
