@@ -57,8 +57,15 @@ function resultHtml(rec) {
   const head = odd + `<h2>${esc(NAMES[rec.exercise] ?? rec.exercise)} <small>${esc(LEG[rec.leg] ?? '')}${boxShown(rec) ? ` · debna ${boxShown(rec)} cm` : ''} · ${rec.fps} fps</small></h2>`;
   // RSI is jump height / contact time, the box never enters it (Stanley). Its height is only
   // noted: read off the video, or typed in when the video could not show it.
-  const box = rec.askBox ? `${rec.boxCm ? '' : '<p class="note">Výšku debničky z videa neviem. Dopíš ju raz, ďalšie skoky si ju pamätajú:</p>'}
-    <label class="measured"><span>Výška debničky</span><input data-rsi-box type="text" inputmode="numeric" autocomplete="off" placeholder="napr. 30" value="${rec.boxCm ?? ''}"><span>cm</span></label>` : '';
+  // Confirmed with the button or by typing, as the jump's length and time (2026-12-01, Stanley:
+  // "pri zadávaní debničky má byť Potvrdiť"). A height carried over from the last jump waits for it.
+  const boxOk = !!rec.boxCm && rec.boxFrom === 'typed' && rec.boxOk !== false;
+  const boxNote = !rec.boxCm ? 'Výšku debničky z videa neviem. Dopíš ju raz, ďalšie skoky si ju pamätajú.'
+    : boxOk ? '' : 'Z minulého skoku. Potvrď, alebo prepíš.';
+  const box = rec.askBox ? `<div class="conf-row"><span class="runup-l">Výška debničky</span>
+      <input data-rsi-box type="text" inputmode="numeric" autocomplete="off" placeholder="napr. 30" value="${rec.boxCm ?? ''}"><span class="runup-u">cm</span>
+      ${boxOk ? '<span class="runup-ok">✓ potvrdené</span>' : '<button class="btn small primary" data-rsi-box-ok>Potvrdiť</button>'}</div>
+    ${boxNote ? `<p class="note">${boxNote}</p>` : ''}` : '';
   if (!b && rec.noRebound) {
     return `${head}${box}<p class="banner warn">Appka našla zoskok a dopad, ale odraz po ňom nenašla, takže RSI nevyrátala. Ak bol výskok vo videu, je to chyba rozboru.</p>`;
   }
@@ -249,7 +256,15 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     $('rsi-history').classList.toggle('hidden', !parts.length);
     $('rsi-history').innerHTML = '<h2>História</h2>' + parts.map(([a, list]) => `<p class="rsi-who">${esc(athletes[a].name)}</p>${historyHtml(list)}`).join('');
   };
+  // The same record drawn again while it is analysed (clip saved, cut, numbers in): the screen keeps
+  // its height until the player is back, so the page does not shrink and jump to the top (2026-12-01,
+  // Stanley: "keď scrollnem dole a skončí daný krok, celý screen preblikne a scrollne ma hore").
+  let holdT = 0;
+  const release = () => { clearTimeout(holdT); $('rsi-result').style.minHeight = ''; };
   const show = (rec, who) => {
+    const el = $('rsi-result'), again = current?.rec.id === rec.id && !el.classList.contains('hidden') && el.offsetHeight > 0;
+    const y = again ? window.scrollY : null;
+    if (again) { el.style.minHeight = `${el.offsetHeight}px`; clearTimeout(holdT); holdT = setTimeout(release, 4000); }
     current = { rec, who };
     $('rsi-result').classList.remove('hidden');
     $('rsi-result').innerHTML = rec.pending
@@ -258,10 +273,12 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     // analysed before the 0.26.0 contact edges (2026-11-18): one tap analyses the saved clip again
     // and on every analysis with its clip, "Znovu analyzovať" (Stanley, 2026-11-23)
     const old = (rec.algo ?? 1) < RSI_ALGO;
-    const again = !rec.pending && !rec.error && rec.hasClip
+    const retryBtn = !rec.pending && !rec.error && rec.hasClip
       ? `<button class="btn${old ? ' primary' : ''}" data-rsi-retry="${esc(rec.id)}">${old ? 'Prepočítať s novým meraním' : 'Znovu analyzovať'}</button>` : '';
-    $('rsi-result').insertAdjacentHTML('beforeend', `${again}<button class="btn danger" data-rsi-del>Zmazať</button>`);
-    attachClip(rec);
+    $('rsi-result').insertAdjacentHTML('beforeend', `${retryBtn}<button class="btn danger" data-rsi-del>Zmazať</button>`);
+    if (y != null) window.scrollTo(0, y);
+    // let go of the height once the player is back, staying wherever the page is then
+    attachClip(rec).finally(() => { if (y == null) return; const at = window.scrollY; release(); if (Math.abs(window.scrollY - at) > 1) window.scrollTo(0, at); });
   };
   // A list kept to 200; the clips of records that fall off go too.
   const put = (a, list) => { const keep = list.slice(-200); for (const r of list.slice(0, list.length - keep.length)) if (r.hasClip) dropClip?.(r.id); save(a, keep); };
@@ -349,15 +366,17 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     tick(0);
   }
   // The box height typed in when the video could not show it.
-  root.addEventListener('change', e => {
-    if (!e.target.matches('[data-rsi-box]') || !current) return;
-    const cm = Math.round(parseFloat(String(e.target.value).replace(',', '.')));
-    if (!(cm >= 5 && cm <= 120)) { e.target.value = ''; return; }
+  const saveBox = input => {
+    if (!input || !current) return;
+    const cm = Math.round(parseFloat(String(input.value).replace(',', '.')));
+    if (!(cm >= 5 && cm <= 120)) { input.value = ''; input.focus(); return; }
     const { rec, who } = current;
-    rec.boxCm = cm; rec.boxFrom = 'typed'; rememberBox(who, cm);
+    rec.boxCm = cm; rec.boxFrom = 'typed'; rec.boxOk = true; rememberBox(who, cm);
     save(who, load(who).map(r => (r.id === rec.id ? rec : r)));
     show(rec, who); renderHistory();
-  });
+  };
+  root.addEventListener('change', e => { if (e.target.matches('[data-rsi-box]')) saveBox(e.target); });
+  root.addEventListener('click', e => { if (e.target.closest('[data-rsi-box-ok]')) saveBox(root.querySelector('[data-rsi-box]')); });
   root.addEventListener('click', e => {
     // the scoreboard burned into a copy for Photos (an RSI clip filmed in the app already has it)
     const bn = e.target.closest('[data-rsi-burn]');
@@ -539,9 +558,9 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
       if (result?.error) throw new CloudError(result.error);
       const old = load(pwho).find(r => r.id === pid);
       const rec = { ...record(result, file), id: pid, at: old?.at ?? new Date().toISOString(), hasClip: !!old?.hasClip, algo: RSI_ALGO,
-        ...(old?.uploads > 1 ? { uploads: old.uploads } : {}), ...(old?.boxFrom === 'typed' ? { boxCm: old.boxCm, boxFrom: 'typed' } : {}) };
+        ...(old?.uploads > 1 ? { uploads: old.uploads } : {}), ...(old?.boxFrom === 'typed' ? { boxCm: old.boxCm, boxFrom: 'typed', ...(old.boxOk != null ? { boxOk: old.boxOk } : {}) } : {}) };
       const id = result.who?.id in athletes ? result.who.id : pwho;
-      if (rec.askBox && !rec.boxCm && lastBox(id)) { rec.boxCm = lastBox(id); rec.boxFrom = 'typed'; }
+      if (rec.askBox && !rec.boxCm && lastBox(id)) { rec.boxCm = lastBox(id); rec.boxFrom = 'typed'; rec.boxOk = false; }
       rememberAthlete(id);
       // the pending record becomes the result, under whoever the server saw
       save(pwho, load(pwho).filter(r => r.id !== pid));
