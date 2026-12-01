@@ -9,7 +9,7 @@
 
 import { analysisSteps } from './progress-steps.js';
 import { sameFilm } from './dedupe.js';
-import { withPath, trimRange } from './viewcopy.js';
+import { withPath, trimRange, pickOriginals } from './viewcopy.js';
 import { CHIPS } from './freelap/listen.js';
 import { cleanLegs } from './freelap/frame.js';
 import { legsFormHtml, parseLegs, fieldVals } from './freelap-view.js';
@@ -624,6 +624,18 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
       r.mode = k.dataset.spKind; store(list);
       if (r.runKey) freelap?.setRun?.(r.runKey, { type: r.mode });   // the Freelap list and Progres count it the same way
       draw(); onDone(r, { quiet: true });
+    }
+  });
+  // on the phone the button opens Photos for the original files (the input's copy would be 30 fps)
+  root.addEventListener('click', async e => {
+    const lab = e.target.closest('label');
+    if (!lab?.querySelector('[data-sp="file"]') || !globalThis.Capacitor?.isNativePlatform?.() || lab.classList.contains('disabled')) return;
+    e.preventDefault();
+    let files;
+    try { files = await pickOriginals(); } catch (err) { return alert(`Galériu sa nepodarilo otvoriť: ${err?.message ?? err}`); }
+    for (const [k, f] of (files ?? []).entries()) {
+      while (busy > 0) await new Promise(r => setTimeout(r, 500));
+      await upload(f, null, null, null, false, k > 0);
     }
   });
   root.addEventListener('change', e => {

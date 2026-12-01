@@ -16,6 +16,22 @@ export async function viewCopy(path, cap = globalThis.Capacitor) {
 // a File read from a native path keeps the path, so the copy can be made from it later
 export const withPath = (file, path) => { try { file.nativePath = path; } catch { /* frozen */ } return file; };
 
+// Videos from Photos as the original files (SprintCamera.pickVideo, PHPicker .current), so a 240 fps
+// slow-motion clip stays 240 fps. The web file input hands iOS's re-encoded copy without the slow
+// frames, at 30 fps (2026-12-01, Stanley: "keď 240 FPS tak je to 240 FPS"). null off the phone.
+export async function pickOriginals(cap = globalThis.Capacitor) {
+  if (!cap?.isNativePlatform?.() || !cap.nativePromise) return null;
+  const files = (await cap.nativePromise('SprintCamera', 'pickVideo', { limit: 0 }))?.files ?? [];
+  const out = [];
+  for (const f of files) {
+    try {
+      const blob = await (await fetch(cap.convertFileSrc(f.path))).blob();
+      out.push(withPath(new File([blob], f.name || `video-${Date.now()}.mov`, { type: blob.type || 'video/quicktime', lastModified: f.recordedAt || Date.now() }), f.path));
+    } catch (e) { console.warn('picked video unreadable', e); }
+  }
+  return out;
+}
+
 // The drop jump alone from a clip over 3.5 s (SprintCamera.trimJump): only standing still is cut,
 // written like the watching copy, so it is uploaded, kept and played as the clip. null when the
 // clip is short or the phone can't cut it.

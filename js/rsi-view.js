@@ -6,7 +6,7 @@ import { analysisSteps } from './progress-steps.js';
 import { sameFilm } from './dedupe.js';
 import { marksTimeline } from './hud.js';
 import { burnAndSave } from './burn.js';
-import { withPath, trimJump } from './viewcopy.js';
+import { withPath, trimJump, pickOriginals } from './viewcopy.js';
 import { analyzeInCloud, cloudReady, CloudError, warmCloud } from './cloud.js';
 // 2: contact edges against the frames by hand, the stand's last piece on the box (2026-11-18)
 // 3: both feet counted within 12 cm (a side view read single-leg), the landing found after the feet left the picture (2026-11-18 evening)
@@ -514,6 +514,17 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
       busy = false; $('rsi-pick').classList.remove('disabled');
     }
   }
+  // on the phone the button opens Photos for the original files (the input's copy would be 30 fps)
+  $('rsi-pick').addEventListener('click', async e => {
+    if (!globalThis.Capacitor?.isNativePlatform?.() || $('rsi-pick').classList.contains('disabled')) return;
+    e.preventDefault();
+    let files;
+    try { files = await pickOriginals(); } catch (err) { return alert(`Galériu sa nepodarilo otvoriť: ${err?.message ?? err}`); }
+    for (const [k, f] of (files ?? []).entries()) {
+      while (busy) await new Promise(r => setTimeout(r, 500));
+      await analyze(f, null, null, k > 0);
+    }
+  });
   $('rsi-file').addEventListener('change', e => {
     const file = e.target.files?.[0]; e.target.value = '';
     if (file) analyze(file);
