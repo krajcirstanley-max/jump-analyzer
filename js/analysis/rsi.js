@@ -131,12 +131,22 @@ function footRuns(y, fps, pxM, { stillMs = 0.35, tolM = 0.02, minMs = 60 } = {})
   return merged;
 }
 
+// Milliseconds over frames a..b (inclusive) from the frames' own times, not frames ÷ the average rate
+// (2026-12-01: iPhone slow motion from Photos drops frames unevenly, 176-178 fps on average for 240;
+// the 19:00 drop jump's contact, 40 frames, was 224 ms by the average and 212 ms by the timestamps).
+// A frame lasts until the next one starts; with an even rate this is (b - a + 1) / fps exactly.
+export function frameClock(ts, fps) {
+  const n = ts?.length ?? 0;
+  const at = i => (n < 2 ? i / fps : i < 0 ? ts[0] + i / fps : i < n ? ts[i] : ts[n - 1] + (i - n + 1) / fps);
+  return (a, b) => (b < a ? 0 : (at(b + 1) - at(a)) * 1000);
+}
+
 // result: the pose result (wire shape after fromWire), ts: frame times in s.
 // noBox: the drill has no box (Claude saw none): a long first contact is never "on the box".
 export function rsiAnalysis(result, ts, { sex = 'male', height = null, boxCm = null, cam = null, noBox = false } = {}) {
   const track = rawTrack(result, cam);
   if (!track.length) return { error: 'Vo videu som nenašiel športovca.' };
-  const fps = (ts.length - 1) / (ts.at(-1) - ts[0]);
+  const fps = (ts.length - 1) / (ts.at(-1) - ts[0]), span = frameClock(ts, fps);
   const pxM = scaleAt(track, sex, height);
   if (!(pxM > 0)) return { error: 'Appka na videu nenašla nohy na meranie. Je to chyba rozboru.' };
   const feet = { l: med5(track.map(kp => footLow(kp, 'l'))), r: med5(track.map(kp => footLow(kp, 'r'))) };
@@ -365,7 +375,7 @@ export function rsiAnalysis(result, ts, { sex = 'male', height = null, boxCm = n
   // On the box: standing there (300 ms or more) at the start, with the next contact a step lower.
   // Not "highest level in the clip": from the front a landing nearer the phone sits lower in the
   // picture, and the real floor contact then looked like a box (IMG_4186, IMG_3521).
-  contacts.forEach(c => { c.ms = ((c.to - c.td + 1) / fps) * 1000; });
+  contacts.forEach(c => { c.ms = span(c.td, c.to); });
   // Between leaving a stand and the next contact, the lower foot never rose more than 5 cm above
   // the stand (known on most frames between). Off a box it only goes down to the floor; a jump
   // from the floor with 0.35 s in the air lifts both feet g t^2 / 8 = 15 cm. The feet, not the hips:
@@ -382,7 +392,7 @@ export function rsiAnalysis(result, ts, { sex = 'male', height = null, boxCm = n
   // in 0.68 s (1794932274606), a hop that long lifts them 56 cm
   const hopIn = (c, d) => { const T = gap(c, d) / 1000, r0 = riseOf(c, d.td); return T >= 0.06 && Number.isFinite(r0) && r0 > Math.max(0.05, (0.5 * 9.81 * T * T) / 8); };
 
-  const gap = (a, b) => ((b.td - a.to - 1) / fps) * 1000;
+  const gap = (a, b) => span(a.to + 1, b.td - 1);
   contacts.forEach((c, k) => {
     const next = contacts[k + 1], after = contacts[k + 2];
     // A clip that starts with the athlete already standing still counts what it shows of the stand.
@@ -391,7 +401,7 @@ export function rsiAnalysis(result, ts, { sex = 'male', height = null, boxCm = n
     // 101-130, 133-183, 187-209 and the last piece, 192 ms, was not a stand).
     let g0 = k;
     while (g0 > 0 && gap(contacts[g0 - 1], contacts[g0]) < 100) g0--;
-    const groupMs = ((c.to - contacts[g0].td + 1) / fps) * 1000;
+    const groupMs = span(contacts[g0].td, c.to);
     const stood = c.ms >= 300 || groupMs >= 300 || (g0 === 0 && contacts[0].td <= 2 && groupMs >= 150);
     // ...unless the feet rose first: a jump from the floor that lands nearer the phone also lands
     // lower in the picture (2026-11-18, two CMJs filmed from the front: the stand read as a box,
@@ -427,8 +437,8 @@ export function rsiAnalysis(result, ts, { sex = 'male', height = null, boxCm = n
   if (!noBox && !contacts.some(c => c.onBox)) {
     for (let r = 1; r < contacts.length - 1; r++) {
       const R = contacts[r], before = contacts[r - 1], after = contacts[r + 1];
-      const span = ((before.to - contacts[0].td + 1) / fps) * 1000, drop = gap(before, R);
-      if (span < 300 || drop < 60 || drop > 450 || R.ms < 80 || R.ms > 600 || gap(R, after) < 300) continue;
+      const stand = span(contacts[0].td, before.to), drop = gap(before, R);
+      if (stand < 300 || drop < 60 || drop > 450 || R.ms < 80 || R.ms > 600 || gap(R, after) < 300) continue;
       if (!feetOnlyFall(before, R.td)) continue;
       let hop = false;
       for (let q = 1; q < r; q++) if (hopIn(contacts[q - 1], contacts[q])) hop = true;
@@ -449,8 +459,8 @@ export function rsiAnalysis(result, ts, { sex = 'male', height = null, boxCm = n
   // a standing start or finish, a drop from the box.
   const events = contacts.map((c, k) => {
     const prev = contacts[k - 1], next = contacts[k + 1];
-    const flightBefore = prev ? ((c.td - prev.to - 1) / fps) * 1000 : null;
-    const flightAfter = next ? ((next.td - c.to - 1) / fps) * 1000 : null;
+    const flightBefore = prev ? span(prev.to + 1, c.td - 1) : null;
+    const flightAfter = next ? span(c.to + 1, next.td - 1) : null;
     return { ...c, flightBefore, flightAfter };
   });
   // Air before, or straight off the box (stepping down one foot at a time leaves no flight).
@@ -589,7 +599,8 @@ export function hipTravelM(track, pxM) {
   return (xs[Math.floor(0.95 * (xs.length - 1))] - xs[Math.floor(0.05 * (xs.length - 1))]) / pxM;
 }
 
-export function pixelEdges(r, motion, fps) {
+export function pixelEdges(r, motion, fps, ts = null) {
+  const span = frameClock(ts, fps);
   if (!r?.events?.length || !motion?.length) return r;
   const v = vyOf(motion), G0 = 9.81;
   const fin = x => x.filter(Number.isFinite);
@@ -605,7 +616,7 @@ export function pixelEdges(r, motion, fps) {
   const jumps = r.jumps.map(j => {
     const k = r.events.findIndex(e => e.td === j.td), e = events[k], next = events[k + 1];
     if (!e || !next || e.onBox) return j;
-    const contactMs = ((e.to - e.td + 1) / fps) * 1000, flightMs = ((next.td - e.to - 1) / fps) * 1000;
+    const contactMs = span(e.td, e.to), flightMs = span(e.to + 1, next.td - 1);
     if (!(contactMs > 40 && flightMs > 60)) return j;
     const t = flightMs / 1000, h = (G0 * t * t) / 8;
     return { ...j, raw: { td: j.td, to: j.to, contactMs: j.contactMs, flightMs: j.flightMs }, td: e.td, to: e.to,
@@ -614,7 +625,7 @@ export function pixelEdges(r, motion, fps) {
   const standing = (r.standing ?? []).map(st => {
     const k = r.events.findIndex(e => e.td === st.td), e = events[k], next = events[k + 1];
     if (!e || !next) return st;
-    const flightMs = ((next.td - e.to - 1) / fps) * 1000;
+    const flightMs = span(e.to + 1, next.td - 1);
     if (!(flightMs > 100)) return st;
     // the pixels may move an edge of a standing jump by two frames at most: with the phone tracked
     // on 59 % of the frames the floor's motion put the toe-off at 128 for 124 by hand (pose 124;
@@ -627,10 +638,11 @@ export function pixelEdges(r, motion, fps) {
   const best = jumps.reduce((b, j) => (!b || j.rsi > b.rsi ? j : b), null);
   const top5 = jumps.length >= 5 ? [...jumps].sort((a, b) => b.rsi - a.rsi).slice(0, 5) : null;
   const best5 = top5 && { rsi: top5.reduce((a, j) => a + j.rsi, 0) / 5, ri: top5.reduce((a, j) => a + j.ri, 0) / 5, contactMs: top5.reduce((a, j) => a + j.contactMs, 0) / 5 };
-  return { ...r, jumps, standing, best, best5, events: events.map(e => ({ ...e, ms: Math.round(((e.to - e.td + 1) / fps) * 1000) })) };
+  return { ...r, jumps, standing, best, best5, events: events.map(e => ({ ...e, ms: Math.round(span(e.td, e.to)) })) };
 }
 
-export function refineEdges(r, toe, fps, land = toe) {
+export function refineEdges(r, toe, fps, land = toe, ts = null) {
+  const span = frameClock(ts, fps);
   if (!r?.events?.length || !toe?.length) return r;
   const G0 = 9.81, W = 8;
   const edge = (e, list) => {
@@ -663,7 +675,7 @@ export function refineEdges(r, toe, fps, land = toe) {
   const jumps = r.jumps.map(j => {
     const k = r.events.findIndex(e => e.td === j.td), e = events[k], next = events[k + 1];
     if (!e || !next || e.onBox) return j;
-    const contactMs = ((e.to - e.td + 1) / fps) * 1000, flightMs = ((next.td - e.to - 1) / fps) * 1000;
+    const contactMs = span(e.td, e.to), flightMs = span(e.to + 1, next.td - 1);
     if (!(contactMs > 40 && flightMs > 60)) return j;
     const t = flightMs / 1000, h = (G0 * t * t) / 8;
     return { ...j, raw: { td: j.td, to: j.to, contactMs: j.contactMs, flightMs: j.flightMs }, td: e.td, to: e.to,
@@ -674,7 +686,7 @@ export function refineEdges(r, toe, fps, land = toe) {
   const standing = (r.standing ?? []).map(st => {
     const k = r.events.findIndex(e => e.td === st.td), e = events[k], next = events[k + 1];
     if (!e || !next) return st;
-    const flightMs = ((next.td - e.to - 1) / fps) * 1000;
+    const flightMs = span(e.to + 1, next.td - 1);
     if (!(flightMs > 100)) return st;
     const t = flightMs / 1000;
     return { ...st, raw: { to: st.to, flightMs: st.flightMs }, to: e.to, flightMs, heightCm: ((G0 * t * t) / 8) * 100, edges: 'toe' };
@@ -682,7 +694,7 @@ export function refineEdges(r, toe, fps, land = toe) {
   const best = jumps.reduce((b, j) => (!b || j.rsi > b.rsi ? j : b), null);
   const top5 = jumps.length >= 5 ? [...jumps].sort((a, b) => b.rsi - a.rsi).slice(0, 5) : null;
   const best5 = top5 && { rsi: top5.reduce((a, j) => a + j.rsi, 0) / 5, ri: top5.reduce((a, j) => a + j.ri, 0) / 5, contactMs: top5.reduce((a, j) => a + j.contactMs, 0) / 5 };
-  return { ...r, jumps, standing, best, best5, events: events.map(e => ({ ...e, ms: Math.round(((e.to - e.td + 1) / fps) * 1000) })) };
+  return { ...r, jumps, standing, best, best5, events: events.map(e => ({ ...e, ms: Math.round(span(e.td, e.to)) })) };
 }
 
 // Touchdowns from the toe against the floor: the first frame where a toe that was coming down

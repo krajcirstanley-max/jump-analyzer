@@ -201,7 +201,7 @@ export async function analyzeRsiClip(engine, { clip, sex = 'male', height = null
       // Tighter than for sprints: the phone hardly moves on a drop jump, so the floor estimate is
       // clean, and 0.55 %h took a toe still sinking for planted (IMG_3521 frame 94). 0.12 gives
       // 250 ms / 642 ms there; Stanley counted 240 / 640 by hand (2026-11-14).
-      rsi = pixelEdges(rsi, motion, meta.fps);
+      rsi = pixelEdges(rsi, motion, meta.fps, meta.ts);
     } catch (e) { toeError = String(e?.message || e).slice(0, 200); }
     // Claude names the drill; the pattern of contacts is the fallback and the cross-check. Asked
     // while the toe is read (started above), answered here.
@@ -214,7 +214,7 @@ export async function analyzeRsiClip(engine, { clip, sex = 'male', height = null
       // clip became a drop jump from 27 cm. The analysis runs again without a box.
       if (named?.box === false && (rsi.events ?? []).some(e => e.onBox)) {
         const again = rsiAnalysis(fromWire(wire), meta.ts, { sex, height, boxCm, cam, noBox: true });
-        if (!again.error) rsi = motion ? pixelEdges(again, motion, meta.fps) : again;
+        if (!again.error) rsi = motion ? pixelEdges(again, motion, meta.fps, meta.ts) : again;
       }
       // Claude's name wins, 'other' included (a clip that is not a drill); without Claude, the pattern
       // A row of rebounds is hops whatever the picture looked like: Claude called hops over cones,

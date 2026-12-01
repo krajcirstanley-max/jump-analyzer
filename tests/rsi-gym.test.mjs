@@ -40,11 +40,11 @@ function replay(id) {
       if (!cam) m.g = [0, 0];
       else if (a != null && b != null && p) { const q = applyH(invertH(cam.h[a]), p), pa = applyH(cam.h[a], q), pb = applyH(cam.h[b], q); m.g = [(pb[0] - pa[0]) / (b - a), (pb[1] - pa[1]) / (b - a)]; }
     }
-    rsi = pixelEdges(rsi, motion, d.meta.fps);
+    rsi = pixelEdges(rsi, motion, d.meta.fps, d.meta.ts);
   }
   if (NAMED[id]?.named?.box === false && (rsi.events ?? []).some(e => e.onBox)) {
     const again = rsiAnalysis(fromWire(d.wire), d.ts, { sex, height, cam, noBox: true });
-    if (!again.error) rsi = motion ? pixelEdges(again, motion, d.meta.fps) : again;
+    if (!again.error) rsi = motion ? pixelEdges(again, motion, d.meta.fps, d.meta.ts) : again;
   }
   return rsi;
 }
