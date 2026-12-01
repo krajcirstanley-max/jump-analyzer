@@ -166,7 +166,7 @@ export function initCompare({ root, athletes, listAll, loadOne, makePane }) {
         <div class="cmp-pane"><div class="player cmp-player" data-side="a"></div>${tag(L, 'l')}<span class="cmp-ph" data-ph="a"></span></div>
         <div class="cmp-pane"><div class="player cmp-player" data-side="b"></div>${tag(R, 'r')}<span class="cmp-ph" data-ph="b"></span></div>
       </div>
-      <div class="cmp-scrub"><button class="cmp-play" data-cmp="play" aria-label="Prehrať">▶</button><input type="range" class="cmp-range" min="0" value="0" step="1" aria-label="Čas"><button class="chip cmp-speed" data-cmp="speed">½×</button><button class="chip cmp-flip" data-cmp="flip" aria-label="Zrkadliť ľavé video" aria-pressed="false">⇋</button></div>
+      <div class="cmp-scrub"><button class="cmp-play" data-cmp="play" aria-label="Prehrať">▶</button><input type="range" class="cmp-range" min="0" value="0" step="1" aria-label="Čas"><button class="chip cmp-speed" data-cmp="speed">1×</button><button class="chip cmp-flip" data-cmp="flip" aria-label="Zrkadliť ľavé video" aria-pressed="false">⇋</button></div>
       <div class="filt cmp-chips">${CHIPS.map(([id, label]) => `<button data-cmp-ph="${id}">${label}</button>`).join('')}</div>
       <p class="note">Obe videá idú spolu a každú chvíľu skoku prejdú naraz. Ťuk na fázu ich zastaví na jej snímke.</p>
     </section>
@@ -193,7 +193,7 @@ export function initCompare({ root, athletes, listAll, loadOne, makePane }) {
     if (dirA && dirB && dirA !== dirB) setMirror(pA, true);
     const pairs = anchorPairs(L.rec.jump, pA.ts, R.rec.jump, pB.ts);
     state = { a: L, b: R, pairs, sel: 'toeoff', panes };
-    pB.speed = 0.5;
+    pB.speed = 1;
     const range = root.querySelector('.cmp-range');
     range.max = String(pB.src.count - 1);
     // B leads; A follows to the same moment of its own jump
@@ -264,7 +264,7 @@ export function initCompare({ root, athletes, listAll, loadOne, makePane }) {
     }
     if (e.target.closest('[data-cmp="flip"]')) { setMirror(pA, !pA.mirror); return; }
     if (e.target.closest('[data-cmp="speed"]')) {
-      const s = { 0.5: 0.25, 0.25: 1, 1: 0.5 }[pB.speed] ?? 0.5;
+      const s = { 1: 0.5, 0.5: 0.25, 0.25: 1 }[pB.speed] ?? 1;
       pB.speed = s; e.target.textContent = s === 1 ? '1×' : s === 0.5 ? '½×' : '¼×';
       if (pB.playing) pB.play();
       return;

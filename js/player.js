@@ -4,7 +4,8 @@ import { nearestIndex, keyIndexAtOrBefore } from './frames.js';
 
 // ⅒× and ¼× too (Stanley 2026-11-29: the sprint screen had them and the player hid them)
 const SPEEDS = [{ label: '⅒×', v: 0.1 }, { label: '¼×', v: 0.25 }, { label: '½×', v: 0.5 }, { label: '1×', v: 1 }];
-const START_SPEED = 0.5;
+// real time first (2026-12-01, Stanley: "defaultná rýchlosť prehrávania nech je 1/1, nie 1/2")
+const START_SPEED = 1;
 const HOLD_DELAY = 350, HOLD_EVERY = 50, MAX_ZOOM = 8;
 const HEAD_FRAMES = 72;   // frames kept ready at the loop start when no keyframe is in reach
 const HEAD_MIN = 24, HEAD_MAX = 128; // otherwise the head runs up to a keyframe this far away
