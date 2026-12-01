@@ -295,6 +295,35 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
   // (2026-11-15, cone hops at 60 fps). The marks are drawn over it frame by frame.
   let live = null;   // { id, box, player, input, v, seek, rate }
   const drop = () => { if (!live) return; live.player?.dispose?.(); live.input?.dispose?.(); live = null; };
+  // The whole clip on screen becomes its cut while the analysis runs (2026-12-01, Stanley: "a čo
+  // prehrávanie počas toho, ako prebiehajú kroky"): the new player is made beside the old one from the
+  // cut in memory, then takes its place at the same moment (shift: the cut's start in the whole clip),
+  // speed and playing or paused. The stored clip is written after, when nothing reads it any more.
+  // false when the record is not on screen or has no player: the caller stores and redraws as before.
+  async function swapClip(id, who, blob, shift) {
+    const old = live;
+    if (!makePlayer || old?.id !== id || !old.player || !old.box?.isConnected || current?.rec.id !== id) return false;
+    const was = { t: (old.player.ts[old.player.index] ?? 0) - (old.player.ts[0] ?? 0) - shift, playing: old.player.playing, speed: old.player.speed };
+    const nb = old.box.cloneNode(false), hold = old.box.getBoundingClientRect();
+    nb.style.cssText = `position:absolute;left:-10000px;top:0;width:${hold.width}px;height:${hold.height}px;visibility:hidden`;
+    document.body.appendChild(nb);
+    let made;
+    try { made = await makePlayer(nb, blob); } catch (e) { nb.remove(); console.warn('RSI clip swap failed', e); return false; }
+    if (live !== old || !old.box.isConnected || current?.rec.id !== id) { made.player?.dispose?.(); made.input?.dispose?.(); nb.remove(); return false; }
+    nb.style.cssText = '';
+    old.box.replaceWith(nb);
+    old.player.pause?.(); old.player.dispose?.(); old.input?.dispose?.();
+    live = { id, box: nb, ...made };
+    const p = made.player;
+    nb.querySelector(`[data-speed="${was.speed}"]`)?.click();
+    const ts = p.ts ?? [], t0 = ts[0] ?? 0;
+    let i = 0; while (i < ts.length - 1 && ts[i] - t0 < was.t) i++;
+    await p.show(Math.max(0, i));
+    if (was.playing && was.t >= 0 && i < ts.length - 1) p.play();
+    const rec = load(who).find(r => r.id === id);
+    if (rec) wire(rec, live);
+    return true;
+  }
   async function attachClip(rec) {
     if (!rec?.hasClip || !loadClip) return;
     const box = root.querySelector(`[data-rsi-clip="${CSS.escape(rec.id)}"]`);
@@ -511,6 +540,8 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
         viewP = trimRange(src, a, b, undefined, full.lastModified).then(async v => {
           if (!v || usedFull) return;
           await saving.get(pid);
+          // on screen: the player moves to the cut at the same moment and keeps playing
+          if (await swapClip(pid, pwho, v.file, v.from)) { await saveClip?.(pid, v.file); return; }
           if (current?.rec.id === pid) drop();
           patch(pwho, pid, r => { r.hasClip = false; });
           await saveClip?.(pid, v.file);
