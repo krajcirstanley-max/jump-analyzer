@@ -20,7 +20,7 @@ export function jumpSummary(r, athletes) {
   const est = r.metrics?.estDistance?.s !== 'hidden' ? r.metrics?.estDistance?.v : undefined;
   const weak = (r.phases ?? []).filter(p => Number.isFinite(p.score)).sort((a, b) => a.score - b.score)[0];
   return {
-    kind: 'skok', id: r.id, who: r.athlete, at: Date.parse(r.recordedAt || r.analysedAt),
+    kind: 'skok', id: r.id, who: r.athlete, at: Date.parse(r.recordedAt || r.analysedAt), order: Date.parse(r.analysedAt) || 0, uploads: r.uploads ?? 1,
     title: `${athletes[r.athlete]?.name ?? ''} · skok${r.runup ? ` z ${r.runup} krokov` : ''}`,
     sub: weak ? `najslabšie ${PHASE[weak.id] ?? weak.id} ${Math.round(weak.score)}` : '',
     air: airLabel(r),   // time in the air, first on the line (Stanley, 2026-11-23)
@@ -35,7 +35,7 @@ const shownKind = it => (it.kind === 'sprint' && it.mode === 'rozbeh' ? 'rozbeh'
 export function itemHtml(it, { showTime = true } = {}) {
   return `<button class="feed-item" data-item="${esc(it.kind)}" data-id="${esc(it.id)}" data-who="${esc(it.who ?? '')}">
     <span class="feed-ic k-${shownKind(it)}">${LABEL[shownKind(it)]}</span>
-    <span class="feed-t"><b>${esc(it.title)}</b><small>${showTime ? `${hm(it.at)}${it.air || it.sub ? ' · ' : ''}` : ''}${it.air ? `<b class="feed-air">${esc(it.air)}</b>${it.sub ? ' · ' : ''}` : ''}${esc(it.sub)}</small></span>
+    <span class="feed-t"><b>${esc(it.title)}</b><small>${showTime ? `${hm(it.at)}${it.air || it.sub ? ' · ' : ''}` : ''}${it.air ? `<b class="feed-air">${esc(it.air)}</b>${it.sub ? ' · ' : ''}` : ''}${esc(it.sub)}${it.uploads > 1 ? `${it.air || it.sub || showTime ? ' · ' : ''}nahrané ${it.uploads}×` : ''}</small></span>
     <span class="feed-v">${esc(it.value)}<small>${esc(it.valueSub)}</small></span></button>`;
 }
 

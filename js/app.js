@@ -1,4 +1,5 @@
 import * as mb from '../vendor/mediabunny.min.mjs';
+import { oneRowPerClip } from './dedupe.js';
 import { withPath } from './viewcopy.js';
 import { inspectClip, VERDICT } from './footage.js';
 import { FrameSource } from './frames.js';
@@ -32,7 +33,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.48.5';
+const APP_VERSION = '0.48.6';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1203,8 +1204,9 @@ setTimeout(drawFreelapMini, 1500);   // a Start left on comes back on by itself
 
 async function feedItems() {
   const jumps = (await Promise.all(Object.keys(ATHLETES).map(a => hist.listAttempts(a)))).flat().map(r => jumpSummary(r, ATHLETES));
-  return [...jumps, ...bgRows(), ...rozbehView.records().map(r => rozbehView.summary(r)), ...sprintView.records().map(r => sprintView.summary(r)), ...rsiView.records().map(r => rsiView.summary(r))]
-    .filter(it => Number.isFinite(it.at));
+  // one row per filmed clip, also for duplicates saved before 2026-12-01 (dedupe.js)
+  return oneRowPerClip([...jumps, ...bgRows(), ...rozbehView.records().map(r => rozbehView.summary(r)), ...sprintView.records().map(r => sprintView.summary(r)), ...rsiView.records().map(r => rsiView.summary(r))]
+    .filter(it => Number.isFinite(it.at)));
 }
 async function refreshFeeds() {
   const items = await feedItems();

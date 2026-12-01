@@ -8,6 +8,7 @@
 // (js/analysis/sprint.js). Freelap times stay in the phone.
 
 import { analysisSteps } from './progress-steps.js';
+import { sameFilm } from './dedupe.js';
 import { withPath, trimRange } from './viewcopy.js';
 import { CHIPS } from './freelap/listen.js';
 import { cleanLegs } from './freelap/frame.js';
@@ -379,6 +380,18 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
     if (!cloudReady()) { say('Najprv ulož prístupový kľúč v nastaveniach.'); draw(); return; }
     busy++; say(filmed ? 'Rozoberám natočený šprint…' : 'Nahrávam video…');
     let pid = retryId;
+    // the same clip uploaded again: its record, not a second one (dedupe.js, 2026-12-01)
+    if (!pid) {
+      const at0 = filmed?.recordedAt ?? file.lastModified ?? null;
+      const dup = load().find(r => (!r.pending || r.error) && !inFlight.has(r.id) && sameFilm(r.video?.recordedAt ?? r.at, at0));
+      if (dup) {
+        pid = dup.id;
+        patch(pid, x => { x.uploads = (x.uploads ?? 1) + 1; });
+        if (saveClip) saveClip(pid, file).then(() => { patch(pid, x => { x.hasClip = true; }); if (current === pid) draw(); }).catch(() => {});
+        if (!quiet || !current) current = pid;
+        onDone(load().find(r => r.id === pid));
+      }
+    }
     if (!pid) {
       const heard = filmed?.freelap !== false ? filmed?.times?.[0] : null;
       const run0 = heard ? runs().find(r => r.key === heard.key) ?? cleanLegs({ key: heard.key, lap: heard.lap, legs: heard.legs ?? [], who: CHIPS_BY_NAME(athletes)[heard.name] ?? null }) : null;
@@ -706,7 +719,7 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
     summary(rec) {
       if (rec.pending) {
         const who = rec.run?.who ?? rec.who ?? null;
-        return { kind: 'sprint', id: rec.id, at: rec.at, who, title: `${athletes[who]?.name ?? ''}${who ? ' · ' : ''}šprint`, sub: rec.error ? 'analýza zlyhala' : 'analýza beží…', value: rec.run ? n2(rec.run.lap) : '…', valueSub: rec.run ? 's' : '' };
+        return { kind: 'sprint', id: rec.id, at: rec.at, who, pending: true, uploads: rec.uploads ?? 1, title: `${athletes[who]?.name ?? ''}${who ? ' · ' : ''}šprint`, sub: rec.error ? 'analýza zlyhala' : 'analýza beží…', value: rec.run ? n2(rec.run.lap) : '…', valueSub: rec.run ? 's' : '' };
       }
       const run = cleanLegs(rec.runKey ? runs().find(r => r.key === rec.runKey) ?? rec.run ?? null : rec.run ?? null);
       const who = run?.who ?? rec.who ?? null, k = rec.mode ?? (run ? modeOfRun(run) : guessKind(rec, load()));
@@ -714,7 +727,7 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
       const steps = cleanSteps((rec.video.steps ?? []).filter(x => x.contact != null), { accel: k === 'accel' && !!rec.video.start, fps: rec.video.fps ?? 120 });
       const contact = steps.length ? steps.reduce((a, x) => a + (x.contact ?? 0), 0) / steps.length : null;
       return {
-        kind: 'sprint', id: rec.id, at: rec.at, who, mode: k,
+        kind: 'sprint', id: rec.id, at: rec.at, who, mode: k, uploads: rec.uploads ?? 1,
         title: `${athletes[who]?.name ?? ''}${who ? ' · ' : ''}${k === 'rozbeh' ? `rozbeh${run?.steps ? ` ${run.steps} kr.` : ''}` : `${k === 'accel' ? 'akcel' : 'letmých'}${runMetres(run) ? ` ${(run.from ?? 0) + runMetres(run)} m` : ''}`}`,
         sub: run ? (run.legs.length > 1 || run.from ? [...Array(Math.round((run.from ?? 0) / 10)).fill('–'), ...run.legs.map(n2)].join(' + ') : 'Freelap') : `zem ${contact != null ? n3(contact) : '–'} s · bez Freelapu`,
         value: run ? n2(run.lap) : `${steps.length}`, valueSub: run ? 's' : 'krokov',

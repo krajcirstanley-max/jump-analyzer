@@ -3,6 +3,7 @@
 // its replay without re-analysis.
 
 import { fromWire } from './cloud.js';
+import { sameFilm } from './dedupe.js';
 import { sessions, skoky, dayLabel } from './sessions.js';
 import { runupTable, FULL } from './analysis/runup.js';
 
@@ -72,6 +73,7 @@ export function attemptRecord(jump, { athlete, file, recordedAt }) {
 // Writes the record first so the result is safe even if the clip doesn't fit on the phone.
 // Returns { ok, media: { clip, pose } }, each 'opfs', 'idb' or null.
 export async function saveAttempt(rec, { clip, pose } = {}) {
+  await mergeSameClip(rec);
   try {
     await tx('readwrite', s => s.put(cloneable(rec)));
   } catch (e) { console.warn('Attempt not saved', e); return { ok: false, media: {} }; }
@@ -124,6 +126,24 @@ export async function listAttempts(athlete) {
     const all = await tx('readonly', s => s.index('athlete').getAll(athlete));
     return (all || []).sort((a, b) => String(a.recordedAt ?? '').localeCompare(String(b.recordedAt ?? '')));
   } catch { return []; }
+}
+
+// One record per filmed clip (dedupe.js): an earlier record of the same athlete filmed at the same
+// moment (a copy from Photos has another name and size, so another id) gives way to this one. What
+// was typed on it stays (run-up steps, tape, how it felt), and the record counts its uploads.
+// A record without a real filming time (recordedAt fell back to the analysis time) is left alone.
+async function mergeSameClip(rec) {
+  const real = r => r?.recordedAt && r.recordedAt !== r.analysedAt;
+  if (!real(rec)) return;
+  const prev = await getAttempt(rec.id);
+  const others = (await listAttempts(rec.athlete)).filter(r => r.id !== rec.id && real(r) && sameFilm(r.recordedAt, rec.recordedAt));
+  let uploads = 1;
+  if (prev) uploads += (prev.uploads ?? 1) - (prev.analysedAt === rec.analysedAt ? 1 : 0);
+  for (const o of others) uploads += o.uploads ?? 1;
+  const keep = [prev, ...others].filter(Boolean).sort((a, b) => String(b.analysedAt).localeCompare(String(a.analysedAt)));
+  for (const k of ['runup', 'measured', 'tapeFrom', 'feel', 'split']) if (rec[k] == null) { const o = keep.find(r => r[k] != null); if (o) rec[k] = o[k]; }
+  if (uploads > 1) rec.uploads = uploads;
+  for (const o of others) await deleteAttempt(o.id);
 }
 
 export async function deleteAttempt(id) {

@@ -3,6 +3,7 @@
 // Results are kept per athlete in this browser (numbers only, no video) for the trend. The server
 // tells who is in the clip (no athlete switch since 2026-11-12); a tap on the name moves a result.
 import { analysisSteps } from './progress-steps.js';
+import { sameFilm } from './dedupe.js';
 import { marksTimeline } from './hud.js';
 import { burnAndSave } from './burn.js';
 import { withPath, trimJump } from './viewcopy.js';
@@ -407,6 +408,16 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
   // clip filmed while another is still being read shows at once too, waiting its turn.
   let lastPid = 0;
   function addPending(file, pwho, stage = 'Nahrávam video', quiet = false) {
+    // the same clip uploaded again: its record, under whoever it was saved for (dedupe.js, 2026-12-01)
+    for (const w of Object.keys(athletes)) {
+      const dup = load(w).find(r => (!r.pending || r.error) && sameFilm(r.at, file?.lastModified ?? null));
+      if (!dup) continue;
+      const x = patch(w, dup.id, r => { r.uploads = (r.uploads ?? 1) + 1; r.pending = true; r.error = null; r.stage = stage; });
+      if (saveClip) saveClip(dup.id, file).then(() => { const y = patch(w, dup.id, r => { r.hasClip = true; }); if (y && current?.rec.id === dup.id) show(y, w); }).catch(() => {});
+      if (!quiet || !current) show(x, w);
+      onDone({ rec: x, who: w });
+      return { id: dup.id, who: w };
+    }
     lastPid = Math.max(Date.now(), lastPid + 1);
     const pid = `rsi${lastPid}`;
     const pend = { id: pid, at: new Date(file?.lastModified || Date.now()).toISOString(),   // filmed, not uploaded (2026-11-29)
@@ -476,7 +487,8 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
       }
       if (result?.error) throw new CloudError(result.error);
       const old = load(pwho).find(r => r.id === pid);
-      const rec = { ...record(result, file), id: pid, at: old?.at ?? new Date().toISOString(), hasClip: !!old?.hasClip, algo: RSI_ALGO };
+      const rec = { ...record(result, file), id: pid, at: old?.at ?? new Date().toISOString(), hasClip: !!old?.hasClip, algo: RSI_ALGO,
+        ...(old?.uploads > 1 ? { uploads: old.uploads } : {}), ...(old?.boxFrom === 'typed' ? { boxCm: old.boxCm, boxFrom: 'typed' } : {}) };
       const id = result.who?.id in athletes ? result.who.id : pwho;
       if (rec.askBox && !rec.boxCm && lastBox(id)) { rec.boxCm = lastBox(id); rec.boxFrom = 'typed'; }
       rememberAthlete(id);
@@ -493,7 +505,8 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     } catch (err) {
       const msg = err?.message || 'Analýza zlyhala. Skús to znova.';
       prog.textContent = msg;
-      const x = patch(pwho, pid, r => { r.error = msg; r.stage = null; });
+      // a clip uploaded again keeps the numbers it had when the new reading fails
+      const x = patch(pwho, pid, r => { r.error = msg; r.stage = null; if (r.jumps?.length || r.standing?.length) r.pending = false; });
       if (x && current?.rec.id === pid) show(x, pwho);
       onDone({ rec: x, who: pwho }, { quiet: true });
       if (filmed) cam.finalize({ id: filmed.id, marks: [] }).catch(() => {});   // saved as filmed, never lost
@@ -547,11 +560,11 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     open(id, who) { const rec = load(who).find(r => r.id === id); if (rec) show(rec, who); },
     // One line for the Tréning and História lists.
     summary({ rec, who }) {
-      if (rec.pending) return { kind: 'rsi', id: rec.id, who, at: Date.parse(rec.at), title: `${athletes[who]?.name ?? ''} · odrazy`, sub: rec.error ? 'analýza zlyhala' : 'analýza beží…', value: '…', valueSub: '' };
+      if (rec.pending) return { kind: 'rsi', id: rec.id, who, at: Date.parse(rec.at), pending: true, uploads: rec.uploads ?? 1, title: `${athletes[who]?.name ?? ''} · odrazy`, sub: rec.error ? 'analýza zlyhala' : 'analýza beží…', value: '…', valueSub: '' };
       const b = bestOf(rec), st = (rec.standing ?? []).reduce((x, y) => (!x || y.heightCm > x.heightCm ? y : x), null);
       const name = NAMES[rec.exercise] ?? rec.exercise, leg = rec.leg && rec.leg !== 'both' && rec.leg !== 'lr' ? ` ${LEG[rec.leg] ?? ''}` : '';
       return {
-        kind: 'rsi', id: rec.id, who, at: Date.parse(rec.at),
+        kind: 'rsi', id: rec.id, who, at: Date.parse(rec.at), uploads: rec.uploads ?? 1,
         title: `${athletes[who]?.name ?? ''} · ${name}${leg}${boxShown(rec) ? ` ${boxShown(rec)} cm` : ''}`,
         sub: b ? `zem ${num((rec.best5?.contactMs ?? b.contactMs) / 1000, 3)} · let ${num(b.flightMs / 1000, 3)}` : st ? `let ${num(st.flightMs / 1000, 3)} s` : '',
         value: b ? num(rec.best5?.rsi ?? b.rsi, 2) : st ? num(st.heightCm, 1) : '–', valueSub: b ? 'RSI' : st ? 'cm' : '',

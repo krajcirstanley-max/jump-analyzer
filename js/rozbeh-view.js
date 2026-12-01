@@ -4,6 +4,7 @@
 // jump job and reads the answer with the same analyzeJump, as a run-through. Freelap gives the
 // splits (cones 1 · 6 · 11 · 21 m from the board), the video the steps and the take-off.
 import { analysisSteps } from './progress-steps.js';
+import { sameFilm } from './dedupe.js';
 import { stepChartHtml } from './step-curve.js';
 import { analyzeJump } from './analysis/jump.js';
 import { detectContacts, approachToeOffs } from './analysis/events.js';
@@ -415,6 +416,16 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
     try { info = await inspect(file); } catch { onProgress(`Video ${file.name} sa nedá prečítať.`); return; }
     if (info.fps < 100) { onProgress(`${file.name}: video má len ${num(info.fps, 0)} fps, rozbeh potrebuje spomalené (120 fps).`); return; }
     const me = getAthlete();
+    // the same clip uploaded again: its record, not a second one (dedupe.js, 2026-12-01)
+    const dup = load().find(r => (!r.pending || r.error) && !inFlight.has(r.id) && sameFilm(r.recordedAt, info.recordedAt ?? file.lastModified ?? null));
+    if (dup) {
+      patch(dup.id, x => { x.uploads = (x.uploads ?? 1) + 1; x.pending = true; x.stage = 'čaká v rade'; x.error = null; x.jobId = null; });
+      onChange();
+      try { await saveClip(dup.id, file); patch(dup.id, x => { x.hasClip = true; }); } catch { /* the upload still goes */ }
+      queue.push({ id: dup.id, file, quiet });
+      pump();
+      return dup.id;
+    }
     const id = `rb${Date.now()}${Math.floor(Math.random() * 1000)}`;
     const rec = { id, at: Date.now(), recordedAt: info.recordedAt ?? file.lastModified ?? Date.now(), duration: info.duration ?? null, file: file.name, size: file.size, who: me?.id ?? null, pending: true, stage: 'čaká v rade', jobId: null };
     const l = load(); l.unshift(rec);
@@ -505,11 +516,11 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
   function summary(rec) {
     const name = athletes[rec.who]?.name ?? '';
     const at = rec.recordedAt ?? rec.at;   // when it was filmed, also while waiting or failed (2026-11-29)
-    if (rec.pending || rec.error) return { kind: 'rozbeh', id: rec.id, who: rec.who, at, title: `Rozbeh · ${rec.file ?? ''}`, sub: rec.error ? 'nepodarilo sa · ťukni a skús znova' : rec.stage ?? 'analýza beží…', value: rec.error ? '!' : '…', valueSub: '' };
+    if (rec.pending || rec.error) return { kind: 'rozbeh', id: rec.id, who: rec.who, at, pending: !!rec.pending, uploads: rec.uploads ?? 1, title: `Rozbeh · ${rec.file ?? ''}`, sub: rec.error ? 'nepodarilo sa · ťukni a skús znova' : rec.stage ?? 'analýza beží…', value: rec.error ? '!' : '…', valueSub: '' };
     const s = splitsWithVideo(runOf(rec)?.legs, rec.videoSplits);
     const n = runOf(rec)?.steps, steps = n ? ` ${n} kr.` : '';
     const sub = [s?.s21_11 != null ? `11–21 ${num(s.s21_11, 2)}` : null, rec.take?.contact != null ? `odraz ${num(rec.take.contact, 3)} s` : null].filter(Boolean).join(' · ');
-    return { kind: 'rozbeh', id: rec.id, who: rec.who, at, title: `${name}${name ? ' · ' : ''}rozbeh${steps}`, sub, value: s?.s1_11 != null ? num(s.s1_11, 2) : '–', valueSub: s?.s1_11 != null ? '1–11 m' : 'bez Freelapu' };
+    return { kind: 'rozbeh', id: rec.id, who: rec.who, at, uploads: rec.uploads ?? 1, title: `${name}${name ? ' · ' : ''}rozbeh${steps}`, sub, value: s?.s1_11 != null ? num(s.s1_11, 2) : '–', valueSub: s?.s1_11 != null ? '1–11 m' : 'bez Freelapu' };
   }
 
   // ---------- detail ----------
