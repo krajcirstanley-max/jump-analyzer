@@ -26,9 +26,11 @@ export function oneRowPerClip(items) {
   const out = [];
   for (const it of [...items].sort((a, b) => (a.at ?? 0) - (b.at ?? 0))) {
     const g = out.find(o => kindOf(o.keep) === kindOf(it) && (o.keep.who ?? null) === (it.who ?? null) && sameFilm(o.keep.at, it.at));
-    if (!g) { out.push({ keep: it, n: Math.max(1, it.uploads ?? 1) }); continue; }
+    if (!g) { out.push({ keep: it, n: Math.max(1, it.uploads ?? 1), all: [it] }); continue; }
     g.n += Math.max(1, it.uploads ?? 1);
+    g.all.push(it);
     if (orderOf(it) > orderOf(g.keep)) g.keep = it;
   }
-  return out.map(({ keep, n }) => (n > 1 ? { ...keep, uploads: n } : keep));
+  // `same`: every record behind the row (a delete takes them all, or the older one would show again)
+  return out.map(({ keep, n, all }) => ({ ...keep, ...(n > 1 ? { uploads: n } : {}), same: all.map(x => ({ kind: x.kind, id: x.id, who: x.who ?? null })) }));
 }

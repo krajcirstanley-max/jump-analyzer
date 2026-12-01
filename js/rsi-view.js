@@ -569,6 +569,17 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     film, analyze, busy: () => busy,
     records: () => Object.keys(athletes).flatMap(a => load(a).map(rec => ({ rec, who: a }))),
     open(id, who) { const rec = load(who).find(r => r.id === id); if (rec) show(rec, who); },
+    // a swiped row's Vymazať (app.js)
+    remove(id, who) {
+      for (const w of who && athletes[who] ? [who] : Object.keys(athletes)) {
+        const rec = load(w).find(r => r.id === id);
+        if (!rec) continue;
+        if (current?.rec.id === id) { drop(); current = null; $('rsi-result').classList.add('hidden'); $('rsi-result').innerHTML = ''; }
+        save(w, load(w).filter(r => r.id !== id));
+        if (rec.hasClip) dropClip?.(id);
+      }
+      renderHistory();
+    },
     // One line for the Tréning and História lists.
     summary({ rec, who }) {
       if (rec.pending) return { kind: 'rsi', id: rec.id, who, at: Date.parse(rec.at), pending: true, uploads: rec.uploads ?? 1, title: `${athletes[who]?.name ?? ''} · odrazy`, sub: rec.error ? 'analýza zlyhala' : 'analýza beží…', value: '…', valueSub: '' };

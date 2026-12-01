@@ -711,7 +711,7 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
   })();
   draw();
   return {
-    shown: draw, film, upload, records: load, contextOf,
+    shown: draw, film, upload, records: load, contextOf, remove,
     chatOf: id => load().find(r => r.id === id)?.chat ?? [],
     saveChat: (id, messages) => patch(id, x => { x.chat = messages.slice(-30); }),
     open(id) { current = id; slDraft = null; draw(); if (cloudReady()) rerunOld(id); },

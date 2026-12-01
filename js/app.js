@@ -33,7 +33,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.48.7';
+const APP_VERSION = '0.48.8';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1393,6 +1393,74 @@ async function confirmDelete(btn) {
   }
   await hist.deleteAttempt(id);
   renderLists();
+}
+
+// ---------- swipe a row left to delete (Stanley, 2026-12-01: "slide na riadku doľava a delete") ----------
+// The row follows the finger; past a third of the button it stays open and Vymazať shows, the way
+// iPhone lists do. One row open at a time; a tap anywhere else closes it. Vymazať removes every
+// record behind the row (a collapsed row hides older uploads of the same clip, dedupe.js).
+const SWIPE_W = 96;
+let swipe = null;   // { row, x0, y0, dx, on }
+const openRow = () => document.querySelector('.swipe-row.open');
+const closeRows = except => { for (const r of document.querySelectorAll('.swipe-row.open')) if (r !== except) { r.classList.remove('open'); r.querySelector('.feed-item').style.transform = ''; } };
+document.addEventListener('touchstart', e => {
+  const row = e.target.closest('.swipe-row');
+  if (!row || sel.on || e.target.closest('[data-feed-del]')) return;
+  swipe = { row, x0: e.touches[0].clientX, y0: e.touches[0].clientY, dx: 0, on: false, base: row.classList.contains('open') ? -SWIPE_W : 0 };
+}, { passive: true });
+document.addEventListener('touchmove', e => {
+  if (!swipe) return;
+  const dx = e.touches[0].clientX - swipe.x0, dy = e.touches[0].clientY - swipe.y0;
+  if (!swipe.on) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { swipe = null; return; }   // a scroll
+    if (Math.abs(dx) < 10) return;
+    swipe.on = true; closeRows(swipe.row);
+    swipe.row.querySelector('.feed-item').style.transition = 'none';
+  }
+  swipe.dx = dx;
+  swipe.row.querySelector('.feed-item').style.transform = `translateX(${Math.min(0, Math.max(-SWIPE_W * 1.4, swipe.base + dx))}px)`;
+}, { passive: true });
+document.addEventListener('touchend', () => {
+  if (!swipe) return;
+  const s = swipe; swipe = null;
+  if (!s.on) return;
+  const item = s.row.querySelector('.feed-item'), open = s.base + s.dx < -SWIPE_W / 3;
+  item.style.transition = ''; item.style.transform = open ? `translateX(${-SWIPE_W}px)` : '';
+  s.row.classList.toggle('open', open);
+  swallowRowTap = true; setTimeout(() => { swallowRowTap = false; }, 350);   // the lift is not a tap
+});
+let swallowRowTap = false;
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-feed-del]')) { e.preventDefault(); e.stopPropagation(); return void deleteRow(e.target.closest('.swipe-row')); }
+  const open = openRow();
+  if (swallowRowTap || (open && e.target.closest('.feed-item'))) { e.preventDefault(); e.stopPropagation(); closeRows(); return; }
+  if (open) closeRows();
+}, true);
+async function deleteRow(row) {
+  if (!row) return;
+  let items = [];
+  try { items = JSON.parse(row.dataset.delItems || '[]'); } catch { /* nothing to delete */ }
+  row.classList.add('gone');
+  for (const it of items) {
+    try {
+      if (it.kind === 'skok') await deleteJump(it.id);
+      else if (it.kind === 'sprint') sprintView.remove(it.id);
+      else if (it.kind === 'rozbeh') rozbehView.remove(it.id);
+      else if (it.kind === 'rsi') rsiView.remove(it.id, it.who);
+    } catch (e) { console.warn('delete failed', it, e); }
+  }
+  refreshFeeds(); renderLists();
+}
+// a jump: the player lets go of its clip first, as the Zmazať button on its screen does
+async function deleteJump(id) {
+  if (id === resultId) {
+    await saved;
+    runId++;
+    clearResult();
+    setWho(null);
+    if (tab === 'result') showTab(backTo);
+  }
+  await hist.deleteAttempt(id);
 }
 
 // ---------- settings ----------

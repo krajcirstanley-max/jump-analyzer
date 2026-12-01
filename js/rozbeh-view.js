@@ -782,6 +782,8 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
 
   return {
     upload, resume, retry, summary,
+    // a swiped row's Vymazať (app.js)
+    remove(id) { const r = load().find(x => x.id === id); if (!r) return; store(load().filter(x => x.id !== id)); if (r.hasClip) dropClip?.(id); if (current === id) current = null; onChange(); },
     // the run-up's numbers for the whole training's chat (session-ctx.js)
     contextOf: id => { const r = load().find(x => x.id === id); try { return r && !r.pending && !r.error ? contextOf(r) : null; } catch { return null; } },
     records: () => load(),

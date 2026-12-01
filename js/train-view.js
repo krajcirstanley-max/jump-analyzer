@@ -32,7 +32,15 @@ export function jumpSummary(r, athletes) {
 // šprint na rozbeh, ale vo filtri mi ho neukáže ako rozbeh"); it still opens as the sprint it was filmed as
 const shownKind = it => (it.kind === 'sprint' && it.mode === 'rozbeh' ? 'rozbeh' : it.kind);
 
-export function itemHtml(it, { showTime = true } = {}) {
+// A row slides left to show Vymazať, as in iPhone lists (Stanley, 2026-12-01). A row still on its
+// way to the server (bg:) has nothing to delete yet.
+export function itemHtml(it, opts = {}) {
+  const row = rowHtml(it, opts);
+  if (String(it.id).startsWith('bg:')) return row;
+  const same = JSON.stringify(it.same ?? [{ kind: it.kind, id: it.id, who: it.who ?? null }]);
+  return `<div class="swipe-row" data-del-items="${esc(same)}"><button class="feed-del" type="button" data-feed-del>Vymazať</button>${row}</div>`;
+}
+function rowHtml(it, { showTime = true } = {}) {
   return `<button class="feed-item" data-item="${esc(it.kind)}" data-id="${esc(it.id)}" data-who="${esc(it.who ?? '')}">
     <span class="feed-ic k-${shownKind(it)}">${LABEL[shownKind(it)]}</span>
     <span class="feed-t"><b>${esc(it.title)}</b><small>${showTime ? `${hm(it.at)}${it.air || it.sub ? ' · ' : ''}` : ''}${it.air ? `<b class="feed-air">${esc(it.air)}</b>${it.sub ? ' · ' : ''}` : ''}${esc(it.sub)}${it.uploads > 1 ? `${it.air || it.sub || showTime ? ' · ' : ''}nahrané ${it.uploads}×` : ''}</small></span>
