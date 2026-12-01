@@ -1045,3 +1045,4 @@ details.sp-fold[open] > summary::after, details.fl-fold[open] > summary::after {
 /* one athlete's day: their own tiles, two a row when there are four */
 .day-best.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .db-cell b .db-u { display: inline; font-size: 13px; font-weight: 600; color: #6b6b6b; }
+.db-cell small.db-up { color: #1f7a4d; font-weight: 700; }

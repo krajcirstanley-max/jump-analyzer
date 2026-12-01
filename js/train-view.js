@@ -118,17 +118,27 @@ function dayBestHtml(all, athletes, kind) {
 }
 // One athlete picked (2026-12-01, Stanley: "keď prepnem na Stanley, nech je počet videí len mojich a len
 // moje stats"): that athlete's own tiles for the kind picked above (stats from the app) and their clips.
-function myDayHtml(who, athletes, mine, stats) {
-  const tiles = (stats?.(who) ?? []).filter(t => t && t.value != null);
+function myDayHtml(who, athletes, mine, stats, day) {
+  const tiles = (stats?.(who, day) ?? []).filter(t => t && t.value != null);
   const n = mine.length;
-  const cells = [...tiles.map(t => `<div class="db-cell who-${esc(who)}"><span>${esc(t.label)}</span><b>${esc(t.value)}${t.unit ? `<small class="db-u"> ${esc(t.unit)}</small>` : ''}</b>${t.sub ? `<small>${esc(t.sub)}</small>` : ''}</div>`),
-    `<div class="db-cell"><span>Videá</span><b>${n}</b><small>${esc(athletes?.[who]?.name ?? '')} dnes</small></div>`];
+  // a tile against last time: green when better, grey otherwise (what improved is what gets named)
+  const cells = [...tiles.map(t => `<div class="db-cell who-${esc(who)}"><span>${esc(t.label)}</span><b>${esc(t.value)}${t.unit ? `<small class="db-u"> ${esc(t.unit)}</small>` : ''}</b>${t.prev ? `<small class="${t.better ? 'db-up' : ''}">${t.better ? '▲ ' : ''}minule ${esc(t.prev)}</small>` : t.sub ? `<small>${esc(t.sub)}</small>` : ''}</div>`),
+    `<div class="db-cell"><span>Videá</span><b>${n}</b><small>${esc(athletes?.[who]?.name ?? '')}${day === dayKey(Date.now()) ? ' dnes' : ''}</small></div>`];
   return `<div class="day-best${cells.length === 4 ? ' four' : ''}">${cells.join('')}</div>`;
 }
+// The Tréning list is the kind picked above (2026-12-01, Stanley: "keď som na Rozbehu, nemali by sa
+// ukazovať len rozbehy? a ak dnes nič, tak z minula"): today's rows of that kind, or the last day that
+// had any, named by its date.
 export function todayHtml(items, dayExtra = null, { who = '', bar = '', sort = 'time', athletes = null, kind = null, stats = null } = {}) {
-  const all = items.filter(it => dayKey(it.at) === dayKey(Date.now())), mine = all.filter(it => !who || it.who === who).sort((a, b) => b.at - a.at);
-  const today = sort === 'best' ? bestFirst(mine) : mine;
-  return `${headHtml(`Dnes · ${sort === 'best' ? 'najlepšie' : 'najnovšie'} hore`, sort)}${who && all.length ? myDayHtml(who, athletes, mine, stats) : dayBestHtml(all, athletes, kind)}${dayExtra ? dayExtra(dayKey(Date.now())) : ''}${all.length ? bar : ''}${today.length ? today.map(it => itemHtml(it)).join('') : `<p class="note">${all.length ? 'Dnes od tohto atléta nič.' : 'Dnes ešte nič. Natoč alebo nahraj video.'}</p>`}`;
+  const ofKind = kind ? items.filter(it => shownKind(it) === kind) : items;
+  const now = dayKey(Date.now());
+  const days = [...new Set(ofKind.filter(it => !who || it.who === who).map(it => dayKey(it.at)))].sort();
+  const day = days.includes(now) || !days.length ? now : days.at(-1);
+  const all = ofKind.filter(it => dayKey(it.at) === day), mine = all.filter(it => !who || it.who === who).sort((a, b) => b.at - a.at);
+  const shown = sort === 'best' ? bestFirst(mine) : mine;
+  const label = day === now ? 'Dnes' : `Naposledy · ${dayName(all[0]?.at ?? Date.now())}`;
+  const what = { skok: 'skok', rozbeh: 'rozbeh', sprint: 'šprint', rsi: 'cvik na odrazy' }[kind] ?? 'video';
+  return `${headHtml(`${label} · ${sort === 'best' ? 'najlepšie' : 'najnovšie'} hore`, sort)}${who && mine.length ? myDayHtml(who, athletes, mine, stats, day) : dayBestHtml(all, athletes, kind)}${dayExtra ? dayExtra(day) : ''}${all.length || who ? bar : ''}${shown.length ? shown.map(it => itemHtml(it)).join('') : `<p class="note">${all.length ? 'Od tohto atléta tu nič.' : `Zatiaľ žiadny ${what}. Natoč alebo nahraj video.`}</p>`}`;
 }
 
 // ---------- Progres ----------
