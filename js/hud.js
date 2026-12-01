@@ -85,12 +85,64 @@ export function drawStrip(ctx, rect, strip) {
   ctx.restore();
 }
 
+// The sprint camera's ring timer (SprintCamera.swift SprintOverlay.image), drawn the same on a clip from
+// the gallery (2026-12-01, Stanley: "prečo to je vľavo hore? prečo nie je nikde overlay?": a clip
+// whose run the phone did not hear while filming showed the old panel in the top-left corner instead
+// of the camera's ring at the bottom). Bottom centre, the disc 0.36 of the frame's shorter side, 0.06
+// above the bottom edge; the ring fills from the start to the finish, blue running, green closed, a
+// tick at each 10 m, the athlete above the time, each leg passed as a pill under the disc.
+// tm: { name, clock (s), progress 0-1, marks [share of the lap], legs [s passed], final, idle, flash }
+export function drawTimer(ctx, rect, tm) {
+  const d = Math.round(Math.min(rect.w, rect.h) * 0.36), line = d * 0.07;
+  const blue = '#33b5f0', green = '#3ddc97', accent = tm.final ? green : blue;
+  const sec = x => num(x, 2);
+  const pillPadX = d * 0.07, pillH = d * 0.16, pillGap = d * 0.035, rowGap = d * 0.06;
+  ctx.save();
+  ctx.textBaseline = 'middle';
+  const pills = (tm.legs ?? []).map((l, i) => {
+    ctx.font = font(d * 0.07, 600); const a = ctx.measureText(`${i + 1}. úsek  `).width;
+    ctx.font = font(d * 0.095, 700); const b = ctx.measureText(sec(l)).width;
+    return { i, l, a, w: a + b + 2 * pillPadX };
+  });
+  const pillsW = pills.reduce((x, p) => x + p.w, 0) + pillGap * Math.max(0, pills.length - 1);
+  const margin = Math.min(rect.w, rect.h) * 0.06;
+  const top = rect.y + rect.h - margin - (d + rowGap + pillH);
+  const c = [rect.x + rect.w / 2, top + d / 2], r = d / 2 - line / 2 - d * 0.02;
+  ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.beginPath(); ctx.arc(c[0], c[1], d / 2, 0, 2 * Math.PI); ctx.fill();
+  if (tm.flash > 0) { ctx.fillStyle = `rgba(61,220,151,${0.35 * tm.flash})`; ctx.fill(); }
+  ctx.lineWidth = line; ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.beginPath(); ctx.arc(c[0], c[1], r, 0, 2 * Math.PI); ctx.stroke();
+  const pr = Math.max(0, Math.min(1, tm.progress ?? 0));
+  if (pr > 0) { ctx.strokeStyle = accent; ctx.lineCap = pr >= 1 ? 'butt' : 'round'; ctx.beginPath(); ctx.arc(c[0], c[1], r, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * pr); ctx.stroke(); }
+  ctx.lineCap = 'round'; ctx.lineWidth = d * 0.012; ctx.strokeStyle = '#fff';
+  for (const m of tm.marks ?? []) {
+    const a = -Math.PI / 2 + 2 * Math.PI * m;
+    ctx.beginPath(); ctx.moveTo(c[0] + Math.cos(a) * (r - line * 0.75), c[1] + Math.sin(a) * (r - line * 0.75));
+    ctx.lineTo(c[0] + Math.cos(a) * (r + line * 0.75), c[1] + Math.sin(a) * (r + line * 0.75)); ctx.stroke();
+  }
+  ctx.textAlign = 'center';
+  const timeH = d * 0.25;
+  ctx.font = font(timeH, 700); ctx.fillStyle = tm.idle ? 'rgba(255,255,255,0.45)' : '#fff'; ctx.fillText(sec(tm.clock), c[0], c[1]);
+  const label = tm.name ? tm.name.toUpperCase() : tm.idle ? 'FREELAP' : '';
+  if (label) { ctx.font = font(d * 0.08, 800); ctx.fillStyle = tm.idle ? 'rgba(255,255,255,0.55)' : accent; ctx.fillText(label, c[0], c[1] - timeH * 0.78); }
+  ctx.font = font(d * 0.085, 600); ctx.fillStyle = tm.idle ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.7)'; ctx.fillText('s', c[0], c[1] + timeH * 0.72);
+  let x = rect.x + (rect.w - pillsW) / 2; const py = top + d + rowGap;
+  ctx.textAlign = 'left';
+  for (const p of pills) {
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; rrect(ctx, x, py, p.w, pillH, pillH / 2); ctx.fill();
+    ctx.font = font(d * 0.07, 600); ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillText(`${p.i + 1}. úsek  `, x + pillPadX, py + pillH / 2);
+    ctx.font = font(d * 0.095, 700); ctx.fillStyle = '#fff'; ctx.fillText(sec(p.l), x + pillPadX + p.a, py + pillH / 2);
+    x += p.w + pillGap;
+  }
+  ctx.restore();
+}
+
 // Everything on screen at time t. toCanvas maps frame pixels to canvas pixels (for the flags).
 export function drawAt(ctx, rect, state, toCanvas = p => p) {
   if (!state) return {};
   const u = rect.w / 360;
   for (const f of state.flags ?? []) drawFlag(ctx, toCanvas([f.x, f.y]), f.label, u);
   if (state.freelap) drawFreelap(ctx, rect, state.freelap);
+  if (state.timer) drawTimer(ctx, rect, state.timer);
   let hit = {};
   if (state.hud) hit = drawHud(ctx, rect, state.hud);
   else if (state.strip) drawStrip(ctx, rect, state.strip);
@@ -215,12 +267,21 @@ export function hudOverlay(timeline, player, size, hit = null) {
 // times without a clock. s: { legs, lap, zero (s from the first frame) | null, name }
 export function sprintTimeline(s) {
   const legs = (s.legs ?? []).filter(x => x > 0), lap = s.lap ?? legs.reduce((a, b) => a + b, 0);
-  const rows = legs.length > 1 ? legs.map((l, i) => ({ label: `${i * 10}–${(i + 1) * 10} m`, s: l })) : [{ label: 'čas', s: lap }];
+  const marks = legs.length > 1 && lap > 0 ? legs.slice(0, -1).map((_, i) => legs.slice(0, i + 1).reduce((a, b) => a + b, 0) / lap) : [];
+  const pills = legs.length > 1 ? legs : [];
+  const name = s.name ?? '';
   return t => {
-    if (!(lap > 0)) return { freelap: null, hud: null, flags: [], strip: null };
-    const c = Number.isFinite(s.zero) ? Math.max(0, Math.min(lap, t - s.zero)) : null;
-    let run = 0;
-    const shown = rows.map(r => { const done = c == null || c >= run + r.s - 1e-9, now = c != null && !done && c >= run; run += r.s; return { label: r.label, value: done ? `${num(r.s, 2)} s · ${num(10 / r.s, 2)}` : '', state: done ? 'done' : now ? 'now' : 'dim' }; });
-    return { freelap: { title: `Freelap${s.name ? ` · ${s.name}` : ''}`, clock: num(c == null ? lap : (t < s.zero ? 0 : c), 2), rows: shown }, hud: null, flags: [], strip: null };
+    const st = { freelap: null, hud: null, flags: [], strip: null, timer: null };
+    if (!(lap > 0)) return st;
+    // a fly (the video can't tell when the first gate was passed): the closed ring with its times throughout
+    if (!Number.isFinite(s.zero)) { st.timer = { name, clock: lap, progress: 1, marks, legs: pills, final: true, idle: false, flash: 0 }; return st; }
+    const el = t - s.zero;
+    if (el < 0) st.timer = { name, clock: 0, progress: 0, marks: [], legs: [], final: false, idle: true, flash: 0 };
+    else if (el < lap) {
+      const c = Math.floor(el * 100) / 100; let acc = 0; const done = [];
+      for (const l of legs.slice(0, -1)) { acc += l; if (c >= acc) done.push(l); }
+      st.timer = { name, clock: c, progress: el / lap, marks, legs: done, final: false, idle: false, flash: 0 };
+    } else st.timer = { name, clock: lap, progress: 1, marks, legs: pills, final: true, idle: false, flash: Math.max(0, 1 - (el - lap) / 0.5) };
+    return st;
   };
 }

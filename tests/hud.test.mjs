@@ -61,15 +61,18 @@ test('jump timeline: the tape when typed, the estimate marked when not, from toe
   assert.equal(tape(5.2).hud.top, 'uhol 19,8° · výška 41 cm');
 });
 
-test('sprint timeline: a seen start runs the clock, a fly shows the times still', () => {
+test('sprint timeline: the camera ring; a seen start runs it, a fly shows it closed', () => {
   const acc = sprintTimeline({ legs: [1.9, 1.1, 1.0], zero: 2, name: 'Miška' });
-  assert.equal(acc(1).freelap.clock, '0,00');
-  assert.deepEqual(acc(3).freelap.rows.map(r => r.state), ['now', 'dim', 'dim']);
-  assert.equal(acc(4.5).freelap.rows[1].state, 'now');
-  assert.equal(acc(9).freelap.clock, '4,00');
+  assert.ok(acc(1).timer.idle); assert.equal(acc(1).timer.clock, 0);
+  assert.equal(acc(1).freelap, null);
+  assert.deepEqual(acc(3).timer.legs, []);
+  assert.deepEqual(acc(4.5).timer.legs, [1.9]);
+  assert.ok(Math.abs(acc(4).timer.progress - 0.5) < 1e-9);
+  assert.equal(acc(9).timer.clock, 4); assert.ok(acc(9).timer.final);
+  assert.deepEqual(acc(9).timer.marks.map(m => +m.toFixed(3)), [0.475, 0.75]);
   const fly = sprintTimeline({ legs: [0.95, 0.94], zero: null });
-  assert.equal(fly(0).freelap.clock, '1,89');
-  assert.ok(fly(0).freelap.rows.every(r => r.state === 'done'));
+  assert.ok(Math.abs(fly(0).timer.clock - 1.89) < 1e-9);
+  assert.ok(fly(0).timer.final); assert.deepEqual(fly(0).timer.legs, [0.95, 0.94]);
 });
 
 test('RSI marks as a timeline', () => {
