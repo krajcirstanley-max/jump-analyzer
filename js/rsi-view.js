@@ -331,6 +331,43 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
   });
   // A list kept to 200; the clips of records that fall off go too.
   const put = (a, list) => { const keep = list.slice(-200); for (const r of list.slice(0, list.length - keep.length)) if (r.hasClip) dropClip?.(r.id); save(a, keep); };
+  // Measurements that look misread (2026-12-01, Stanley: "nech sa celé premeria to chybné meranie pri
+  // otvorení appky a nech sa to neopakuje"): a contact under 80 ms; in a drop jump a first contact over
+  // 280 ms (a touchdown read while the feet were still in the air: 304 ms for 250) or a long contact after
+  // the landing (standing up out of the squat read as a second jump). Each such clip is analysed once
+  // more with the server's current reading, on opening the app and after a new analysis; once only, so a
+  // real slow contact stays as measured.
+  function suspect(r) {
+    const js = r?.jumps ?? [];
+    if (!js.length || r.pending || r.error) return false;
+    if (js.some(j => j.contactMs < 80)) return true;
+    if (!String(r.exercise ?? '').startsWith('drop_jump')) return false;
+    return js[0].contactMs > 280 || js.slice(1).some(j => j.contactMs >= 400);
+  }
+  const rechecks = [];
+  let rechecking = false;
+  function recheck(id, who) {
+    if (!loadClip || !cloudReady() || rechecks.some(x => x.id === id)) return;
+    rechecks.push({ id, who });
+    if (!rechecking) runRechecks();
+  }
+  async function runRechecks() {
+    rechecking = true;
+    try {
+      while (rechecks.length) {
+        const { id, who } = rechecks.shift();
+        while (busy) await new Promise(r => setTimeout(r, 800));
+        const r = load(who).find(x => x.id === id);
+        if (!r || !r.hasClip || (r.rechecked ?? 0) >= 1 || !suspect(r)) continue;
+        patch(who, id, x => { x.rechecked = (x.rechecked ?? 0) + 1; });
+        const blob = await loadClip(id).catch(() => null);
+        if (!blob) continue;
+        await analyze(new File([blob], 'rsi.mov', { type: blob.type || 'video/quicktime' }), null, { id, who }, true).catch(() => {});
+      }
+    } finally { rechecking = false; }
+  }
+  // on opening the app: every stored clip that looks misread, one after another
+  setTimeout(() => { for (const a of Object.keys(athletes)) for (const r of load(a)) if (suspect(r) && !(r.rechecked >= 1)) recheck(r.id, a); }, 4000);
   // Rows of 4+ rebounds saved as drop jumps (24 Nov: 11 rebounds on the track, no box; a panning phone
   // made the first stand look like a box): repeated hops, and no box height asked. Once, on start.
   for (const a of Object.keys(athletes)) {
@@ -652,7 +689,7 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
       if (result?.error) throw new CloudError(result.error);
       const old = load(pwho).find(r => r.id === pid);
       const rec = { ...record(result, file), id: pid, at: old?.at ?? new Date().toISOString(), hasClip: !!old?.hasClip, algo: RSI_ALGO,
-        ...(old?.uploads > 1 ? { uploads: old.uploads } : {}), ...(old?.boxFrom === 'typed' ? { boxCm: old.boxCm, boxFrom: 'typed', ...(old.boxOk != null ? { boxOk: old.boxOk } : {}) } : {}) };
+        ...(old?.uploads > 1 ? { uploads: old.uploads } : {}), ...(old?.rechecked ? { rechecked: old.rechecked } : {}), ...(old?.boxFrom === 'typed' ? { boxCm: old.boxCm, boxFrom: 'typed', ...(old.boxOk != null ? { boxOk: old.boxOk } : {}) } : {}) };
       const id = result.who?.id in athletes ? result.who.id : pwho;
       if (rec.askBox && !rec.boxCm && lastBox(id)) { rec.boxCm = lastBox(id); rec.boxFrom = 'typed'; rec.boxOk = false; }
       rememberAthlete(id);
@@ -663,6 +700,8 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
       if (!current || current.rec.id === pid) show(rec, id);
       renderHistory();
       onDone({ rec, who: id }, { quiet: true });
+      // numbers that look like a misread are measured once more on their own (the pose varies run to run)
+      if (suspect(rec) && !(rec.rechecked >= 1)) recheck(rec.id, id);
       // the filmed clip goes to Photos now, once, with the numbers on it
       // the marks go on the whole recording: times in a cut clip start cutFrom later there
       if (filmed) cam.finalize({ id: filmed.id, marks: rsiMarks(result).map(m => ({ ...m, from: m.from + cutFrom, to: m.to + cutFrom })) }).catch(() => {});
