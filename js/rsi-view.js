@@ -6,7 +6,7 @@ import { analysisSteps } from './progress-steps.js';
 import { sameFilm } from './dedupe.js';
 import { marksTimeline } from './hud.js';
 import { burnAndSave } from './burn.js';
-import { withPath, trimJump, pickOriginals } from './viewcopy.js';
+import { withPath, trimJump, pickOriginals, trimRange } from './viewcopy.js';
 import { analyzeInCloud, cloudReady, CloudError, warmCloud } from './cloud.js';
 // 2: contact edges against the frames by hand, the stand's last piece on the box (2026-11-18)
 // 3: both feet counted within 12 cm (a side view read single-leg), the landing found after the feet left the picture (2026-11-18 evening)
@@ -450,7 +450,7 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     prog.classList.remove('hidden'); prog.textContent = filmed ? 'Rozoberám natočené video…' : 'Nahrávam video…';
     // a long clip goes to the server as the jump alone (2026-11-18: "orezať pred serverom"); the
     // whole clip follows only when no jump comes back from the cut one
-    let full = null, cutFrom = 0;
+    let full = null, cutFrom = 0, viewP = null, usedFull = false;
     let pid = retry?.id ?? pre?.id ?? null, pwho = retry?.who ?? pre?.who ?? who.id;
     if (!pid) ({ id: pid, who: pwho } = addPending(file, pwho, 'Nahrávam video', quiet));
     else {
@@ -468,7 +468,21 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
       };
       cutStage(0);
       const t = await trimJump(file.nativePath, undefined, cutStage);
-      if (t) { full = file; file = t.file; cutFrom = t.from; }
+      if (t) {
+        full = file; file = t.file; cutFrom = t.from;
+        // The record's video is the cut, so the numbers' frames sit on it; its watching copy (keyframe
+        // every 4 frames, for smooth scrubbing) is written now beside the upload instead of before it
+        // (2026-12-01: the cut itself became a fast copy of the filmed frames).
+        const src = full.nativePath, a = t.from, b = t.to;
+        viewP = trimRange(src, a, b).then(async v => {
+          if (!v || usedFull) return;
+          if (current?.rec.id === pid) drop();
+          patch(pwho, pid, r => { r.hasClip = false; });
+          await saveClip?.(pid, v.file);
+          const x = patch(pwho, pid, r => { r.hasClip = true; });
+          if (x && current?.rec.id === pid) show(x, pwho);
+        }).catch(() => {});
+      }
       const x = patch(pwho, pid, r => { r.stage = 'Nahrávam video'; });
       const box = current?.rec.id === pid && root.querySelector(`[data-rsi-prog="${CSS.escape(pid)}"]`);
       if (box && x) box.innerHTML = pendingSteps(x);
@@ -496,10 +510,14 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
       let { result } = await cloud(file);
       // the cut clip came back without a jump: the whole clip, kept as the clip from now on
       if (full && (result?.error || !(result?.jumps?.length || result?.standing?.length))) {
-        file = full; cutFrom = 0;
+        file = full; cutFrom = 0; usedFull = true;
         ({ result } = await cloud(full));
-        if (saveClip) saveClip(pid, full).catch(() => {});
+        if (viewP) await viewP;
+        if (current?.rec.id === pid) drop();
+        if (saveClip) await saveClip(pid, full).catch(() => {});
       }
+      // the cut's watching copy is the record's video before the numbers land on it
+      if (viewP && !usedFull) await viewP;
       if (result?.error) throw new CloudError(result.error);
       const old = load(pwho).find(r => r.id === pid);
       const rec = { ...record(result, file), id: pid, at: old?.at ?? new Date().toISOString(), hasClip: !!old?.hasClip, algo: RSI_ALGO,

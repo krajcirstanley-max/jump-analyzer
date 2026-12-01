@@ -21,6 +21,7 @@ import Capacitor
 import PhotosUI
 import UniformTypeIdentifiers
 import CoreBluetooth
+import VideoToolbox
 
 /// The app's root view controller: Capacitor plus the app's own plugin.
 class MainViewController: CAPBridgeViewController {
@@ -112,27 +113,38 @@ public class SprintCameraPlugin: CAPPlugin, CAPBridgedPlugin {
 
     /// The drop jump alone (2026-11-18, Stanley: "prečo ho neorezať predtým ako ho pošleš na
     /// server"): a clip over 3.5 s is cut to 1.8 s before its biggest motion (the rebound and its
-    /// landing) and 1.0 s after, written like the watching copy. Standing still is all that is cut;
-    /// the server measures the rest, and the app sends the whole clip when no jump comes back.
-    /// Resolves { path, from, to, dur, ms } or { trimmed: false, dur }.
+    /// landing) and 1.0 s after. Standing still is all that is cut; the server measures the rest, and
+    /// the app sends the whole clip when no jump comes back. Since 2026-12-01 the cut is a copy of the
+    /// filmed frames (passthrough, no new encoding: 0.1 s for 5.7 s on a 4.6 s stretch at 240 fps),
+    /// so the server gets the original HEVC; ffmpeg starts it at the first frame at or after `from`,
+    /// as the encoded cut did (1104 against 1105 frames). The watching copy is made afterwards
+    /// (trimRange), off the way to the server. Resolves { path, from, to, dur, ms } or { trimmed: false, dur }.
     @objc func trimJump(_ call: CAPPluginCall) {
         guard let p = call.getString("path") else { call.reject("No path"); return }
         let src = p.hasPrefix("file://") ? (URL(string: p) ?? URL(fileURLWithPath: p)) : URL(fileURLWithPath: p)
         let t0 = CACurrentMediaTime()
         // the page shows the cut as a step with its percentage (2026-12-01, Stanley: "orezávanie trvá
-        // celkom dosť, nech to vidím"): finding the jump is the first 40 %, writing it the rest
+        // celkom dosť, nech to vidím"): nearly all of it is finding the jump
         var last = -1
         let say: (Double) -> Void = { [weak self] f in
             let p = Int((f * 100).rounded())
             if p != last { last = p; self?.notifyListeners("trimProgress", data: ["p": p]) }
         }
         DispatchQueue.global(qos: .userInitiated).async {
-            guard let w = JumpWindow.find(src, progress: { say(0.4 * $0) }) else { call.resolve(["trimmed": false]); return }
+            guard let w = JumpWindow.find(src, progress: { say(0.95 * $0) }) else { call.resolve(["trimmed": false]); return }
             if !w.cut { call.resolve(["trimmed": false, "dur": w.dur]); return }
-            let dst = FileManager.default.temporaryDirectory.appendingPathComponent("jump-\(UUID().uuidString).mp4")
-            ViewCopy.make(src, to: dst, range: CMTimeRange(start: CMTime(seconds: w.from, preferredTimescale: 600), end: CMTime(seconds: w.to, preferredTimescale: 600)), progress: { say(0.4 + 0.6 * $0) }) { err in
-                if let err = err { call.reject(err) }
-                else { call.resolve(["trimmed": true, "path": dst.path, "from": w.from, "to": w.to, "dur": w.dur, "ms": Int((CACurrentMediaTime() - t0) * 1000)]) }
+            let asset = AVURLAsset(url: src)
+            let dst = FileManager.default.temporaryDirectory.appendingPathComponent("jump-\(UUID().uuidString).mov")
+            guard let ex = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else { call.reject("Orezanie sa nedá pripraviť."); return }
+            ex.outputURL = dst
+            ex.outputFileType = .mov
+            ex.metadata = asset.metadata   // keeps the filming date
+            ex.timeRange = CMTimeRange(start: CMTime(seconds: w.from, preferredTimescale: 600), end: CMTime(seconds: w.to, preferredTimescale: 600))
+            ex.exportAsynchronously {
+                if ex.status == .completed {
+                    say(1)
+                    call.resolve(["trimmed": true, "path": dst.path, "from": w.from, "to": w.to, "dur": w.dur, "ms": Int((CACurrentMediaTime() - t0) * 1000)])
+                } else { call.reject(ex.error?.localizedDescription ?? "Orezanie zlyhalo.") }
             }
         }
     }
@@ -1358,35 +1370,86 @@ enum ViewCopy {
 /// over 0.1 s. Checked on 8 RSI clips (2026-11-18) and 6 long ones (2026-11-22, see below).
 enum JumpWindow {
     struct W { let from: Double; let to: Double; let dur: Double; let cut: Bool }
-    static func find(_ src: URL, progress: ((Double) -> Void)? = nil) -> W? {
-        let asset = AVURLAsset(url: src)
-        guard let vt = asset.tracks(withMediaType: .video).first, let reader = try? AVAssetReader(asset: asset) else { return nil }
-        let dur = CMTimeGetSeconds(asset.duration)
-        if !(dur > 3.5) { return W(from: 0, to: dur, dur: dur, cut: false) }
-        let out = AVAssetReaderTrackOutput(track: vt, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
-        out.alwaysCopiesSampleData = false
+
+    /// HEVC temporal layer of a compressed sample (the first picture NAL unit's nuh_temporal_id), -1 if none.
+    static func temporalId(_ sb: CMSampleBuffer) -> Int {
+        guard let bb = CMSampleBufferGetDataBuffer(sb) else { return -1 }
+        var len = 0; var ptr: UnsafeMutablePointer<Int8>?
+        guard CMBlockBufferGetDataPointer(bb, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &len, dataPointerOut: &ptr) == kCMBlockBufferNoErr, let p = ptr else { return -1 }
+        var off = 0
+        while off + 6 <= len {
+            let n = (Int(UInt8(bitPattern: p[off])) << 24) | (Int(UInt8(bitPattern: p[off + 1])) << 16) | (Int(UInt8(bitPattern: p[off + 2])) << 8) | Int(UInt8(bitPattern: p[off + 3]))
+            if Int((UInt8(bitPattern: p[off + 4]) >> 1) & 0x3f) < 32 { return Int(UInt8(bitPattern: p[off + 5]) & 0x7) - 1 }
+            off += 4 + max(n, 0)
+        }
+        return -1
+    }
+
+    /// The luma at 1/15 of the size (2 x 2 samples averaged), as the window search reads it.
+    static func grid(_ pb: CVPixelBuffer) -> ([Float], Int, Int)? {
+        CVPixelBufferLockBaseAddress(pb, .readOnly); defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
+        let step = 15
+        let w = CVPixelBufferGetWidthOfPlane(pb, 0), h = CVPixelBufferGetHeightOfPlane(pb, 0), row = CVPixelBufferGetBytesPerRowOfPlane(pb, 0)
+        guard let base = CVPixelBufferGetBaseAddressOfPlane(pb, 0)?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        let gw = w / step, gh = h / step
+        var g = [Float](repeating: 0, count: gw * gh)
+        for y in 0..<gh { for x in 0..<gw {
+            let o = (y * step) * row + x * step
+            g[y * gw + x] = (Float(base[o]) + Float(base[o + 1]) + Float(base[o + row]) + Float(base[o + row + 1])) / 4
+        } }
+        return (g, gw, gh)
+    }
+
+    /// The grids of the frames in the lowest temporal layers giving at least 55 frames a second,
+    /// decoded with VideoToolbox (asynchronously: twice the speed of one frame at a time). H.264 or a
+    /// clip without layers: every frame. Returns the share of frames kept.
+    static func layered(_ asset: AVURLAsset, _ vt: AVAssetTrack, _ dur: Double, _ progress: ((Double) -> Void)?) -> ([[Float]], [Double], Int, Int, Double)? {
+        guard let reader = try? AVAssetReader(asset: asset) else { return nil }
+        let out = AVAssetReaderTrackOutput(track: vt, outputSettings: nil)
         guard reader.canAdd(out) else { return nil }
         reader.add(out)
         guard reader.startReading() else { return nil }
-        let step = 15
-        var frames: [[Float]] = [], times: [Double] = []
-        var gw = 0, gh = 0
-        while let sb = out.copyNextSampleBuffer() {
-            guard let pb = CMSampleBufferGetImageBuffer(sb) else { continue }
-            CVPixelBufferLockBaseAddress(pb, .readOnly)
-            let w = CVPixelBufferGetWidthOfPlane(pb, 0), h = CVPixelBufferGetHeightOfPlane(pb, 0), row = CVPixelBufferGetBytesPerRowOfPlane(pb, 0)
-            if let base = CVPixelBufferGetBaseAddressOfPlane(pb, 0)?.assumingMemoryBound(to: UInt8.self) {
-                gw = w / step; gh = h / step
-                var g = [Float](repeating: 0, count: gw * gh)
-                for y in 0..<gh { for x in 0..<gw {
-                    let o = (y * step) * row + x * step
-                    g[y * gw + x] = (Float(base[o]) + Float(base[o + 1]) + Float(base[o + row]) + Float(base[o + row + 1])) / 4
-                } }
-                frames.append(g); times.append(CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sb)))
-                if frames.count % 20 == 0, let t = times.last { progress?(min(1, t / dur)) }
-            }
-            CVPixelBufferUnlockBaseAddress(pb, .readOnly)
+        var samples: [CMSampleBuffer] = [], tids: [Int] = []
+        while let sb = out.copyNextSampleBuffer() { if CMSampleBufferGetNumSamples(sb) > 0 { samples.append(sb); tids.append(temporalId(sb)) } }
+        guard !samples.isEmpty, dur > 0 else { return nil }
+        var keep = Int.max
+        if !tids.contains(-1), let top = tids.max() {
+            for k in 0...top where Double(tids.filter { $0 <= k }.count) / dur >= 55 { keep = k; break }
         }
+        let picked = zip(samples, tids).filter { $0.1 <= keep }.map { $0.0 }
+        guard let fmt = CMSampleBufferGetFormatDescription(picked[0]) else { return nil }
+        var session: VTDecompressionSession?
+        let attrs: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
+        guard VTDecompressionSessionCreate(allocator: nil, formatDescription: fmt, decoderSpecification: nil, imageBufferAttributes: attrs as CFDictionary, outputCallback: nil, decompressionSessionOut: &session) == noErr, let s = session else { return nil }
+        let lock = NSLock()
+        var got: [(Double, [Float])] = [], gw = 0, gh = 0, done = 0
+        for sb in picked {
+            VTDecompressionSessionDecodeFrame(s, sampleBuffer: sb, flags: [._EnableAsynchronousDecompression], infoFlagsOut: nil) { status, _, image, pts, _ in
+                guard status == noErr, let pb = image, let (g, w, h) = grid(pb) else { return }
+                lock.lock(); got.append((CMTimeGetSeconds(pts), g)); gw = w; gh = h; done += 1; let d = done; lock.unlock()
+                if d % 20 == 0 { progress?(min(1, Double(d) / Double(picked.count))) }
+            }
+        }
+        VTDecompressionSessionWaitForAsynchronousFrames(s)
+        VTDecompressionSessionInvalidate(s)
+        got.sort { $0.0 < $1.0 }
+        return (got.map { $0.1 }, got.map { $0.0 }, gw, gh, Double(got.count) / Double(samples.count))
+    }
+    static func find(_ src: URL, progress: ((Double) -> Void)? = nil) -> W? {
+        let asset = AVURLAsset(url: src)
+        guard let vt = asset.tracks(withMediaType: .video).first else { return nil }
+        let dur = CMTimeGetSeconds(asset.duration)
+        if !(dur > 3.5) { return W(from: 0, to: dur, dur: dur, cut: false) }
+        // Only the frames of the lowest temporal layers that still give 55 a second (2026-12-01,
+        // Stanley: "orezávanie trvá strašne dlho"). The phone's 120 and 240 fps HEVC is coded in
+        // layers that decode on their own: 60 fps is a half or a quarter of the frames. Measured on
+        // a 13 s 240 fps clip on the Mac: 1.7 s against 7.0 s. On 14 RSI clips 10 windows are the
+        // same and 4 start 0.2-0.7 s later; on the frames those seconds are standing still (always
+        // 2 s kept before the motion's peak).
+        guard let (frames, times, gw, gh, ratio) = layered(asset, vt, dur, progress) else { return nil }
+        // the comparisons and the smoothing keep their time span at the lower rate: frame i against
+        // the one 2 frames back at the filmed rate, smoothed over 6 frames each side
+        let lag = max(1, Int((2 * ratio).rounded())), smooth = max(1, Int((6 * ratio).rounded()))
         let n = frames.count
         guard n > 10, gw > 10, gh > 10 else { return nil }
         // 2026-11-22: the whole picture's change picked the phone settling in the hand at 0.6-0.7 s
@@ -1398,13 +1461,18 @@ enum JumpWindow {
         let B = 6, iw = gw - 8, ih = gh - 8
         var m = [Float](repeating: 0, count: n)
         var d = [Float](repeating: 0, count: iw * ih), integ = [Float](repeating: 0, count: (iw + 1) * (ih + 1))
-        for i in 2..<n {
-            let a = frames[i - 2], b = frames[i]; var best = Float.greatestFiniteMagnitude, bdx = 0, bdy = 0
-            for dy in -3...3 { for dx in -3...3 {
-                var s: Float = 0
-                for y in 4..<(gh - 4) { for x in 4..<(gw - 4) { s += abs(a[y * gw + x] - b[(y + dy) * gw + x + dx]) } }
-                if s < best { best = s; bdx = dx; bdy = dy }
-            } }
+        func sad(_ a: [Float], _ b: [Float], _ dx: Int, _ dy: Int) -> Float {
+            var s: Float = 0
+            for y in 4..<(gh - 4) { for x in 4..<(gw - 4) { s += abs(a[y * gw + x] - b[(y + dy) * gw + x + dx]) } }
+            return s
+        }
+        for i in lag..<n {
+            let a = frames[i - lag], b = frames[i]; var best = Float.greatestFiniteMagnitude, bdx = 0, bdy = 0
+            // the hand's shake: every second shift first, then the 8 around the best (17 tries for 49;
+            // the same windows on the 14 clips)
+            for dy in stride(from: -2, through: 2, by: 2) { for dx in stride(from: -2, through: 2, by: 2) { let s = sad(a, b, dx, dy); if s < best { best = s; bdx = dx; bdy = dy } } }
+            let cx = bdx, cy = bdy
+            for dy in (cy - 1)...(cy + 1) { for dx in (cx - 1)...(cx + 1) where abs(dx) <= 3 && abs(dy) <= 3 && !(dx == cx && dy == cy) { let s = sad(a, b, dx, dy); if s < best { best = s; bdx = dx; bdy = dy } } }
             for y in 0..<ih { for x in 0..<iw { d[y * iw + x] = abs(a[(y + 4) * gw + x + 4] - b[(y + 4 + bdy) * gw + x + 4 + bdx]) } }
             for y in 0..<ih {
                 var row: Float = 0
@@ -1421,7 +1489,7 @@ enum JumpWindow {
         var pk = 0, top: Float = -1, sm = [Float](repeating: 0, count: n)
         for i in 0..<n {
             var s: Float = 0, c: Float = 0
-            for k in max(0, i - 6)...min(n - 1, i + 6) { s += m[k]; c += 1 }
+            for k in max(0, i - smooth)...min(n - 1, i + smooth) { s += m[k]; c += 1 }
             sm[i] = s / c
             if sm[i] > top { top = sm[i]; pk = i }
         }

@@ -18,7 +18,7 @@ const probeJson = (clip, args) => JSON.parse(execFileSync('ffprobe', ['-v', 'err
 // the end, the last decoded frame stands in for them; more is a broken clip.
 export const TAIL = 8;
 
-export function parseProbe(stream, packets) {
+export function parseProbe(stream, packets, duration = null) {
   let W = +stream.width, H = +stream.height;
   // ffmpeg autorotates on decode, so a ±90 clip comes out with the sides swapped.
   const rot = Number(stream.side_data_list?.find(s => s.rotation != null)?.rotation ?? 0);
@@ -27,7 +27,11 @@ export function parseProbe(stream, packets) {
   // A negative time is a frame the edit list cuts off: ffmpeg decodes it but never outputs it
   // (2026-11-18, IMG_5320 trimmed in Photos: 363 packets, 42 before 0, 321 frames out, and the job
   // failed on "frame 328 of 363 was not decoded").
-  const ts = packets.map(p => Number(p.pts_time)).filter(t => Number.isFinite(t) && t >= -1e-6).sort((a, b) => a - b);
+  // The same at the end: a clip cut on the phone by copying frames (2026-12-01, the drop jump's
+  // passthrough cut) can carry one frame past the edit list's end (4.605 s in a 4.600 s stretch),
+  // which ffmpeg does not output either. A clip without an edit list ends one frame before it.
+  const end = Number(duration);
+  const ts = packets.map(p => Number(p.pts_time)).filter(t => Number.isFinite(t) && t >= -1e-6 && !(end > 0 && t >= end - 1e-6)).sort((a, b) => a - b);
   const N = ts.length;
   if (!(W > 0 && H > 0 && N > 1)) throw new Error(`ffprobe: unusable stream (${W}x${H}, ${N} frames)`);
   // The worker's frame rate formula, so both paths compute the same number.
@@ -35,10 +39,10 @@ export function parseProbe(stream, packets) {
 }
 
 export function probe(clip) {
-  const s = probeJson(clip, ['-show_entries', 'stream=width,height:stream_side_data=rotation']).streams?.[0];
+  const s = probeJson(clip, ['-show_entries', 'stream=width,height,duration:stream_side_data=rotation']).streams?.[0];
   if (!s) throw new Error('ffprobe: no video stream');
   const { packets } = probeJson(clip, ['-show_entries', 'packet=pts_time']);
-  return parseProbe(s, packets);
+  return parseProbe(s, packets, s.duration);
 }
 
 export function defaultBudget() {

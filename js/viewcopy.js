@@ -43,7 +43,8 @@ export async function trimJump(path, cap = globalThis.Capacitor, onProgress = nu
     const r = await cap.nativePromise('SprintCamera', 'trimJump', { path });
     if (!r?.trimmed) return null;
     const blob = await (await fetch(cap.convertFileSrc(r.path))).blob();
-    return { file: new File([blob], 'rsi.mp4', { type: 'video/mp4' }), from: r.from, to: r.to, dur: r.dur };
+    // a copy of the filmed frames since 2026-12-01 (passthrough), so a QuickTime file like the original
+    return { file: new File([blob], 'rsi.mov', { type: 'video/quicktime' }), from: r.from, to: r.to, dur: r.dur };
   } catch (e) { console.warn('trim failed', e); return null; }
   finally { try { sub?.remove?.(); } catch { /* gone */ } }
 }

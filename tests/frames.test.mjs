@@ -32,3 +32,12 @@ test('a failed decode run is retried, not left as an unhandled rejection', async
   assert.equal(calls, 2);
   assert.equal(unhandled.length, 0);
 });
+
+test('a passthrough cut: frames before 0 and past the edit end are not counted (2026-12-01)', async () => {
+  const { parseProbe } = await import('../server/frames.mjs');
+  const pk = [-0.0125, -0.0083, -0.0042, 0, 0.0042, 0.0083, 0.0125, 0.0167].map(t => ({ pts_time: String(t) }));
+  const r = parseProbe({ width: 1920, height: 1080 }, pk, '0.0150');
+  assert.deepEqual(r.ts, [0, 0.0042, 0.0083, 0.0125]);
+  const whole = parseProbe({ width: 1920, height: 1080 }, pk.slice(3), '0.0208');   // no edit list: last frame kept
+  assert.equal(whole.N, 5);
+});
