@@ -455,6 +455,37 @@ export function rsiAnalysis(result, ts, { sex = 'male', height = null, boxCm = n
     const p = contacts[k - 1], c = contacts[k], nx = contacts[k + 1];
     if (p.onBox && c.td - p.to <= 2 && c.feet.length === 1 && nx.feet.length === 2 && gap(c, nx) < 200) { contacts.splice(k, 1); k--; }
   }
+  // A flight between two floor contacts is one only if the feet rose in it (2026-12-01, clips of that
+  // day): a foot touching for a few frames on the way down from the box (29 ms, then "125 ms in the
+  // air" while both feet still fell) and standing up out of a landing's squat ("537 ms on the ground,
+  // 725 ms in the air", 64 cm, the feet never left the floor) both read as jumps. A touch under 60 ms
+  // with the feet not rising after it (under 2 cm) was a foot passing in the air and goes; after a contact of 300 ms or more the two are one. Hops
+  // and running steps (short contacts, small rises in the picture) are left as they are: the hand-read
+  // pogo, hurdle and run-up clips lost touchdowns when every flight had to show the rise.
+  for (let k = 0; k < contacts.length - 1; k++) {
+    const c = contacts[k], nx = contacts[k + 1];
+    if (c.onBox || nx.onBox) continue;
+    const ms = span(c.td, c.to), T = gap(c, nx) / 1000;
+    // the passing foot: one foot, and the landing after it lower in the picture (still coming down)
+    const passing = ms < 60 && c.feet.length === 1 && nx.level - c.level > 0.04 * pxM;
+    if (!(passing || (ms >= 300 && T >= 0.3 && T <= 0.85))) continue;
+    const r0 = riseOf(c, nx.td);
+    if (!(T >= 0.06) || !Number.isFinite(r0) || r0 > (passing ? 0.02 : Math.max(0.05, (0.5 * 9.81 * T * T) / 8))) continue;
+    if (passing) { contacts.splice(k, 1); k = Math.max(-1, k - 2); continue; }
+    c.to = nx.to; c.level = Math.max(c.level, nx.level); c.feet = [...new Set((c.feet + nx.feet).split(''))].sort().join('');
+    contacts.splice(k + 1, 1); k--;
+  }
+  // The landing taken for the end of the stand on the box (2026-12-01, Miška 14:33: "63 ms on the
+  // floor" 87 ms after leaving the box, RSI 6.6): the stand's last frames were already on the floor.
+  // Its end is the last frame the feet were up at the box, the landing the first one back at the floor.
+  for (let k = 1; k < contacts.length; k++) {
+    const p = contacts[k - 1], c = contacts[k];
+    if (!p.onBox || c.onBox || span(c.td, c.to) >= 100 || gap(p, c) >= 150) continue;
+    let top = -1, land = -1;
+    for (let i = p.td; i <= p.to; i++) if (lowAt(i) < c.level - 0.12 * pxM) top = i;
+    for (let i = top + 2; top >= 0 && i <= p.to; i++) if (lowAt(i) >= c.level - 0.04 * pxM) { land = i; break; }
+    if (land > 0) { c.td = land; p.to = top; }
+  }
   // Flights between contacts, and what each contact did: reactive (air before and after, short),
   // a standing start or finish, a drop from the box.
   const events = contacts.map((c, k) => {
@@ -464,7 +495,7 @@ export function rsiAnalysis(result, ts, { sex = 'male', height = null, boxCm = n
     return { ...c, flightBefore, flightAfter };
   });
   // Air before, or straight off the box (stepping down one foot at a time leaves no flight).
-  const reactive = events.filter((e, k) => !e.onBox && (e.flightBefore > 60 || events[k - 1]?.onBox) && e.flightAfter > 60 && e.ms < 600);
+  const reactive = events.filter((e, k) => !e.onBox && (e.flightBefore > 60 || events[k - 1]?.onBox) && e.flightAfter > 60 && e.ms < 600 && !(events[k - 1]?.onBox && e.ms < 80));
   // Hip height (image) at a frame: landing on bent knees or ankles shows as a lower hip at the
   // touchdown after the flight than at the toe-off, and it inflates the flight time.
   const hipY = i => { const a = at(track[i], 'lhip'), b = at(track[i], 'rhip'); return a && b ? (a[1] + b[1]) / 2 : NaN; };
@@ -559,8 +590,8 @@ function vyOf(motion) {
   return f => by.get(f) ?? { l: NaN, r: NaN };
 }
 const med4 = a => { const b = a.filter(Number.isFinite).sort((p, q) => p - q); return b.length >= 2 ? b[b.length >> 1] : NaN; };
-function stopAt(v, foot, c) {        // sub-frame time a falling toe stops, searched around frame c
-  for (let f = c - 6; f <= c + 5; f++) {
+function stopAt(v, foot, c, lo = c - 6, hi = c + 5) {   // sub-frame time a falling toe stops, searched around frame c
+  for (let f = lo; f <= hi; f++) {
     const fall = med4([v(f - 5)[foot], v(f - 4)[foot], v(f - 3)[foot], v(f - 2)[foot]]);
     if (!(fall > 3)) continue;
     const a = v(f - 1)[foot], b = v(f)[foot], th = EDGE.td * fall;
@@ -604,9 +635,12 @@ export function pixelEdges(r, motion, fps, ts = null) {
   if (!r?.events?.length || !motion?.length) return r;
   const v = vyOf(motion), G0 = 9.81;
   const fin = x => x.filter(Number.isFinite);
+  // the pose put the touchdown 11 frames early on a following phone (2026-12-01, Stanley 14:21:
+  // "304 ms" for about 245): no stop near it, the toe is followed on down to where it does stop
+  const stop = (foot, e) => { const t = stopAt(v, foot, e.td); return Number.isFinite(t) ? t : stopAt(v, foot, e.td, e.td + 6, Math.min(e.td + 16, e.to - 3)); };
   const events = r.events.map(e => {
     if (e.onBox) return { ...e };
-    const sv = fin([stopAt(v, 'l', e.td), stopAt(v, 'r', e.td)]);
+    const sv = fin([stop('l', e), stop('r', e)]);
     const tTD = EDGE.tdFeet === 'first' ? Math.min(...sv) : Math.max(...sv);
     const lv = fin([leaveAt(v, 'l', e.to), leaveAt(v, 'r', e.to)]);
     const tTO = EDGE.toFeet === 'last' ? Math.max(...lv) : Math.min(...lv);
