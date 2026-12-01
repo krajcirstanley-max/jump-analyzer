@@ -402,34 +402,50 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
   // The record exists from the moment the clip is in (pending, with its video), so it can be
   // watched at once; the numbers and the overlay fill it in when the analysis lands (Stanley,
   // 2026-11-14: "video hneď a čísla neskôr", as for the sprint). retry: { id, who } of a pending one.
-  async function analyze(file, filmed = null, retry = null, quiet = false) {
+  // The pending record with its video, on screen at once (1 Dec, Stanley: after filming a drop jump
+  // nothing showed for 3, then 10 minutes, unlike a jump). The cut and the upload come after it, and a
+  // clip filmed while another is still being read shows at once too, waiting its turn.
+  let lastPid = 0;
+  function addPending(file, pwho, stage = 'Nahrávam video', quiet = false) {
+    lastPid = Math.max(Date.now(), lastPid + 1);
+    const pid = `rsi${lastPid}`;
+    const pend = { id: pid, at: new Date(file?.lastModified || Date.now()).toISOString(),   // filmed, not uploaded (2026-11-29)
+      file: file?.name ?? '', pending: true, stage, hasClip: false, jumps: [], standing: [] };
+    const list = load(pwho); list.push(pend); put(pwho, list);
+    if (saveClip) saveClip(pid, file).then(() => { const x = patch(pwho, pid, r => { r.hasClip = true; }); if (x && current?.rec.id === pid) show(x, pwho); }).catch(() => {});
+    // a later clip of several picked at once waits in the list: the screen keeps the one being watched
+    if (!quiet || !current) show(pend, pwho);
+    onDone({ rec: pend, who: pwho });   // opens the screen now: the video first
+    return { id: pid, who: pwho };
+  }
+
+  // pre: { id, who } of a pending record addPending already made for this clip (a filmed one)
+  async function analyze(file, filmed = null, retry = null, quiet = false, pre = null) {
     if (busy && !filmed && !retry) return;
     const who = getAthlete(), el = $('rsi-progress');
     // the progress line, here and on the Tréning tab
     const prog = { classList: el.classList, set textContent(t) { el.textContent = t; onProgress(t); } };
-    if (!cloudReady()) { prog.classList.remove('hidden'); prog.textContent = 'Najprv ulož prístupový kľúč v nastaveniach.'; if (filmed) cam.finalize({ id: filmed.id, marks: [] }).catch(() => {}); return; }
+    if (!cloudReady()) {
+      const msg = 'Najprv ulož prístupový kľúč v nastaveniach.';
+      prog.classList.remove('hidden'); prog.textContent = msg;
+      if (pre) { const x = patch(pre.who, pre.id, r => { r.error = msg; r.stage = null; }); if (x && current?.rec.id === pre.id) show(x, pre.who); }
+      if (filmed) cam.finalize({ id: filmed.id, marks: [] }).catch(() => {});
+      return;
+    }
     busy = true; $('rsi-pick').classList.add('disabled');
     prog.classList.remove('hidden'); prog.textContent = filmed ? 'Rozoberám natočené video…' : 'Nahrávam video…';
     // a long clip goes to the server as the jump alone (2026-11-18: "orezať pred serverom"); the
     // whole clip follows only when no jump comes back from the cut one
     let full = null, cutFrom = 0;
-    if (!retry && file?.nativePath) {
-      const t = await trimJump(file.nativePath);
-      if (t) { full = file; file = t.file; cutFrom = t.from; }
-    }
-    let pid = retry?.id ?? null, pwho = retry?.who ?? who.id;
-    if (!pid) {
-      pid = `rsi${Date.now()}`;
-      const pend = { id: pid, at: new Date(file?.lastModified || Date.now()).toISOString(),   // filmed, not uploaded (2026-11-29)
-        file: file?.name ?? '', pending: true, stage: 'Nahrávam video', hasClip: false, jumps: [], standing: [] };
-      const list = load(pwho); list.push(pend); put(pwho, list);
-      if (saveClip) saveClip(pid, file).then(() => { const x = patch(pwho, pid, r => { r.hasClip = true; }); if (x && current?.rec.id === pid) show(x, pwho); }).catch(() => {});
-      // a later clip of several picked at once waits in the list: the screen keeps the one being watched
-      if (!quiet || !current) show(pend, pwho);
-      onDone({ rec: pend, who: pwho });   // opens the screen now: the video first
-    } else {
+    let pid = retry?.id ?? pre?.id ?? null, pwho = retry?.who ?? pre?.who ?? who.id;
+    if (!pid) ({ id: pid, who: pwho } = addPending(file, pwho, 'Nahrávam video', quiet));
+    else {
       const x = patch(pwho, pid, r => { r.error = null; r.stage = 'Nahrávam video'; r.pending = true; });
       if (x && current?.rec.id === pid) show(x, pwho);
+    }
+    if ((!retry || pre) && file?.nativePath) {
+      const t = await trimJump(file.nativePath);
+      if (t) { full = file; file = t.file; cutFrom = t.from; }
     }
     let lastStage = '';
     try {
@@ -496,15 +512,20 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     const queue = [];
     cam.on('recorded', async d => {
       if (d.mode !== 'rsi' || !d.raw) return;
-      queue.push(d);
+      let file;
+      try {
+        const src = globalThis.Capacitor?.convertFileSrc?.(d.raw) ?? d.raw;
+        const blob = await (await fetch(src)).blob();
+        file = withPath(new File([blob], 'rsi.mov', { type: 'video/quicktime', lastModified: d.recordedAt ?? Date.now() }), d.raw);
+      } catch { cam.finalize({ id: d.id, marks: [] }).catch(() => {}); return; }
+      // on screen now, like a filmed jump; the reading itself goes one clip at a time
+      const pre = addPending(file, getAthlete().id, queue.length ? 'Čaká na rozbor' : 'Nahrávam video');
+      queue.push({ d, file, pre });
       if (queue.length > 1) return;
       while (queue.length) {
         const job = queue[0];
-        try {
-          const src = globalThis.Capacitor?.convertFileSrc?.(job.raw) ?? job.raw;
-          const blob = await (await fetch(src)).blob();
-          await analyze(withPath(new File([blob], 'rsi.mov', { type: 'video/quicktime', lastModified: job.recordedAt ?? Date.now() }), job.raw), job);
-        } catch { cam.finalize({ id: job.id, marks: [] }).catch(() => {}); }
+        try { await analyze(job.file, job.d, null, false, job.pre); }
+        catch { cam.finalize({ id: job.d.id, marks: [] }).catch(() => {}); }
         queue.shift();
       }
     });
