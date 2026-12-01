@@ -33,7 +33,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.48.22';
+const APP_VERSION = '0.49.0';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -88,6 +88,8 @@ function rememberAthlete(a) {
   try { localStorage.setItem('athlete', a); } catch { /* storage blocked */ }
 }
 const otherAthlete = a => Object.keys(ATHLETES).find(x => x !== a);
+// the Progres group shown, remembered (2026-12-01 design)
+let trendGroup = (() => { try { return localStorage.getItem('jump.trendGroup') || 'speed'; } catch { return 'speed'; } })();
 
 // Everyone who may be in a clip, with the numbers-only history the coach gets.
 async function roster() {
@@ -229,7 +231,8 @@ function showTab(name) {
   $('back').classList.toggle('hidden', !DETAILS.includes(name));
   // the athlete switch only picks whose Progres is shown; runs and jumps each have their own (2026-11-29:
   // "toto tlačidlo je obsolete" on a sprint's screen)
-  $('who').classList.toggle('hidden', name !== 'progress');
+  // Progres has its own athlete switch in the page since the 2026-12-01 design
+  $('who').classList.add('hidden');
   $('gear').classList.toggle('hidden', DETAILS.includes(name));
   if (name === 'train' || name === 'history') refreshFeeds();
   if (name === 'progress') renderLists();
@@ -1090,11 +1093,20 @@ async function renderLists() {
   ids.forEach((a, i) => { lastRunup[a] = all[i].findLast(r => r.runup != null)?.runup ?? null; outcomeHist[a] = all[i].map(historyPoint).filter(h => h.T != null); });
   const i = ids.indexOf(athlete);
   const modes = new Map(sprintView.records().filter(r => r.mode && r.runKey).map(r => [r.runKey, r.mode]));
-  $('trends').innerHTML = trendsHtml({ who: athlete, name: ATHLETES[athlete].name, runs: freelapView.runs(), attempts: all[i], rsi: rsiView.records(), rozbeh: rozbehView.records(), modes });
+  $('trends').innerHTML = trendsHtml({ who: athlete, name: ATHLETES[athlete].name, runs: freelapView.runs(), attempts: all[i], rsi: rsiView.records(), rozbeh: rozbehView.records(), modes, group: trendGroup, athletes: ATHLETES });
   const root = $('progress');
+  root.classList.toggle('hidden', trendGroup !== 'jump');   // the jump's own progress belongs to Skok
   root.innerHTML = hist.progressHtml(all[i], profiles[athlete], ATHLETES[athlete].name, athlete);
   root.querySelectorAll('[data-ath]').forEach(hist.wireTrend);
 }
+
+// Progres: the group shown (remembered), whose, and a tile opening its chart (2026-12-01 design)
+$('trends').addEventListener('click', e => {
+  const g = e.target.closest('[data-tg]'), w = e.target.closest('[data-tw]'), t = e.target.closest('[data-tile]');
+  if (g) { trendGroup = g.dataset.tg; try { localStorage.setItem('jump.trendGroup', trendGroup); } catch { /* not remembered */ } return renderLists(); }
+  if (w) { rememberAthlete(w.dataset.tw); drawWho(); return renderLists(); }
+  if (t) t.classList.toggle('open');
+});
 
 // ---------- Tréning and História ----------
 const KINDS = {
@@ -1197,9 +1209,9 @@ function drawFreelapMini() {
   const el = $('fl-mini'), s = freelapView.listener.state, on = s === 'on' || s === 'starting';
   const today = freelapView.runs().filter(r => new Date(r.at).toDateString() === new Date().toDateString()).length;
   el.classList.toggle('hidden', !freelapView.listener || (kind !== 'sprint' && kind !== 'rozbeh' && kind !== 'skok' && !on));
-  el.innerHTML = `<div><b>Freelap</b> <span class="${s === 'on' ? 'fl-on' : 'fl-off'}">${s === 'on' ? '● počúva' : s === 'starting' ? 'zapína sa…' : 'vypnutý'}</span>
-    <small>${today ? `${today} ${today === 1 ? 'beh' : today < 5 ? 'behy' : 'behov'} dnes` : 'dnes zatiaľ žiadny beh'} </small><button class="fl-all" data-fl-mini="list">Všetky časy ›</button></div>
-    <button class="btn" data-fl-mini="${on ? 'stop' : 'start'}">${on ? 'Stop' : 'Start'}</button>
+  // one line (2026-12-01 design): the state and today's runs open all times, Start/Stop at the end
+  el.innerHTML = `<button class="fl-line" data-fl-mini="list"><i class="fl-dot${s === 'on' ? ' on' : ''}"></i><span><b>Freelap</b> ${s === 'on' ? 'počúva' : s === 'starting' ? 'zapína sa…' : 'vypnutý'} · ${today ? `${today} ${today === 1 ? 'beh' : today < 5 ? 'behy' : 'behov'} dnes` : 'dnes nič'}</span><em>›</em></button>
+    <button class="fl-go${on ? ' on' : ''}" data-fl-mini="${on ? 'stop' : 'start'}">${on ? 'Stop' : 'Start'}</button>
     ${on ? `<div class="fl-plan"><p class="sp-lb">Ďalšie behy</p>${freelapView.planHtml()}</div>` : ''}`;
 }
 $('fl-mini').addEventListener('change', e => { if (freelapView.planEvent(e)) drawFreelapMini(); });
@@ -1225,7 +1237,7 @@ async function refreshFeeds() {
   // "Video z tréningu" for every athlete who jumped that day
   // the training review and the training video: small buttons on the day's line (2026-11-29: "nie takto veľké")
   const recapOf = day => { const h = sessionButton(items, day) + recapButtons(items, day); return h ? `<div class="day-acts">${h}</div>` : ''; };
-  $('today').innerHTML = todayHtml(items, recapOf, { who: whoF, bar: whoBarHtml(ATHLETES, whoF, sel.on), sort: sortF });
+  $('today').innerHTML = todayHtml(items, recapOf, { who: whoF, bar: whoBarHtml(ATHLETES, whoF, sel.on), sort: sortF, athletes: ATHLETES, kind });
   $('hist-who').innerHTML = whoBarHtml(ATHLETES, whoF, sel.on);
   if (histFilter !== 'freelap') $('hist-list').innerHTML = listHtml(items, histFilter, recapOf, whoF, sortF);
 }
@@ -1433,7 +1445,7 @@ document.addEventListener('touchmove', e => {
   if (!swipe.on) {
     if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { swipe = null; return; }   // a scroll
     if (Math.abs(dx) < 10) return;
-    swipe.on = true; closeRows(swipe.row);
+    swipe.on = true; closeRows(swipe.row); swipe.row.classList.add('sliding');
     swipe.row.querySelector('.feed-item').style.transition = 'none';
   }
   swipe.dx = dx;
@@ -1446,6 +1458,7 @@ document.addEventListener('touchend', () => {
   const item = s.row.querySelector('.feed-item'), open = s.base + s.dx < -SWIPE_W / 3;
   item.style.transition = ''; item.style.transform = open ? `translateX(${-SWIPE_W}px)` : '';
   s.row.classList.toggle('open', open);
+  if (!open) setTimeout(() => s.row.classList.remove('sliding'), 220); else s.row.classList.remove('sliding');
   swallowRowTap = true; setTimeout(() => { swallowRowTap = false; }, 350);   // the lift is not a tap
 });
 let swallowRowTap = false;

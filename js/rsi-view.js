@@ -70,7 +70,7 @@ function tile(label, value, sub = '') { return `<div><span>${label}</span><b>${v
 function resultHtml(rec) {
   const b = bestOf(rec), st = rec.standing?.[0];
   const odd = rec.exercise === 'other' ? '<p class="note">Toto nevyzerá ako drop jump, odrazy ani výskok. Čísla nižšie sú len z dotykov, ktoré som našiel.</p>' : '';
-  const head = odd + `<h2>${esc(NAMES[rec.exercise] ?? rec.exercise)} <small>${esc(LEG[rec.leg] ?? '')}${boxShown(rec) ? ` · debna ${boxShown(rec)} cm` : ''} · ${rec.fps} fps</small></h2>`;
+  const head = odd;   // the drill, legs and box are in the screen's header (2026-12-01 design)
   // RSI is jump height / contact time, the box never enters it (Stanley). Its height is only
   // noted: read off the video, or typed in when the video could not show it.
   // Confirmed with the button or by typing, as the jump's length and time (2026-12-01, Stanley:
@@ -113,12 +113,19 @@ function resultHtml(rec) {
     rec.camera?.used && rec.camera.tracked < 0.9 && 'Telefón sa hýbal a pozadie som nevedel sledovať celé video: kontakty na konci môžu byť nepresné.',
     rec.jumps.some(j => j.landingFlexed) && 'Pri dopade boli boky nižšie než pri odraze: let a výška môžu byť trochu nadhodnotené.',
   ].filter(Boolean);
+  // one blue line with what the numbers say, the two side numbers as rows, the caveats folded (2026-12-01 design)
+  const bi = rec.jumps.indexOf(b);
+  const insight = many ? `Najlepší je <b>${bi + 1}. odraz</b> z ${rec.jumps.length}: RSI ${num(b.rsi, 2)}, na zemi ${b.contactMs} ms.`
+    : `<b>Let ${num(b.flightMs / 1000, 3)} s</b> po ${num(b.contactMs / 1000, 3)} s na zemi${b.contactMs <= 250 ? ': rýchly odraz' : ''}.`;
+  const kv = `<div class="rsi-kv"><div><span>Let ÷ kontakt (My Jump)</span><b>${num(rec.best5?.ri ?? b.ri, 2)}</b></div><div><span>Presnosť RSI pri ${rec.fps} fps</span><b>±${rec.rsiErrPct?.[0]}–${rec.rsiErrPct?.[1]} %</b></div></div>`;
+  const notes = flags.length ? `<details class="sp-fold rsi-notes"><summary>Poznámky k meraniu <small>${flags.length}</small></summary><p class="note">${flags.join(' ')}${rec.fps < 200 ? ' Pri 240 fps je presnosť polovičná.' : ''}</p></details>` : '';
   return `${head}${box}
-    <div class="big">${tile('RSI', num(rec.best5?.rsi ?? b.rsi, 2), rec.best5 ? 'priemer 5 najlepších' : 'výška ÷ kontakt, m/s')}${tile('Kontakt', `${rec.best5?.contactMs ?? b.contactMs} ms`)}${tile('Výška', `${num(b.heightCm, 1)} cm`, many ? 'pri najlepšom RSI' : '')}</div>
-    <p class="note">Let ÷ kontakt: <b>${num(rec.best5?.ri ?? b.ri, 2)}</b> (tak to počíta My Jump). Presnosť RSI pri ${rec.fps} fps asi ±${rec.rsiErrPct?.[0]}–${rec.rsiErrPct?.[1]} %${rec.fps < 200 ? ', na 240 fps je to polovica' : ''}.</p>
+    <div class="big rsi-strip3">${tile('RSI', num(rec.best5?.rsi ?? b.rsi, 2), rec.best5 ? 'priemer 5 najlepších' : '')}${tile('Na zemi', `${rec.best5?.contactMs ?? b.contactMs}<small> ms</small>`)}${tile('Výška', `${num(b.heightCm, 1)}<small> cm</small>`, many ? 'pri najlepšom RSI' : '')}</div>
+    <p class="rsi-insight">${insight}</p>
+    ${kv}
     ${bars}
     <table class="steps rsi-table"><thead><tr><th></th><th>Kontakt<br><small>ms</small></th><th>Let<br><small>ms</small></th><th>Výška<br><small>cm</small></th><th>RSI<br><small>m/s</small></th><th>Let÷<br>kont.</th></tr></thead><tbody>${rows}</tbody></table>
-    ${flags.length ? `<p class="note">${flags.join(' ')}</p>` : ''}`;
+    ${notes}`;
 }
 
 function historyHtml(list) {
@@ -231,7 +238,7 @@ function videoHtml(rec) {
   const b = bestOf(rec), n = rec.jumps?.length ?? 0;
   const strip = n > 1 ? `<div class="rsi-strip">${rec.jumps.map((j, k) => `<span data-k="${k}"${j === b ? ' class="best"' : ''}></span>`).join('')}</div>` : '';
   return `<div class="sp-video rsi-video"><div class="sp-vbox player rsi-player" data-rsi-clip="${esc(rec.id)}"><p class="note">Načítavam video…</p></div>
-    ${rec.pending ? `<span class="pd-chip">${rec.error ? '⚠ analýza zlyhala' : '◌ analýza beží'}</span>` : '<div class="rsi-ov hidden"></div>'}${strip}</div>${HAS_PLAYER ? '' : RATES}${!rec.pending && rec.marks?.length ? `<button class="btn" data-rsi-burn="${esc(rec.id)}">Uložiť video s overlay do Fotiek</button>` : ''}`;
+    ${rec.pending ? `<span class="pd-chip">${rec.error ? '⚠ analýza zlyhala' : '◌ analýza beží'}</span>` : '<div class="rsi-ov hidden"></div>'}${strip}</div>${HAS_PLAYER ? '' : RATES}`;
 }
 // The scoreboard over the video: height left, contact right, RSI in the ring (full = the best).
 const RING = 2 * Math.PI * 44;
@@ -285,20 +292,43 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     $('rsi-result').classList.remove('hidden');
     $('rsi-result').innerHTML = rec.pending
       ? `<h2>${esc(athletes[who]?.name ?? '')} · odrazy</h2>${videoHtml(rec)}<div data-rsi-prog="${esc(rec.id)}">${pendingSteps(rec)}</div>`
-      : `<button class="top-who rsi-swap" data-rsi-swap>${esc(athletes[who].name)}<span class="who-swap" aria-hidden="true">⇄</span></button>${videoHtml(rec)}${resultHtml(rec)}`;
+      : `${headerHtml(rec, who)}${videoHtml(rec)}${resultHtml(rec)}`;
     // analysed before the 0.26.0 contact edges (2026-11-18): one tap analyses the saved clip again
-    // and on every analysis with its clip, "Znovu analyzovať" (Stanley, 2026-11-23)
+    // and on every analysis with its clip, "Znovu analyzovať" (Stanley, 2026-11-23); the rare
+    // "Prepočítať" stays in sight, the rest sits in the header's ⋯ (2026-12-01 design)
     const old = (rec.algo ?? 1) < RSI_ALGO;
-    const retryBtn = !rec.pending && !rec.error && rec.hasClip
-      ? `<button class="btn${old ? ' primary' : ''}" data-rsi-retry="${esc(rec.id)}">${old ? 'Prepočítať s novým meraním' : 'Znovu analyzovať'}</button>` : '';
+    const recount = !rec.pending && !rec.error && rec.hasClip && old ? `<button class="btn primary" data-rsi-retry="${esc(rec.id)}">Prepočítať s novým meraním</button>` : '';
     // a chat about this clip with all its rebounds and the athlete's earlier ones (2026-12-01, Stanley:
     // "Claude by mal mať aj o opakovaných odrazoch, RSI a všetkom")
     const ask = !rec.pending && !rec.error && onAsk && cloudReady() ? `<button class="btn primary sp-ask" data-rsi-ask="${esc(rec.id)}">✦ Opýtaj sa Claude na tento cvik</button>` : '';
-    $('rsi-result').insertAdjacentHTML('beforeend', `${ask}${retryBtn}<button class="btn danger" data-rsi-del>Zmazať</button>`);
+    $('rsi-result').insertAdjacentHTML('beforeend', rec.pending ? `<button class="btn danger" data-rsi-del>Zmazať</button>` : `${recount}${ask}`);
     if (y != null) window.scrollTo(0, y);
     // let go of the height once the player is back, staying wherever the page is then
     attachClip(rec).finally(() => { if (y == null) return; const at = window.scrollY; release(); if (Math.abs(window.scrollY - at) > 1) window.scrollTo(0, at); });
   };
+  // The result's header (2026-12-01 design): the drill, whose (tap to swap), when, legs and box, and ⋯
+  // with saving to Photos, analysing again and deleting.
+  function headerHtml(rec, who) {
+    const d = new Date(rec.at), when = `${d.getDate()}. ${d.getMonth() + 1}. ${d.toLocaleTimeString('sk-SK', { hour: '2-digit', minute: '2-digit' })}`;
+    const box = boxShown(rec) ? ` · debna ${boxShown(rec)} cm` : '';
+    const old = (rec.algo ?? 1) < RSI_ALGO;
+    const menu = [
+      rec.marks?.length ? `<button data-rsi-burn="${esc(rec.id)}">Uložiť video s overlay do Fotiek</button>` : '',
+      !rec.error && rec.hasClip && !old ? `<button data-rsi-retry="${esc(rec.id)}">Znovu analyzovať</button>` : '',
+      '<button class="danger" data-rsi-del>Zmazať</button>',
+    ].join('');
+    return `<div class="rsi-head"><div class="rsi-title"><b>${esc(NAMES[rec.exercise] ?? rec.exercise ?? 'Odrazy')}</b>
+      <small><button class="who-pill rsi-swap" data-rsi-swap>${esc(athletes[who]?.name ?? '')}<span class="who-swap" aria-hidden="true">⇄</span></button> ${when} · ${esc(LEG[rec.leg] ?? '')}${box}</small></div>
+      <button class="rsi-more" data-rsi-more aria-label="Ďalšie možnosti" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button></div>
+      <div class="rsi-menu" hidden>${menu}</div>`;
+  }
+  root.addEventListener('click', e => {
+    const m = e.target.closest('[data-rsi-more]');
+    if (!m) return;
+    const menu = root.querySelector('.rsi-menu');
+    if (!menu) return;
+    menu.hidden = !menu.hidden; m.setAttribute('aria-expanded', String(!menu.hidden));
+  });
   // A list kept to 200; the clips of records that fall off go too.
   const put = (a, list) => { const keep = list.slice(-200); for (const r of list.slice(0, list.length - keep.length)) if (r.hasClip) dropClip?.(r.id); save(a, keep); };
   // Rows of 4+ rebounds saved as drop jumps (24 Nov: 11 rebounds on the track, no box; a panning phone

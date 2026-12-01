@@ -906,3 +906,109 @@ details.sp-fold[open] > summary::after, details.fl-fold[open] > summary::after {
 .sp-sum { margin: 2px 0 2px; font-size: 14px; color: var(--text); font-variant-numeric: tabular-nums; }
 .sp-sum b { font-size: 16px; }
 .sp-mv svg { display: block; margin: 2px 0 6px; }
+
+/* ===== Design D2 (2026-12-01): the approved mockup "dizajn D, upratanejší" ===== */
+:root { --who-s: #2b59ff; --who-s-bg: #f1f4ff; --who-m: #c2255c; --who-m-bg: #fdf0f5; }
+/* Tréning: the kind as a grey segmented switch, icon buttons side by side, no helper paragraph */
+.train-card h2 { margin-bottom: 12px; }
+.train-card .segc { background: var(--soft); border-bottom: 0; border-radius: 12px; padding: 3px; gap: 2px; margin-bottom: 12px; }
+.train-card .segc button { border-radius: 10px; padding: 8px 0; font-size: 14px; color: #6b6b6b; }
+.train-card .segc button.on { background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); color: var(--text); font-weight: 700; }
+.train-card .sp-btns { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.train-card .sp-btns .btn { min-height: 52px; font-size: 16px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.bi { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+#train-hint { display: none; }
+.train-card { padding-bottom: 6px; border-bottom: 0; }
+/* Freelap: one soft line */
+.card.fl-mini { padding: 0; border-bottom: 0; gap: 8px; }
+.fl-line { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: #f7f7f5; font: inherit; font-size: 14px; color: #555; text-align: left; cursor: pointer; touch-action: manipulation; }
+.fl-line span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fl-line b { color: var(--text); }
+.fl-line em { font-style: normal; color: var(--muted); font-size: 18px; }
+.fl-dot { width: 8px; height: 8px; border-radius: 4px; background: #b5b5b5; flex: none; }
+.fl-dot.on { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
+.fl-go { flex: none; min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1.5px solid var(--text); background: #fff; font: inherit; font-size: 14px; font-weight: 700; color: var(--text); cursor: pointer; touch-action: manipulation; }
+.fl-go.on { background: var(--bad); border-color: var(--bad); color: #fff; }
+/* today at a glance: each athlete's best, in their colour */
+.day-best { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; margin: 8px 0 6px; }
+.db-cell { padding: 10px; border-radius: 12px; background: var(--soft); min-width: 0; }
+.db-cell span { display: block; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #555; }
+.db-cell b { display: block; font-size: 22px; font-weight: 800; letter-spacing: -.02em; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.db-cell small { display: block; font-size: 11px; color: #555; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-cell.who-stanley { background: var(--who-s-bg); } .db-cell.who-stanley span { color: var(--who-s); }
+.db-cell.who-miska { background: var(--who-m-bg); } .db-cell.who-miska span { color: var(--who-m); }
+.feed-item.who-miska { --who: var(--who-m); }
+/* the red Vymazať only while a row slides or stays open: its edge showed as a thin red line on every row */
+.swipe-row:not(.open):not(.sliding) .feed-del { visibility: hidden; }
+/* História: the kinds in one row that scrolls, the athletes in colour, ranks when best first */
+#hist-filter { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px 8px; padding: 0 16px; }
+#hist-filter::-webkit-scrollbar { display: none; }
+#hist-filter button { flex: none; padding: 8px 14px; font-size: 14px; }
+.who-bar .filt button { display: inline-flex; align-items: center; gap: 6px; }
+.who-dot { width: 7px; height: 7px; border-radius: 4px; background: currentColor; }
+.who-bar .filt button.who-stanley { color: var(--who-s); } .who-bar .filt button.who-miska { color: var(--who-m); }
+.who-bar .filt button.who-stanley.on { background: var(--who-s); color: #fff; } .who-bar .filt button.who-miska.on { background: var(--who-m); color: #fff; }
+.feed-rank { flex: none; width: 22px; font-size: 13px; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Progres: the athlete switch and the groups on top, tiles two a row, a tile opens its chart */
+.tr-head { padding-bottom: 10px; border-bottom: 0; }
+.tr-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tr-top h2 { margin: 0 !important; font-size: 34px !important; font-weight: 800; letter-spacing: -.035em; line-height: 1.1; }
+.tr-who { display: flex; background: var(--soft); border-radius: 12px; padding: 3px; flex: none; }
+.tr-who button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; font: inherit; font-size: 13px; font-weight: 600; color: #6b6b6b; cursor: pointer; touch-action: manipulation; }
+.tr-who button .who-dot { background: #b5b5b5; }
+.tr-who button.on { background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .12); font-weight: 700; }
+.tr-who button.on.who-stanley { color: var(--who-s); } .tr-who button.on.who-miska { color: var(--who-m); }
+.tr-who button.on .who-dot { background: currentColor; }
+.tr-groups { margin: 12px 0 0; }
+.tr-groups button { padding: 7px 13px; font-size: 13.5px; }
+.tr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tr-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: #fff; font: inherit; color: var(--text); text-align: left; cursor: pointer; touch-action: manipulation; }
+.tr-l { font-size: 12px; color: #6b6b6b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.tr-v { font-size: 27px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.tr-v span { font-size: 13px; font-weight: 600; color: #6b6b6b; }
+.tr-tile .trend-spark { width: 100%; height: 28px; }
+.tr-tile small { font-size: 11px; color: #6b6b6b; }
+.tr-tile small.tr-new { color: #1f7a4d; font-weight: 700; }
+.tr-more { display: none; width: 100%; }
+.tr-tile.open { grid-column: 1 / -1; }
+.tr-tile.open .tr-more { display: block; margin-top: 8px; }
+.tr-tile.open > .trend-spark { display: none; }
+.tr-big { width: 100%; height: auto; display: block; }
+.tr-big polyline { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.tr-big circle { fill: var(--accent); }
+.tr-more ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.tr-more li { display: flex; justify-content: space-between; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.tr-more li span { color: #6b6b6b; }
+.tr-more li b { font-variant-numeric: tabular-nums; }
+/* a ranked row (best first): the rank instead of the kind's badge, one line of numbers */
+.feed-item:has(.feed-rank) .feed-ic { display: none; }
+.feed-item:has(.feed-rank) .feed-t small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.feed-t { min-width: 0; }
+/* the drop-jump result: a header with ⋯, the three numbers as one strip, one blue line, rows, notes folded */
+.rsi-head { display: flex; align-items: flex-start; gap: 10px; margin: 2px 0 10px; }
+.rsi-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.rsi-title > b { font-size: 24px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
+.rsi-title small { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; color: #6b6b6b; }
+.rsi-title .who-pill { min-height: 30px; padding: 4px 10px; font-size: 13px; }
+.rsi-more { flex: none; width: 40px; height: 40px; border: 0; border-radius: 20px; background: var(--soft); display: flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation; }
+.rsi-more svg { width: 18px; height: 18px; fill: var(--text); }
+.rsi-menu { display: flex; flex-direction: column; margin: -4px 0 10px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.rsi-menu[hidden] { display: none; }
+.rsi-menu button { min-height: 48px; padding: 0 14px; border: 0; border-top: 1px solid var(--line); background: #fff; font: inherit; font-size: 15px; font-weight: 600; color: var(--text); text-align: left; cursor: pointer; touch-action: manipulation; }
+.rsi-menu button:first-child { border-top: 0; }
+.rsi-menu button.danger { color: var(--bad); }
+.rsi-menu button.armed { background: var(--bad-bg); color: var(--bad); }
+.big.rsi-strip3 { gap: 0; margin-top: 12px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.big.rsi-strip3 div { background: transparent; border-radius: 0; padding: 12px 0 12px 12px; border-left: 1px solid var(--line); }
+.big.rsi-strip3 div:first-child { border-left: 0; padding-left: 0; }
+.big.rsi-strip3 span { color: #6b6b6b; }
+.big.rsi-strip3 b { font-size: clamp(22px, 7.6vw, 30px); font-weight: 800; letter-spacing: -.02em; }
+.big.rsi-strip3 b small { display: inline; font-size: 14px; font-weight: 600; color: #6b6b6b; letter-spacing: 0; }
+.rsi-insight { margin: 12px 0 2px; padding: 12px; border-radius: 12px; background: var(--accent-bg); font-size: 14.5px; line-height: 1.4; }
+.rsi-kv { margin: 8px 0 4px; }
+.rsi-kv div { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.rsi-kv span { color: #6b6b6b; }
+.rsi-kv b { font-variant-numeric: tabular-nums; }
+.rsi-notes { margin-top: 8px; }
+.rsi-notes .note { margin-top: 4px; }
+#rsi .sp-ask { margin-top: 12px; }

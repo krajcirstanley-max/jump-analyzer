@@ -12,6 +12,8 @@ const dayKey = t => new Date(t).toLocaleDateString('sv-SE');
 const hm = t => new Date(t).toLocaleTimeString('sk-SK', { hour: '2-digit', minute: '2-digit' });
 const dayName = t => new Date(t).toLocaleDateString('sk-SK', { weekday: 'short', day: 'numeric', month: 'numeric' });
 const LABEL = { sprint: 'ŠP', rsi: 'RSI', skok: 'SK', rozbeh: 'RB' };
+// drill names for the Progres tiles (as rsi-view names them)
+const DRILL = { drop_jump: 'drop jump', drop_jump_single: 'drop jump jednonož', pogo: 'pogo', pogo_cones: 'pogo cez klobúčiky', repeated_hops: 'opakované odrazy', hops: 'odrazy', hurdle_hops: 'odrazy cez prekážky', single_leg_hops: 'odrazy jednonož', cmj: 'CMJ', squat_jump: 'SJ', other: 'iný cvik', unknown: 'neznámy cvik' };
 const PHASE = { pen: 'predposl.', plant: 'plant', takeoff: 'odraz', flight: 'let', landing: 'dopad' };
 
 // The jump attempts as list lines.
@@ -66,8 +68,8 @@ function titleHtml(it) {
   const m = it.who ? /^(.+?) · (.*)$/.exec(it.title ?? '') : null;
   return m ? `<span class="who-n">${esc(m[1])}</span> · ${esc(m[2])}` : esc(it.title);
 }
-function rowHtml(it, { showTime = true, showDay = false } = {}) {
-  return `<button class="feed-item${whoClass(it)}" data-item="${esc(it.kind)}" data-id="${esc(it.id)}" data-who="${esc(it.who ?? '')}">
+function rowHtml(it, { showTime = true, showDay = false, rank = null } = {}) {
+  return `<button class="feed-item${whoClass(it)}" data-item="${esc(it.kind)}" data-id="${esc(it.id)}" data-who="${esc(it.who ?? '')}">${rank != null ? `<span class="feed-rank">${rank}</span>` : ''}
     <span class="feed-ic k-${shownKind(it)}">${LABEL[shownKind(it)]}</span>
     <span class="feed-t"><b>${titleHtml(it)}</b><small>${showTime ? `${showDay ? `${esc(dayName(it.at))} ` : ''}${hm(it.at)}${it.air || it.sub ? ' · ' : ''}` : ''}${it.air ? `<b class="feed-air">${esc(it.air)}</b>${it.sub ? ' · ' : ''}` : ''}${esc(it.sub)}${it.uploads > 1 ? `${it.air || it.sub || showTime ? ' · ' : ''}nahrané ${it.uploads}×` : ''}</small></span>
     <span class="feed-v">${esc(it.value)}<small>${esc(it.valueSub)}</small></span></button>`;
@@ -76,7 +78,8 @@ function rowHtml(it, { showTime = true, showDay = false } = {}) {
 // Who the lists show, and the way into picking several rows (Stanley 2026-11-29: "filtrovať aj podľa
 // atléta" and "viacero zápisov selectnúť a zmeniť napríklad fly na rozbeh").
 export function whoBarHtml(athletes, who, picking = false) {
-  const b = (v, l) => `<button data-whof="${esc(v)}" class="${who === v ? 'on' : ''}">${esc(l)}</button>`;
+  // each athlete's chip in their colour (2026-12-01 design)
+  const b = (v, l) => `<button data-whof="${esc(v)}" class="${who === v ? 'on' : ''}${v ? ` who-${esc(v)}` : ''}">${v ? '<i class="who-dot"></i>' : ''}${esc(l)}</button>`;
   return `<div class="who-bar"><div class="filt">${b('', 'Obaja')}${Object.entries(athletes).map(([k, a]) => b(k, a.name)).join('')}</div>`
     + `<button class="sel-go" data-sel="start">${picking ? 'Hotovo' : 'Vybrať'}</button></div>`;
 }
@@ -86,7 +89,8 @@ export function listHtml(items, filter = 'all', dayExtra = null, who = '', sort 
   const list = items.filter(it => (filter === 'all' || shownKind(it) === filter) && (!who || it.who === who)).sort((a, b) => b.at - a.at);
   if (!list.length) return '<p class="note">Zatiaľ tu nič nie je.</p>';
   // best first across all days: one list, each row with its day
-  if (sort === 'best') return `${headHtml('Všetko · najlepšie hore', sort)}${bestFirst(list).map(it => itemHtml(it, { showDay: true })).join('')}`;
+  // ranked within each kind and unit, so a 1 is that drill's best (2026-12-01 design)
+  if (sort === 'best') { let g = null, n = 0; return `${headHtml('Všetko · najlepšie hore', sort)}${bestFirst(list).map(it => { if (groupOf(it) !== g) { g = groupOf(it); n = 0; } n++; return itemHtml(it, { showDay: true, rank: rowValue(it) != null ? n : null }); }).join('')}`; }
   let day = '', out = headHtml('Najnovšie hore', sort);
   for (const it of list) {
     const d = dayKey(it.at);
@@ -96,10 +100,26 @@ export function listHtml(items, filter = 'all', dayExtra = null, who = '', sort 
   return out;
 }
 
-export function todayHtml(items, dayExtra = null, { who = '', bar = '', sort = 'time' } = {}) {
+// The day at a glance (2026-12-01 design): each athlete's best of the kind picked above (else of what
+// they did most), in their colour, and how many clips there are.
+function dayBestHtml(all, athletes, kind) {
+  if (!athletes || !all.length) return '';
+  const done = all.filter(it => !it.pending && rowValue(it) != null);
+  const cells = Object.entries(athletes).map(([id, a]) => {
+    const mine = done.filter(it => it.who === id);
+    if (!mine.length) return '';
+    const of = mine.filter(it => shownKind(it) === kind);
+    const pool = of.length ? of : mine;
+    const best = bestFirst(pool)[0];
+    return `<div class="db-cell who-${esc(id)}"><span>${esc(a.name)}</span><b>${esc(best.value)}</b><small>najlepšie · ${esc(best.valueSub || LABEL[shownKind(best)])}</small></div>`;
+  }).filter(Boolean);
+  if (!cells.length) return '';
+  return `<div class="day-best">${cells.join('')}<div class="db-cell"><span>Spolu</span><b>${all.length}</b><small>${all.length === 1 ? 'video' : all.length < 5 ? 'videá' : 'videí'}</small></div></div>`;
+}
+export function todayHtml(items, dayExtra = null, { who = '', bar = '', sort = 'time', athletes = null, kind = null } = {}) {
   const all = items.filter(it => dayKey(it.at) === dayKey(Date.now())), mine = all.filter(it => !who || it.who === who).sort((a, b) => b.at - a.at);
   const today = sort === 'best' ? bestFirst(mine) : mine;
-  return `${headHtml(`Dnes · ${sort === 'best' ? 'najlepšie' : 'najnovšie'} hore`, sort)}${dayExtra ? dayExtra(dayKey(Date.now())) : ''}${all.length ? bar : ''}${today.length ? today.map(it => itemHtml(it)).join('') : `<p class="note">${all.length ? 'Dnes od tohto atléta nič.' : 'Dnes ešte nič. Natoč alebo nahraj video.'}</p>`}`;
+  return `${headHtml(`Dnes · ${sort === 'best' ? 'najlepšie' : 'najnovšie'} hore`, sort)}${dayBestHtml(all, athletes, kind)}${dayExtra ? dayExtra(dayKey(Date.now())) : ''}${all.length ? bar : ''}${today.length ? today.map(it => itemHtml(it)).join('') : `<p class="note">${all.length ? 'Dnes od tohto atléta nič.' : 'Dnes ešte nič. Natoč alebo nahraj video.'}</p>`}`;
 }
 
 // ---------- Progres ----------
@@ -121,6 +141,27 @@ function byDay(points, lowerBetter) {
   }
   return [...m.values()].sort((x, y) => x.at - y.at);
 }
+// A tile of the Progres grid (2026-12-01 design): latest, a small line, the best; a tap opens the chart
+// of every day with its value.
+function bigChart(series, lowerBetter, dp, unit) {
+  const v = series.map(p => p.v);
+  if (v.length < 2) return '';
+  const a = Math.min(...v), b = Math.max(...v), W = 300, H = 120, P = 10;
+  const y = x => (lowerBetter ? P + ((x - a) / (b - a || 1)) * (H - 2 * P) : H - P - ((x - a) / (b - a || 1)) * (H - 2 * P));
+  const pts = v.map((x, i) => [P + (i / (v.length - 1)) * (W - 2 * P), y(x)]);
+  return `<svg class="tr-big" viewBox="0 0 ${W} ${H}" role="img" aria-label="Graf po dňoch"><polyline points="${pts.map(p => p.map(n => n.toFixed(1)).join(',')).join(' ')}"/>${pts.map(([px, py]) => `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3.5"/>`).join('')}</svg>`;
+}
+function trendTile(label, series, { unit = '', dp = 2, lowerBetter = false } = {}) {
+  if (!series.length) return '';
+  const v = series.map(p => p.v), best = lowerBetter ? Math.min(...v) : Math.max(...v);
+  const bestAt = series.find(p => p.v === best)?.at, last = v.at(-1);
+  const fresh = series.length > 1 && last === best && v.slice(0, -1).every(x => (lowerBetter ? x > best : x < best));
+  const foot = fresh ? `<small class="tr-new">nový najlepší · ${esc(dayName(series.at(-1).at))}</small>`
+    : `<small>najlepšie ${num(best, dp)}${bestAt ? ` · ${esc(dayName(bestAt))}` : ''}</small>`;
+  const days = [...series].reverse().map(p => `<li><span>${esc(dayName(p.at))}</span><b>${num(p.v, dp)}${unit ? ` ${unit}` : ''}</b></li>`).join('');
+  return `<button class="tr-tile" data-tile><span class="tr-l">${esc(label)}</span><b class="tr-v">${num(last, dp)}${unit ? `<span> ${unit}</span>` : ''}</b>${spark(v, lowerBetter)}${foot}
+    <span class="tr-more">${bigChart(series, lowerBetter, dp, unit)}<ul>${days}</ul></span></button>`;
+}
 function trendCard(label, series, { unit = '', dp = 2, lowerBetter = false, color = 'g' } = {}) {
   if (!series.length) return '';
   const v = series.map(p => p.v), best = lowerBetter ? Math.min(...v) : Math.max(...v);
@@ -133,7 +174,7 @@ function trendCard(label, series, { unit = '', dp = 2, lowerBetter = false, colo
 // modes: Freelap run key -> fly / accel / rozbeh as set on its analysis (the lists show that one; a
 // typed run kept no type of its own and Progres guessed "fly" from its times, 2026-12-01, Stanley:
 // "keď zmením fly na rozbeh, nech sa to odzrkadlí aj tu")
-export function trendsHtml({ who, name, runs, attempts, rsi, rozbeh = [], modes = new Map() }) {
+export function trendsHtml({ who, name, runs, attempts, rsi, rozbeh = [], modes = new Map(), group = 'speed', athletes = null }) {
   const modeOf = r => modes.get(r.key) ?? modeOfRun(r);
   const mine = runs.filter(r => r.who === who && r.legs?.length >= 2);
   const fly = byDay(mine.filter(r => modeOf(r) === 'fly').map(r => ({ at: r.at, v: Math.min(...r.legs) })), true);
@@ -148,20 +189,25 @@ export function trendsHtml({ who, name, runs, attempts, rsi, rozbeh = [], modes 
   const s1 = r => (r.legs.length >= 3 ? r.legs.at(-1) + r.legs.at(-2) : r.legs.at(-1));
   const s2 = r => (r.legs.length >= 3 ? r.legs.at(-3) : r.legs.length === 2 ? r.legs[0] : null);
   const upCards = [...new Set(ups.map(r => r.steps ?? 0))].sort((a, b) => b - a).flatMap(n => {
-    const mine = ups.filter(r => (r.steps ?? 0) === n), lb = `Rozbeh${n ? ` ${n} krokov` : ''}`;
-    return [trendCard(`${lb} · 1–11 m`, byDay(mine.map(r => ({ at: r.at, v: s1(r) })), true), { unit: 's', lowerBetter: true }),
-      trendCard(`${lb} · 11–21 m`, byDay(mine.filter(r => s2(r) != null).map(r => ({ at: r.at, v: s2(r) })), true), { unit: 's', lowerBetter: true })];
+    const mine = ups.filter(r => (r.steps ?? 0) === n), lb = `Rozbeh${n ? ` ${n} kr.` : ''}`;
+    return [trendTile(`${lb} · 1–11 m`, byDay(mine.map(r => ({ at: r.at, v: s1(r) })), true), { unit: 's', lowerBetter: true }),
+      trendTile(`${lb} · 11–21 m`, byDay(mine.filter(r => s2(r) != null).map(r => ({ at: r.at, v: s2(r) })), true), { unit: 's', lowerBetter: true })];
   });
   // the take-off of the run-ups analysed from video, the day's mean
   const rbDay = (key) => { const m = new Map(); for (const r of (rozbeh ?? []).filter(x => x.who === who && x[key.split('.')[0]]?.contact != null)) { const d = new Date(r.recordedAt ?? r.at).toLocaleDateString('sv-SE'); (m.get(d) ?? m.set(d, []).get(d)).push({ at: r.recordedAt ?? r.at, v: r[key.split('.')[0]].contact }); } return [...m.values()].map(l => ({ at: l[0].at, v: l.reduce((a, x) => a + x.v, 0) / l.length })).sort((a, b) => a.at - b.at); };
-  upCards.push(trendCard('Rozbeh · kontakt na doske (priemer dňa)', rbDay('take.contact'), { unit: 's', dp: 3, lowerBetter: true }));
-  const cards = [
-    trendCard('Letmá desiatka (najlepšia z dňa)', fly, { unit: 's', lowerBetter: true }),
-    trendCard('0–10 m z rúk', acc, { unit: 's', lowerBetter: true }),
-    ...upCards,
-    trendCard('Skóre techniky skoku', score, { dp: 0, color: 'p' }),
-    trendCard('RSI (najlepšie z dňa)', rsiDays, { color: 'o' }),
-    trendCard('Výskok z miesta', vert, { unit: 'cm', dp: 1, color: 'o' }),
-  ].join('');
-  return `<div class="card"><h2>Progres</h2><p class="note">${esc(name)} · prepni atléta hore.</p></div>${cards || '<div class="card"><p class="note">Zatiaľ žiadne merania. Pribudnú s Freelapom, skokmi a RSI.</p></div>'}`;
+  // Groups (2026-12-01 design): speed, rebounds, the jump; RSI one tile per drill
+  const drills = [...new Set(rsi.filter(x => x.who === who && (x.rec.jumps ?? []).length).map(x => x.rec.exercise ?? 'other'))];
+  const rsiOf = ex => byDay(rsi.filter(x => x.who === who && (x.rec.exercise ?? 'other') === ex).flatMap(({ rec }) => (rec.jumps ?? []).map(j => ({ at: Date.parse(rec.at), v: j.rsi }))), false);
+  const tiles = {
+    speed: [trendTile('Letmá desiatka', fly, { unit: 's', lowerBetter: true }), trendTile('0–10 m z rúk', acc, { unit: 's', lowerBetter: true }), ...upCards,
+      trendTile('Kontakt na doske', rbDay('take.contact'), { unit: 's', dp: 3, lowerBetter: true })],
+    rsi: [...drills.map(ex => trendTile(`RSI · ${DRILL[ex] ?? ex}`, rsiOf(ex))), trendTile('Výskok z miesta', vert, { unit: 'cm', dp: 1 })],
+    jump: [trendTile('Skóre techniky skoku', score, { dp: 0 })],
+  };
+  const g = tiles[group] ? group : 'speed', shown = tiles[g].filter(Boolean);
+  const tab = (k, l) => `<button data-tg="${k}" class="${g === k ? 'on' : ''}">${l}</button>`;
+  const whoSw = athletes ? `<div class="tr-who">${Object.entries(athletes).map(([id, a]) => `<button data-tw="${esc(id)}" class="who-${esc(id)}${id === who ? ' on' : ''}"><i class="who-dot"></i>${esc(a.name)}</button>`).join('')}</div>` : '';
+  return `<div class="card tr-head"><div class="tr-top"><h2>Progres</h2>${whoSw}</div><div class="filt tr-groups">${tab('speed', 'Rýchlosť')}${tab('rsi', 'Odrazy')}${tab('jump', 'Skok')}</div></div>`
+    // Skok keeps the jump's own progress under the tiles, so an empty grid says nothing there
+    + (shown.length ? `<div class="tr-grid">${shown.join('')}</div>` : g === 'jump' ? '' : `<div class="card"><p class="note">${esc(name)}: v tejto skupine zatiaľ nič nie je.</p></div>`);
 }
