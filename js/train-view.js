@@ -130,17 +130,21 @@ function trendCard(label, series, { unit = '', dp = 2, lowerBetter = false, colo
     <p class="trend-l">najlepšie ${num(best, dp)}${unit ? ` ${unit}` : ''}${bestAt ? ` · ${esc(dayName(bestAt))}` : ''} · ${series.length} ${series.length === 1 ? 'deň' : series.length < 5 ? 'dni' : 'dní'}</p></div>${spark(v, lowerBetter)}</div>`;
 }
 
-export function trendsHtml({ who, name, runs, attempts, rsi, rozbeh = [] }) {
+// modes: Freelap run key -> fly / accel / rozbeh as set on its analysis (the lists show that one; a
+// typed run kept no type of its own and Progres guessed "fly" from its times, 2026-12-01, Stanley:
+// "keď zmením fly na rozbeh, nech sa to odzrkadlí aj tu")
+export function trendsHtml({ who, name, runs, attempts, rsi, rozbeh = [], modes = new Map() }) {
+  const modeOf = r => modes.get(r.key) ?? modeOfRun(r);
   const mine = runs.filter(r => r.who === who && r.legs?.length >= 2);
-  const fly = byDay(mine.filter(r => modeOfRun(r) === 'fly').map(r => ({ at: r.at, v: Math.min(...r.legs) })), true);
-  const acc = byDay(mine.filter(r => modeOfRun(r) === 'accel').map(r => ({ at: r.at, v: r.legs[0] })), true);
+  const fly = byDay(mine.filter(r => modeOf(r) === 'fly').map(r => ({ at: r.at, v: Math.min(...r.legs) })), true);
+  const acc = byDay(mine.filter(r => modeOf(r) === 'accel').map(r => ({ at: r.at, v: r.legs[0] })), true);
   const score = byDay(attempts.map(r => ({ at: Date.parse(r.recordedAt || r.analysedAt), v: r.score })), false);
   const rsiDays = byDay(rsi.filter(x => x.who === who).flatMap(({ rec }) => (rec.jumps ?? []).map(j => ({ at: Date.parse(rec.at), v: j.rsi }))), false);
   const vert = byDay(rsi.filter(x => x.who === who && !(x.rec.jumps ?? []).length).flatMap(({ rec }) => (rec.standing ?? []).map(j => ({ at: Date.parse(rec.at), v: j.heightCm }))), false);
   // Run-ups, one pair of cards per number of steps: 1-11 m and 11-21 m before the board. With a cone
   // at 6 m the last two splits make 1-11 (2026-11-19, cones 1 · 6 · 11 · 21 m); a 5 m split alone
   // was shown as "the last 10 m" before.
-  const ups = runs.filter(r => r.who === who && modeOfRun(r) === 'rozbeh' && r.legs?.length);
+  const ups = runs.filter(r => r.who === who && modeOf(r) === 'rozbeh' && r.legs?.length);
   const s1 = r => (r.legs.length >= 3 ? r.legs.at(-1) + r.legs.at(-2) : r.legs.at(-1));
   const s2 = r => (r.legs.length >= 3 ? r.legs.at(-3) : r.legs.length === 2 ? r.legs[0] : null);
   const upCards = [...new Set(ups.map(r => r.steps ?? 0))].sort((a, b) => b - a).flatMap(n => {

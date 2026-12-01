@@ -33,7 +33,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.48.19';
+const APP_VERSION = '0.48.20';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -135,6 +135,13 @@ const sprintView = initSprint({
   onAsk: id => openFocusChat('sprint', id),
 });
 const sprintOfRun = key => sprintView.records().find(r => r.runKey === key)?.id ?? null;
+// A run's type follows what its analysis was set to (the lists show that): typed runs of 29 Nov had
+// "akcel" on the analysis and no type on the run, so the Freelap list and Progres guessed fly (2026-12-01).
+for (const r of sprintView.records()) {
+  if (!r.mode || !r.runKey) continue;
+  const run = freelapView.runs().find(x => x.key === r.runKey);
+  if (run && run.type !== r.mode) freelapView.setRun(r.runKey, { type: r.mode });
+}
 // Rozbeh tab (2026-11-19): a full run-up with its take-off, never a landing. Own screen and storage.
 let rbFeedTimer = null;
 const rozbehView = initRozbeh({
@@ -1081,7 +1088,8 @@ async function renderLists() {
   const all = await Promise.all(ids.map(a => hist.listAttempts(a)));
   ids.forEach((a, i) => { lastRunup[a] = all[i].findLast(r => r.runup != null)?.runup ?? null; outcomeHist[a] = all[i].map(historyPoint).filter(h => h.T != null); });
   const i = ids.indexOf(athlete);
-  $('trends').innerHTML = trendsHtml({ who: athlete, name: ATHLETES[athlete].name, runs: freelapView.runs(), attempts: all[i], rsi: rsiView.records(), rozbeh: rozbehView.records() });
+  const modes = new Map(sprintView.records().filter(r => r.mode && r.runKey).map(r => [r.runKey, r.mode]));
+  $('trends').innerHTML = trendsHtml({ who: athlete, name: ATHLETES[athlete].name, runs: freelapView.runs(), attempts: all[i], rsi: rsiView.records(), rozbeh: rozbehView.records(), modes });
   const root = $('progress');
   root.innerHTML = hist.progressHtml(all[i], profiles[athlete], ATHLETES[athlete].name, athlete);
   root.querySelectorAll('[data-ath]').forEach(hist.wireTrend);
