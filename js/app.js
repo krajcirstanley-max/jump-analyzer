@@ -34,7 +34,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.50.6';
+const APP_VERSION = '0.50.7';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -567,6 +567,7 @@ async function followCloud(run, start) {
 // history on its own (Stanley 2026-11-16: "keď sa nedokončí analýza, môžem začať nové natáčať a na
 // pozadí sa tamto analyzuje"). The Tréning tab says how many are still on their way.
 let detachable = null;            // the cloud job on screen: { promise, ctx }
+let bgWatch = null, bgWatchUrl = null, bgWatchVid = null;   // the background jump whose screen is open
 const background = new Map();     // clip id -> ctx, jumps finishing in the background
 function bgStatus(msg = '') {
   const n = background.size;
@@ -1407,8 +1408,11 @@ $('hist-filter').addEventListener('click', e => {
 // A row opens its detail screen.
 function openDetail(k, id, who) {
   $('compare').classList.toggle('hidden', k !== 'compare');
-  if (k === 'compare') {
+  $('bgjump').classList.toggle('hidden', k !== 'bgjump');
+  if (k !== 'bgjump') bgWatchStop();
+  if (k === 'compare' || k === 'bgjump') {
     for (const el of ['fl-run', 'sprint', 'rsi', 'rozbeh']) $(el).classList.add('hidden');
+    if (k === 'bgjump') { bgWatch = id; drawBgWatch(); }
     tabScroll.detail = 0; showTab('detail'); scrollTo(0, 0);
     return;
   }
@@ -1716,7 +1720,7 @@ async function followBackground(ctx, start) {
   try {
     const out = await start({
       onJob: j => { jobId = j; bgJobs.add({ id, athlete: a, clip: ctx.clip, jobId: j }); bgSet(id, { stage: 'čaká na server' }); },
-      onProgress: q => { if (!saving) bgSet(id, { stage: q?.stage === 'queued' ? 'čaká na server' : 'server počíta' }); },
+      onProgress: q => { if (!saving) bgSet(id, { stage: q?.stage === 'queued' ? 'čaká na server' : 'server počíta', progress: q ?? null }); },
       onResult: ({ result }) => { saveOnce(result); },
     });
     const t = await saveOnce(out?.result);
@@ -1755,7 +1759,9 @@ async function saveNumbers(ctx, result, jobId) {
   rec.coachJob = jobId;
   await hist.saveAttempt(rec, { clip: ctx.file, pose: result });
   if (rec.id !== ctx.id) hist.dropIfOrphan(ctx.id);
+  const watched = bgWatch === ctx.id;
   bgDone(ctx.id);
+  if (watched) { bgWatchStop(); if (tab === 'detail') openAttempt(rec.id); }
   renderLists();
   bgStatus(`Skok (${who.name}) je hotový.`);
   return { id: rec.id, athlete: a, jump: j, job: jobId, saved: Promise.resolve() };
@@ -1765,7 +1771,33 @@ async function saveNumbers(ctx, result, jobId) {
 const bgState = new Map();   // clip id -> { id, athlete, clip, at, stage, error }
 let feedTimer = null;
 const feedSoon = () => { clearTimeout(feedTimer); feedTimer = setTimeout(refreshFeeds, 250); };
-function bgSet(id, patch) { bgState.set(id, { ...(bgState.get(id) ?? { id, added: Date.now() }), ...patch }); feedSoon(); }
+function bgSet(id, patch) { bgState.set(id, { ...(bgState.get(id) ?? { id, added: Date.now() }), ...patch }); feedSoon(); if (bgWatch === id) drawBgWatch(); }
+// The screen of a background jump on its way: its video and the analysis steps, live; when the numbers
+// are saved it becomes the jump's own result.
+function bgWatchStop() { bgWatch = null; if (bgWatchUrl) URL.revokeObjectURL(bgWatchUrl); bgWatchUrl = null; bgWatchVid = null; }
+function drawBgWatch() {
+  const id = bgWatch, s = id && bgState.get(id), el = $('bgjump');
+  if (!s) return;
+  const q = s.progress, pct = q?.total ? Math.min(100, Math.round((100 * q.done) / q.total)) : null;
+  const stage = q?.stage && q.stage !== 'queued' ? (STAGES[q.stage] ?? q.stage) : s.stage;
+  const d = new Date(Date.parse(s.clip?.recordedAt) || s.added);
+  const steps = analysisSteps({ stage: /posiela|nahr/i.test(s.stage) ? 'Nahrávam video' : stage, pct, error: s.error ? s.stage : null,
+    find: 'Hľadám postavu a fázy skoku', result: 'Fázy, uhly, rýchlosť, rada', note: 'Výsledok sa otvorí sám, keď rozbor dobehne.' });
+  if (bgWatchVid !== id) {
+    bgWatchVid = id;
+    el.innerHTML = `<div class="card"><h2>Skok · ${esc(ATHLETES[s.athlete]?.name ?? '')}<small>${d.getDate()}. ${d.getMonth() + 1}. ${d.toLocaleTimeString('sk-SK', { hour: '2-digit', minute: '2-digit' })}</small></h2>
+      <div class="sp-vbox bg-vid"><p class="note">Načítavam video…</p></div></div><div class="card" id="bg-steps"></div>`;
+    hist.loadClip(id).then(blob => {
+      if (bgWatch !== id || !blob) return;
+      bgWatchUrl = URL.createObjectURL(blob);
+      const box = el.querySelector('.bg-vid');
+      if (box) box.innerHTML = `<video src="${bgWatchUrl}" controls playsinline muted preload="metadata"></video>`;
+    }).catch(() => {});
+  }
+  const st = $('bg-steps');
+  if (st) st.innerHTML = steps;
+}
+if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__bgSet = (id, patch) => bgSet(id, patch);   // localhost only: a background jump for testing its screen
 function bgDone(id) { bgState.delete(id); feedSoon(); }
 function bgRows() {
   return [...bgState.values()].filter(s => s.clip).map(s => ({
@@ -1777,6 +1809,9 @@ function bgRows() {
 }
 async function bgTap(id) {
   const s = bgState.get(id);
+  // on its way: its screen with the video and where the analysis is (2026-12-01, Stanley: "keď naň
+  // kliknem, mal by sa dať otvoriť a vidieť priebeh analýzy")
+  if (s && !s.error) return openDetail('bgjump', id);
   if (!s?.error || background.has(id)) return;
   const file = cloudReady() ? await hist.loadOriginal(id) : null;
   if (!file) { bgSet(id, { stage: 'video sa v telefóne nenašlo, nahraj ho znova' }); return; }
