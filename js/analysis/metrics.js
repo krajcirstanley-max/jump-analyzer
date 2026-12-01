@@ -295,14 +295,16 @@ export function flightMetrics(f, ev, sex = 'male') {
     // were checked on its frames: the angles hold, only the image scale didn't.
     // a 1-11 m time from Freelap or the video's steps is its own measure, not the arc's or the runway's
     const timed = key === 'speedApproach' && (f.approachFrom === 'freelap' || f.approachFrom === 'video');
-    const usable = timed || !raisedBox && !plankDist && !noRunway && (SCALE_FREE.has(key) || (key === 'takeoffAngle' ? f.angleOk && !(f.fitSeconds < 0.3) : fromApex ? f.apexOk || (!board && f.scaleOk) : f.scaleOk));
+    // estimated from Freelap and the time in the air when the video has no runway (jump.js flEst)
+    const fromFl = f.fromFreelap && (['vyTO', 'peakHeight', 'speedTO', 'estDistance'].includes(key) || (key === 'takeoffAngle' && f.flAngle));
+    const usable = timed || fromFl || !raisedBox && !plankDist && !noRunway && (SCALE_FREE.has(key) || (key === 'takeoffAngle' ? f.angleOk && !(f.fitSeconds < 0.3) : fromApex ? f.apexOk || (!board && f.scaleOk) : f.scaleOk));
     const status = !usable ? 'hidden' : value < lo ? 'low' : value > hi ? 'high' : 'ok';
     const arc = board ? { ...f, scaleWhy: f.fitWhy } : f;
     const why = plankDist ? 'z debničky sa dĺžka skoku zatiaľ nemeria dosť presne (±0,2 m); rýchlosť a kroky áno'
       : noRunway ? 'na videu sa nezmerala dráha (doska a čiary), a rýchlosť len z letu by mohla byť mimo až o 15 %'
       : raisedBox ? 'odraz z debničky: ťažisko sa meria od chodidla na debničke, zníženie by vyšlo o výšku debničky väčšie'
       : key === 'takeoffAngle' || fromApex ? (f.angleOk ? 'vrchol letu nie je na videu' : scaleReason(arc)) : scaleReason(f);
-    return { key, label: n.label, unit: n.unit, value, norm: [lo, hi], status, frame, good: n.good, estimate: true, reason: usable ? null : why };
+    return { key, label: fromFl ? `${n.label} (z Freelapu a letu)` : n.label, unit: n.unit, value, norm: [lo, hi], status, frame, good: n.good, estimate: true, reason: usable ? null : why, ...(fromFl ? { source: 'freelap' } : {}) };
   };
   return [
     row('takeoffAngle', f.takeoffAngle, ev.takeoff.to),

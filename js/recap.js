@@ -127,7 +127,8 @@ export function improvement(J) {
 // through whatIf's speed-angle curve: one model run, never a sum (whatif.js rule). Only from full run-ups.
 export function together(J, { height = null } = {}) {
   if (!J.every(x => (x.jump.runupJudged ?? x.jump.runup ?? 0) >= FULL_RUNUP)) return null;
-  const ok = J.filter(x => Number.isFinite(x.jump.flight?.vxTO) && Number.isFinite(x.jump.flight?.vyTO) && Number.isFinite(x.jump.flight?.takeoffDist) && Number.isFinite(x.jump.flight?.landingReach));
+  // a take-off estimated from Freelap and the flight time (jump.js flEst) is not measured enough to combine
+  const ok = J.filter(x => !x.jump.flight?.fromFreelap && Number.isFinite(x.jump.flight?.vxTO) && Number.isFinite(x.jump.flight?.vyTO) && Number.isFinite(x.jump.flight?.takeoffDist) && Number.isFinite(x.jump.flight?.landingReach));
   if (ok.length < 2) return null;
   const speed = ok.reduce((b, x) => (Math.hypot(x.jump.flight.vxTO, x.jump.flight.vyTO) > Math.hypot(b.jump.flight.vxTO, b.jump.flight.vyTO) ? x : b), ok[0]);
   const land = ok.reduce((b, x) => (x.jump.flight.landingReach > b.jump.flight.landingReach ? x : b), ok[0]);

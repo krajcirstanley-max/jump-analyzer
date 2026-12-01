@@ -42,7 +42,7 @@ const NO_LANDING = new Set(['landingReach', 'kneeLand', 'hipLand', 'estDistance'
 function buildPhases(ev, metrics, score, last, runThrough = false) {
   const by = Object.fromEntries(metrics.map(m => [m.key, m]));
   const kf = Object.fromEntries(ev.keyFrames.map(k => [k.id, k]));
-  const T = ev.takeoff, flex = kf.maxFlex?.frame ?? T.td, land = ev.landing ?? last;
+  const T = ev.takeoff, flex = kf.maxFlex?.frame ?? T.td, land = ev.landing ?? ev.landingLost ?? last;
   const start = kf.td3?.frame ?? kf.penTD?.frame ?? Math.max(0, T.td - 1);
   const range = {
     pen: [start, T.td - 1, kf.penTD?.frame ?? start],
@@ -60,7 +60,9 @@ function buildPhases(ev, metrics, score, last, runThrough = false) {
       from, to, frame,
       keyFrames: PHASE_KF[p.id].map(id => kf[id]).filter(Boolean).map(k => ({ id: k.id, label: k.label, frame: k.frame, ...(k.hand ? { hand: true } : {}) })),
       metrics: p.keys.map(k => by[k]).filter(Boolean),
-      ...(runThrough && p.id === 'landing' ? { note: 'Prebeh: dopad na nohu a beh cez piesok, dopad sa nehodnotí.' } : {}),
+      ...(runThrough && p.id === 'landing' ? { note: ev.landingLost != null
+        ? 'Dopad sa nedal prečítať: pred dopadom do piesku sa v zábere prekryl s iným človekom. Let a vzdialenosť sa preto neukazujú, odraz a rozbeh platia.'
+        : 'Prebeh: dopad na nohu a beh cez piesok, dopad sa nehodnotí.' } : {}),
     };
   });
 }
@@ -331,6 +333,24 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   let contacts = withEvents(clean, detected, named, fps, takeoffFoot);
   let ev = keyFrames(clean, contacts, fps, sex, { events: named, height, runup: trustTakeoff });
   if (ev.error) return { ...ev, error: 'V zázname sa nenašiel odraz.' };
+  // The track jumping to someone else in the air (2026-12-01, Stanley: "let 0,63 je podcenený, to nie je
+  // absolútne"; 30 Nov 18:15: as he came down into the sand the box went from him, 174 px wide, to a
+  // coach standing behind, 78 px, at frame 889, and the coach's feet on the floor gave a landing at 891
+  // while he was in the air until about 904, flight 0.63 s for 0.75). A box that changes width or height
+  // by more than 40 % from one frame to the next after the take-off is another person: a landing at or
+  // after it is not his, so the landing and everything built on it are left out rather than shown wrong.
+  const hopAt = (() => {
+    const b = result.boxes;
+    if (!Array.isArray(b) || ev.landing == null || ev.takeoff?.to == null) return null;
+    for (let i = ev.takeoff.to + 2; i <= Math.min(ev.landing + 3, b.length - 1); i++) {
+      const p = b[i - 1], q = b[i];
+      if (!p || !q) continue;
+      const w = (q[2] - q[0]) / (p[2] - p[0]), h = (q[3] - q[1]) / (p[3] - p[1]);
+      if (!(w > 0.6 && w < 1.7 && h > 0.6 && h < 1.7)) return i;
+    }
+    return null;
+  })();
+  if (hopAt != null && ev.landing >= hopAt - 3) ev = { ...ev, landing: null, landingLost: hopAt };
   // The penultimate touchdown comes out one frame late on 4 of 4 clips checked by eye on zoomed feet
   // (2026-11-15: 4594 389/388, 4676 521/520, 4677 675/674, 4390 454/453), from the server's names
   // and from the pose track alike; toe-offs matched. So it moves one frame earlier, when the step
@@ -439,7 +459,23 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   if (sUse && ground && !ground.error) { ground.approach = 10 / sUse; ground.approachFrom = from; }
   // Gravity-scale clip (no board): a typed Freelap time still gives the approach and the hold.
   const speedL = Number.isFinite(air.speedLastBody) ? air.speedLastBody : air.speedLast;
-  const airOnly = sUse && !(ground && !ground.error) ? { ...air, approach: 10 / sUse, approachFrom: from, speedKeep: speedL > 0 ? (speedL * sUse / 10 - 1) * 100 : NaN } : air;
+  const airOnly0 = sUse && !(ground && !ground.error) ? { ...air, approach: 10 / sUse, approachFrom: from, speedKeep: speedL > 0 ? (speedL * sUse / 10 - 1) * 100 : NaN } : air;
+  // No runway on the video but a Freelap time (2026-12-01, Stanley: "údaje v skokoch zas je toho málo";
+  // a phone following from behind found no lines, so the distance, the height and the speeds were all
+  // withheld): from the Freelap speed and the time in the air. Constants measured on the 11 runway
+  // clips (tests/real, 2026-12-01): the centre of mass meets the sand 0.63 m below where it left the
+  // board (0.48-0.74), so vy = (g·T²/2 - 0.6) / T, not g·T/2 (that read 21-26° for 12-22°); the
+  // take-off is 0.8 m/s slower than the 1-11 m speed (0.2-1.45); take-off + landing reach 0.95 m
+  // (0.82-1.08). An angle the arc measured stays. Estimates, labelled as such.
+  const Tair = Number.isFinite(times?.[ev.landing]) && Number.isFinite(times?.[ev.takeoff?.to]) ? times[ev.landing] - times[ev.takeoff.to] : NaN;
+  const flEst = typedOk && airOnly0 !== air && Tair > 0.4 && Tair < 1.1 ? (() => {
+    const vx = 10 / split - 0.8;
+    const arcAngle = air.angleOk && Number.isFinite(air.takeoffAngle) && air.takeoffAngle > 5 && air.takeoffAngle < 35 ? air.takeoffAngle : null;
+    const vy = arcAngle != null ? vx * Math.tan(arcAngle * Math.PI / 180) : (9.81 * Tair * Tair / 2 - 0.6) / Tair;
+    if (!(vx > 3 && vy > 0.5 && vy < 4.5)) return null;
+    return { fromFreelap: true, flAngle: arcAngle == null, vxTO: vx, vyTO: vy, takeoffAngle: (Math.atan2(vy, vx) * 180) / Math.PI, peakHeight: (vy * vy) / (2 * 9.81) * 100, estDistance: vx * Tair + 0.95, takeoffSpeed: Math.hypot(vx, vy) };
+  })() : null;
+  const airOnly = flEst ? { ...airOnly0, ...flEst } : airOnly0;
   // The centre of mass above the sand at the landing frame, in metres: feet on the sand, the body's
   // size there against the board's scale (the athlete is further from the phone by then).
   const hLand = (() => {
@@ -464,7 +500,7 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   }
   // A run-through (pop-up, named by Claude on the server) lands on one foot and runs out: no
   // landing to measure, and the flight ends early, so flight time and the distance estimate go too.
-  const runThrough = result.events?.kind === 'runthrough';
+  const runThrough = result.events?.kind === 'runthrough' || ev.landingLost != null;   // no landing of his to measure
   const base = [...measure(sharpen(clean, fps), ev, fps, sex, dir, clean), ...flightMetrics(flight, ev, sex)];
   // Run-up step count from the start to the board (stepcount.js); seen=false when the clip
   // begins mid run-up and the number is only what the video shows.
@@ -472,11 +508,12 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   const steps = judgedSteps(runup, stepCount);
   const metrics = adjustForRunup([...base, ...derivedMetrics(base, ev, flight, fps, sex, height)], steps, { pb })
     .filter(m => !(runThrough && NO_LANDING.has(m.key))).map(m => finish(m, sex === 'female' ? 'f' : 'm'));
-  const score = techniqueScore(metrics);
+  // the Freelap + flight-time estimates are shown, not graded: the score stays on what the video measured
+  const score = techniqueScore(metrics.filter(m => m.source !== 'freelap'));
   const by = Object.fromEntries(metrics.map(m => [m.key, m]));
   const last = result.last ?? clean.length - 1;
   return {
-    ...ev, dir, fps, flight, metrics, score, eventsSource: handUsed ? 'hand' : named ? 'claude' : 'pose', edgesUsed: handUsed, kind: runThrough ? 'runthrough' : 'jump',
+    ...ev, dir, fps, flight, metrics, score, eventsSource: handUsed ? 'hand' : named ? 'claude' : 'pose', edgesUsed: handUsed, kind: result.events?.kind === 'runthrough' ? 'runthrough' : 'jump', landingLost: ev.landingLost ?? null,
     coach: coaching(metrics, sex),
     phases: withPenFlex(buildPhases(ev, metrics, score, last, runThrough), by.penKnee),
     speed: speedCard(flight, by, ev, smooth),
