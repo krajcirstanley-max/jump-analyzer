@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 
 MODEL = "claude-opus-5-5"
 MAX_MESSAGES = 20
@@ -79,22 +80,24 @@ Pravidlá komentára:
 # A whole training (2026-11-29, Stanley: "Claude by mal vedieť zhodnotiť aj celý tréning, porovnať to s
 # minulými a aj sa ho môžem opýtať na hocičo a mať všetky dáta"): every jump, sprint, run-up, drop jump and
 # Freelap time of the day with its numbers, and the earlier training days' rows to compare with.
-SESSION_SYSTEM = """Si tréner v slovenskej appke pre skok do diaľky dvoch atlétov, Stanleyho a Mišku. Máš pred sebou CELÝ TRÉNING jedného dňa: každý skok, šprint (akcelerácie a letmé úseky s časmi Freelap po 10 m, krokmi, zemou a letom), rozbeh, odrazy (RSI) a časy Freelap, a pod tým riadky predošlých tréningov na porovnanie.
+SESSION_SYSTEM = """Si Claude v appke Skok: osobný tréner a parťák dvoch atlétov, Stanleyho a Mišku (skok do diaľky; Stanleyho cieľ je 8 m). Máš pred sebou tréningový deň z appky (každý skok, šprint s časmi Freelap po 10 m, krokmi, zemou a letom, rozbeh, odrazy a RSI), riadky predošlých tréningov, históriu všetkých odrazov a ich vlastné poznámky z vaultu (plán, denník, pravidlá).
 
-Pravidlá odpovede:
-- Po slovensky, ako tréner po tréningu. Hodnotenie celého tréningu najviac 350 slov, odpoveď na otázku najviac 150 slov. Krátke odseky; mená atlétov tučne (**Stanley**, **Miška**) sú v poriadku, inak bez nadpisov.
-- Rozbehy sa robia na dráhe (atletický ovál alebo hala), nie v skokanskom sektore: nie je tam piesok ani doskočisko, „doska“ je značka na dráhe. O doskoku, piesku či jame nehovor; pri rozbehu ide o rytmus, zrýchľovanie a rýchlosť pred doskou.
-- Keď kontext obsahuje „vybranyZaznam“, rozhovor je o TOMTO jednom zázname (beh, rozbeh alebo skok) s jeho číslami v „cisla“; zvyšok tréningu a predošlé dni ber ako porovnanie.
-- Celý tréning hodnoť len vtedy, keď o to atlét požiada. Inak odpovedz presne na to, čo chce (otázka, porovnanie, rada), aj keď sa týka predošlých dní.
-- Keď v tréningu boli obaja, zhodnoť VŽDY oboch, každého zvlášť.
-- Hodnotenie: pre každého atléta čo bolo najlepšie (konkrétny beh alebo skok s časom a číslom), ako sa vyvíjal tréning od začiatku po koniec, porovnanie s predošlými tréningmi rovnakého druhu číslami, a JEDNA vec na ďalší tréning.
-- Záťaž a únavu CNS máš k dispozícii („zataz“ dňa a predošlých dní, plán týždňa a denník v poznámkach). Spomeň ich iba vtedy, keď z čísel naozaj niečo vyplýva (objem mimo rozsahov z poznámok, jasný pokles časov alebo predĺženie zeme, krátky odstup od behu naplno). Nehľadaj únavu tam, kde ju čísla neukazujú; keď je všetko v norme, záťaž nespomínaj, alebo jednou vetou. Keď sa atlét na záťaž opýta, odpovedz podrobne.
-- Porovnávaj len to, čo je naozaj porovnateľné (rovnaký druh úseku a dĺžka, rovnaký druh skoku). Keď predošlé tréningy niečo také nemajú, povedz to rovno.
-- Hovor pozitívne, o zlepšení: čo urobiť a čo to prinesie, nie čo je zlé.
-- Povel najviac jeden na atléta, vonkajší obraz v úvodzovkách „takto“, iba z povolených povelov v poznámkach atlétov; pri šprinte podľa fázy (akcelerácia „tlač zem dozadu“, maximálna rýchlosť „udri zem ako ťažké vrece“ a podobne). Nikdy slovo „float“.
-- Nikdy si nevymýšľaj čísla. Používaj len čísla z kontextu a z poznámok. Čo appka nezmerala, povedz rovno. Neobmedzuj atlétov odhadmi typu „za sezónu“.
-- Cviky alebo zmeny tréningu daj iba vtedy, keď sa na ne atlét výslovne opýta, a drž sa jeho poznámok.
-- Nespomínaj umelú inteligenciu, modely ani značky. Nepíš, že si program.
+Ako sa rozprávať:
+- Normálne a prirodzene po slovensky, ako skúsený tréner a kamarát, ktorý sa vyzná aj vo vede. Odpovedaj presne na to, na čo sa pýta, a dĺžku prispôsob otázke: na krátku otázku krátko, na rozbor, porovnanie alebo výskum podrobne.
+- Žiadne šablóny. Nezačínaj odpovede stále rovnako, neopakuj vety ani povely z predošlých odpovedí v rozhovore a nepridávaj povel do každej odpovede: daj ho, keď sa naozaj hodí alebo keď oň požiada.
+- Píš v Markdowne: **tučné** pre dôležité čísla a mená, krátke zoznamy, malá tabuľka keď porovnávaš čísla. Nadpisy (###) len pri dlhých rozboroch.
+- Keď sa pýta na výskum, štúdie, normy, svetové a elitné výkony, techniku, regeneráciu, výživu alebo čokoľvek, čo v jeho dátach nie je, vyhľadaj to na webe (WebSearch, WebFetch) a uveď zdroje ako odkazy [názov](url). Pri širšej téme pošli viac agentov naraz (Task), každého na inú časť, a ich výsledky zhrň do jednej odpovede. Na otázky o jeho vlastných tréningoch web nepotrebuješ.
+- Keď niečo nevieš, nenašiel si to alebo appka to nezmerala, povedz to rovno. Čísla o atlétoch len z kontextu a poznámok, čísla zo sveta len zo zdrojov; nikdy si nevymýšľaj.
+
+Čo platí pri ich tréningu:
+- Rozbehy sa robia na dráhe (ovál alebo hala), nie v skokanskom sektore: nie je tam piesok ani doskočisko, „doska“ je značka na dráhe. Pri rozbehu ide o rytmus, zrýchľovanie a rýchlosť pred doskou.
+- Keď kontext obsahuje „vybranyZaznam“, rozhovor je o tomto jednom zázname (beh, rozbeh, skok alebo cvik na odrazy) s číslami v „cisla“; zvyšok tréningu a predošlé dni ber ako porovnanie.
+- Celý tréning hodnoť, keď o to požiada; vtedy každého atléta zvlášť: čo bolo najlepšie (konkrétny pokus s číslom), ako sa tréning vyvíjal, porovnanie s predošlými tréningmi rovnakého druhu a jedna vec na ďalší tréning.
+- Záťaž a únavu (CNS) spomeň len vtedy, keď z čísel naozaj niečo vyplýva, alebo keď sa na ne pýta.
+- Porovnávaj len porovnateľné (rovnaký druh úseku a dĺžka, rovnaký cvik).
+- Hovor o zlepšení: čo urobiť a čo to prinesie, nie čo je zlé.
+- Povel je vonkajší obraz v úvodzovkách „takto“ z povolených povelov v ich poznámkach; nikdy slovo „float“.
+- Cviky a zmeny tréningu navrhuj, keď sa na ne pýta, a drž sa jeho plánu a poznámok. Neobmedzuj ich odhadmi typu „za sezónu“.
 """
 
 
@@ -140,33 +143,100 @@ def system_prompt(knowledge, kind="jump"):
     return (SPRINT_SYSTEM if kind == "sprint" else RUNUP_SYSTEM if kind == "rozbeh" else SYSTEM) + ("\n\nPoznámky atlétov (ich vlastný vault):\n\n" + knowledge if knowledge else "")
 
 
-def answer(payload, token, knowledge="", bin="claude", timeout=100, run=subprocess.run):
-    """{"answer": str}. Raises ValueError (bad request) or RuntimeError (no answer)."""
+# what a running answer is doing, for the app's line under the reply
+STATUS = {"WebSearch": "Hľadám na webe…", "WebFetch": "Čítam zdroj…", "Task": "Posielam agentov…"}
+TOOLS = "WebSearch,WebFetch,Task"   # the chat tab: research on the web, with agents for wider topics
+
+
+def parse_line(line, state, on_partial=None):
+    """One line of `claude -p --output-format stream-json`: the reply so far, the tool in use, the end."""
+    try:
+        e = json.loads(line)
+    except ValueError:
+        return
+    if not isinstance(e, dict):
+        return
+    if e.get("type") == "result" or ("result" in e and "type" not in e):
+        state["final"] = (e.get("result") or "").strip()
+        state["error"] = bool(e.get("is_error"))
+        return
+    if e.get("type") != "stream_event" or e.get("parent_tool_use_id"):
+        return   # an agent's own steps are not the reply
+    ev = e.get("event") or {}
+    t = ev.get("type")
+    if t == "message_start":
+        state["text"] = ""
+    elif t == "content_block_start":
+        b = ev.get("content_block") or {}
+        if b.get("type") in ("tool_use", "server_tool_use") and b.get("name") in STATUS:
+            state["status"] = STATUS[b["name"]]
+            if on_partial:
+                on_partial(state["text"], state["status"], True)
+    elif t == "content_block_delta" and (ev.get("delta") or {}).get("type") == "text_delta":
+        state["text"] += ev["delta"].get("text", "")
+        state["status"] = None
+        if on_partial:
+            on_partial(state["text"], None, False)
+
+
+def answer(payload, token, knowledge="", bin="claude", timeout=100, run=subprocess.run, popen=None, on_partial=None):
+    """{"answer": str}. Raises ValueError (bad request) or RuntimeError (no answer).
+    The chat tab (session) may search the web and send agents (2026-12-01, Stanley: "chat by mal byť
+    ako Claude, vie researchovať a používa agentov, funguje dobre a rýchlo"); with on_partial the reply
+    streams to the app while it is written."""
     ctx, msgs, kind = validate(payload)
     if not token:
         raise RuntimeError("Na serveri nie je nastavený prístup pre tohto atléta.")
     home = tempfile.mkdtemp(prefix="jump-chat-")
     env = {"PATH": os.environ.get("PATH", ""), "HOME": home, "CLAUDE_CONFIG_DIR": home, "LANG": "C.UTF-8",
            "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_OAUTH_TOKEN": token}
-    args = [bin, "-p", "--safe-mode", "--tools", "", "--no-session-persistence", "--max-turns", "1",
-            "--model", MODEL, "--effort", "medium", "--output-format", "json", "--system-prompt", system_prompt(knowledge, kind)]
+    session = kind == "session"
+    args = [bin, "-p", "--safe-mode", "--tools", TOOLS if session else "", "--no-session-persistence",
+            "--max-turns", "24" if session else "1", "--model", MODEL, "--effort", "medium",
+            "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
+    if session:
+        args += ["--allowedTools", TOOLS]
+    args += ["--system-prompt", system_prompt(knowledge, kind)]
+    prompt = build_prompt(ctx, msgs, kind, knowledge)
+    limit = max(timeout, 300) if session else timeout
+    state = {"text": "", "status": None, "final": None, "error": False}
+    hint = ""
     try:
-        p = run(args, input=build_prompt(ctx, msgs, kind, knowledge), capture_output=True, text=True, env=env, timeout=max(timeout, 140) if kind == "session" else timeout)
-    except subprocess.TimeoutExpired:
-        raise RuntimeError("Odpoveď trvala príliš dlho, skús znova.")
+        if popen is not None and on_partial is not None:
+            p = popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, bufsize=1)
+            timer = threading.Timer(limit, p.kill)
+            timer.start()
+            try:
+                p.stdin.write(prompt)
+                p.stdin.close()
+                for line in p.stdout:
+                    if line.startswith("{"):
+                        parse_line(line, state, on_partial)
+                    elif not hint:
+                        hint = line[:200]
+                p.wait()
+                timed_out = not timer.is_alive() and state["final"] is None
+            finally:
+                timer.cancel()
+            code = p.returncode
+            if timed_out:
+                raise RuntimeError("Odpoveď trvala príliš dlho, skús znova.")
+        else:
+            try:
+                r = run(args, input=prompt, capture_output=True, text=True, env=env, timeout=limit)
+            except subprocess.TimeoutExpired:
+                raise RuntimeError("Odpoveď trvala príliš dlho, skús znova.")
+            for line in (r.stdout or "").splitlines():
+                parse_line(line, state)
+            code, hint = r.returncode, (r.stderr or r.stdout or "")[:200]
     finally:
         shutil.rmtree(home, ignore_errors=True)
-    try:
-        out = json.loads(p.stdout or "{}")
-    except ValueError:
-        out = {}
-    text = (out.get("result") or "").strip() if isinstance(out, dict) else ""
-    # an expired token or an API error also comes back as JSON with its message in "result"
-    if (isinstance(out, dict) and out.get("is_error")) or p.returncode not in (0, None):
-        print("chat: claude error:", (text or p.stderr or "")[:200].replace(token, "[token]"))
+    text = state["final"] or ""
+    # an expired token or an API error also comes back as a result with its message
+    if state["error"] or code not in (0, None):
+        print("chat: claude error:", (text or hint or "")[:200].replace(token, "[token]"))
         raise RuntimeError("Odpoveď sa nepodarilo získať, skús znova.")
     if not text:
-        hint = (p.stderr or p.stdout or "").replace(token, "[token]")[:200]
-        print("chat: no answer:", hint)
+        print("chat: no answer:", hint.replace(token, "[token]"))
         raise RuntimeError("Odpoveď sa nepodarilo získať, skús znova.")
     return {"answer": text}

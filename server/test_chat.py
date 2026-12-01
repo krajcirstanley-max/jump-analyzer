@@ -78,6 +78,7 @@ def test_a_sprint_run_gets_the_sprint_coach():
     seen = {}
     def run(args, input, **kw):
         seen["system"] = args[args.index("--system-prompt") + 1]
+        seen["args"] = args
         seen["input"] = input
         class P: returncode = 0; stdout = '{"result": "Ako to vyzerá…"}'; stderr = ""
         return P()
@@ -103,17 +104,11 @@ def test_the_chat_keeps_the_cue_under_the_run_and_knows_the_phases():
     assert "Pod behom" not in seen["input"]
 
 
-if __name__ == "__main__":
-    for name, fn in list(globals().items()):
-        if name.startswith("test_"):
-            fn()
-            print("ok  ", name)
-
-
 def test_a_whole_training_gets_the_training_coach_and_room():
     seen = {}
     def run(args, input, **kw):
         seen["system"] = args[args.index("--system-prompt") + 1]
+        seen["args"] = args
         seen["input"] = input
         seen["timeout"] = kw.get("timeout")
         class P: returncode = 0; stdout = '{"result": "Tréning…"}'; stderr = ""
@@ -122,5 +117,35 @@ def test_a_whole_training_gets_the_training_coach_and_room():
     notes = "CNS " * 50000   # ~200 kB of notes: never on the command line (its limit is 128 kB per argument)
     out = C.answer({"session": big, "messages": [{"role": "user", "text": "Zhodnoť tréning."}]}, "tok", knowledge=notes, run=run)
     assert out == {"answer": "Tréning…"}
-    assert "CELÝ TRÉNING" in seen["system"] and "oboch" in seen["system"] and "zataz" in seen["system"] and len(seen["system"]) < 20000
+    assert "tréningový deň" in seen["system"] and "každého atléta zvlášť" in seen["system"] and "WebSearch" in seen["system"] and len(seen["system"]) < 20000
+    assert seen["args"][seen["args"].index("--tools") + 1] == C.TOOLS and "--allowedTools" in seen["args"]
     assert seen["input"].startswith("Poznámky atlétov") and notes in seen["input"] and "Kontext tréningu" in seen["input"] and seen["timeout"] >= 140
+
+
+def test_a_streamed_answer_reports_the_reply_as_it_grows():
+    lines = [
+        {"type": "stream_event", "event": {"type": "message_start"}},
+        {"type": "stream_event", "event": {"type": "content_block_start", "content_block": {"type": "tool_use", "name": "WebSearch"}}},
+        {"type": "stream_event", "parent_tool_use_id": "x", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "agent"}}},
+        {"type": "stream_event", "event": {"type": "message_start"}},
+        {"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Rekord je "}}},
+        {"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "8,95 m."}}},
+        {"type": "result", "subtype": "success", "is_error": False, "result": "Rekord je 8,95 m."},
+    ]
+    class P:
+        def __init__(self, *a, **kw):
+            import io
+            self.args = a[0]; self.stdin = io.StringIO(); self.stdout = iter(json.dumps(x) + "\n" for x in lines); self.returncode = 0
+        def wait(self): return 0
+        def kill(self): pass
+    seen = []
+    out = C.answer({"session": {"den": "x"}, "messages": [{"role": "user", "text": "Aký je rekord?"}]}, "tok", popen=P, on_partial=lambda t, s, forced: seen.append((t, s)))
+    assert out == {"answer": "Rekord je 8,95 m."}
+    assert ("", "Hľadám na webe…") in seen and seen[-1] == ("Rekord je 8,95 m.", None) and not any("agent" in t for t, _ in seen)
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("ok  ", name)

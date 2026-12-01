@@ -26,6 +26,7 @@ import { watchFolds } from './folds.js';
 import { initRecap, recapButtons } from './recap-view.js';
 import { sessionContext, fitContext } from './session-ctx.js';
 import { CLOUD_URL } from './config.js';
+import { md } from './md.js';
 import { cloudReady, getCloudToken, setCloudToken, analyzeInCloud, enableNotifications, pendingCloudJob, resumeCloudJob, warmCloud, askAboutJump, askStart, askResult } from './cloud.js';
 import { whatIf, bestAngle } from './analysis/whatif.js';
 import { jumpTimeline, hudOverlay } from './hud.js';
@@ -33,7 +34,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.49.2';
+const APP_VERSION = '0.50.0';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1834,15 +1835,22 @@ function chatSuggestions() {
   return [...s, 'Zlepšujem sa?'];
 }
 // The answer's light markdown: **bold**, the cue in „…“, paragraphs; anything else stays text.
-const md = t => esc(t).replace(/\*\*([^*]{1,80})\*\*/g, '<b>$1</b>').replace(/„([^“]{1,60})“/g, '<span class="cue">„$1“</span>').split(/\n{2,}/).map(p => `<p>${p.replace(/\n/g, '<br>')}</p>`).join('');
+// The chat reads like Claude (2026-12-01 design): answers as text with a small mark, lists, tables and
+// links rendered (md.js), the reply shown while it is written, with what it is doing (web, agents).
 function drawChat() {
   const list = $('ch-list');
-  list.innerHTML = chat.messages.map(m => `<div class="msg ${m.role === 'user' ? 'me' : 'bot'}">${m.role === 'user' ? esc(m.text) : md(m.text)}</div>`).join('')
-    + (chat.busy ? '<div class="msg bot typing"><span></span><span></span><span></span></div>' : '')
-    + (chat.error ? `<p class="banner bad">${esc(chat.error)}</p>` : '');
+  const atEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 160;
+  const count = list.querySelectorAll('.msg').length;
+  const bot = html => `<div class="msg bot"><span class="bot-av" aria-hidden="true">✦</span><div class="bot-body">${html}</div></div>`;
+  const p = chat.partial;
+  const live = !chat.busy ? '' : p?.text ? bot(`${md(p.text)}${p.status ? `<p class="thinking">${esc(p.status)}</p>` : '<span class="caret"></span>'}`)
+    : bot(`<p class="thinking">${esc(p?.status || 'Premýšľam…')}</p>`);
+  list.innerHTML = chat.messages.map(m => (m.role === 'user' ? `<div class="msg me">${esc(m.text)}</div>` : bot(md(m.text)))).join('')
+    + live + (chat.error ? `<p class="banner bad">${esc(chat.error)}</p>` : '');
   $('ch-sugg').innerHTML = chat.messages.length ? '' : chatSuggestions().map(q => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join('');
   $('ch-input').disabled = chat.busy && !chat.thread;
-  list.lastElementChild?.scrollIntoView({ block: 'end' });
+  // follow the reply only when the page is at its end or a new message came (reading higher up stays put)
+  if (atEnd || list.querySelectorAll('.msg').length !== count) list.lastElementChild?.scrollIntoView({ block: 'end' });
 }
 // The same chat about a sprint run: its 10s, steps, the foot from the side, left and right, the
 // advice and the athlete's earlier runs (sprint-view.js contextOf); kept on the run.
@@ -2000,6 +2008,7 @@ function failThread(id, msg, text) {
   const at = t.pending?.upto ?? t.messages.length;
   if (t.messages[at - 1]?.role === 'user' && at === t.messages.length) t.messages.pop(); else text = '';
   t.pending = null; t.error = msg;
+  if (chat?.id === id) chat.partial = null;
   putThread(t);
   if (chat?.id === id) { chat.messages = t.messages; chat.busy = false; chat.error = msg; if (tab === 'chat') { if (text && !$('ch-input').value) $('ch-input').value = text; drawChat(); } }
   if (tab === 'chats') drawThreads();
@@ -2014,7 +2023,14 @@ async function pollThread(id) {
       if (!t?.pending) return;
       let r;
       try { r = await askResult(t.pending.callId); } catch { r = null; }   // offline for a moment: try again
+      // the reply so far, while it is written
+      if (r?.state === 'running' && chat?.id === id && (r.partial != null || r.status)) {
+        const was = chat.partial;
+        chat.partial = { text: r.partial || '', status: r.status || null };
+        if (tab === 'chat' && (was?.text !== chat.partial.text || was?.status !== chat.partial.status)) drawChat();
+      }
       if (r?.state === 'done') {
+        if (chat?.id === id) chat.partial = null;
         t.messages.splice(t.pending.upto ?? t.messages.length, 0, { role: 'assistant', text: r.answer });
         t.pending = null; t.error = null;
         putThread(t);
@@ -2027,7 +2043,7 @@ async function pollThread(id) {
       }
       if (r?.state === 'error') return failThread(id, r.detail || 'Odpoveď sa nepodarilo získať.', t.pending.text);
       if (Date.now() - t.pending.at > 10 * 60 * 1000) return failThread(id, 'Odpoveď neprišla, opýtaj sa znova.', t.pending.text);
-      await new Promise(res => setTimeout(res, 2500));
+      await new Promise(res => setTimeout(res, chat?.id === id && tab === 'chat' ? 900 : 2500));
     }
   } finally { polling.delete(id); }
 }

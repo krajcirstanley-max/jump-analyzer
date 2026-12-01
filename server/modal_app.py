@@ -259,8 +259,9 @@ def render_recap(rid, owner):
     process_recap(rid, owner, jobs=jobs, clips_dir=CLIPS, reload_clips=clips.reload, commit_clips=clips.commit, music_dir=MUSIC)
 
 
-@app.function(image=chat_image, region="eu", cpu=1.0, memory=2048, secrets=[claude_secret], volumes={KNOW: knowledge}, timeout=150, scaledown_window=600)
+@app.function(image=chat_image, region="eu", cpu=1.0, memory=2048, secrets=[claude_secret], volumes={KNOW: knowledge}, timeout=360, scaledown_window=600)
 def ask(owner, payload):
+    import subprocess
     from chat import answer
     from worker import claude_token_for
 
@@ -272,7 +273,27 @@ def ask(owner, payload):
     k = Path(KNOW) / name
     if not k.exists():
         k = Path("/app/server") / name
-    return answer(payload, claude_token_for(owner, os.environ.get("JUMP_CLAUDE_TOKENS")), k.read_text() if k.exists() else "")
+    # the reply as it is written, for the app to show while it waits (2026-12-01: "funguje rýchlo"),
+    # at most ~2 writes a second; a tool starting is written at once
+    cid = modal.current_function_call_id()
+    last = [0.0]
+    def partial(text, status, forced):
+        now = time.time()
+        if not cid or (not forced and now - last[0] < 0.5):
+            return
+        last[0] = now
+        try:
+            jobs[f"chatp:{cid}"] = {"text": text[-8000:], "status": status, "at": now}
+        except Exception as e:
+            print("chat partial write failed:", repr(e)[:120])
+    try:
+        return answer(payload, claude_token_for(owner, os.environ.get("JUMP_CLAUDE_TOKENS")), k.read_text() if k.exists() else "",
+                      popen=subprocess.Popen, on_partial=partial)
+    finally:
+        try:
+            jobs.pop(f"chatp:{cid}", None)
+        except Exception:
+            pass
 
 
 @app.function(
@@ -310,7 +331,8 @@ def web():
         try:
             out = modal.FunctionCall.from_id(cid).get(timeout=0)
         except (TimeoutError, modal.exception.TimeoutError):
-            return {"state": "running"}
+            p = jobs.get(f"chatp:{cid}")   # the reply so far and what it is doing
+            return {"state": "running", **({"partial": p.get("text") or "", "status": p.get("status")} if isinstance(p, dict) else {})}
         except modal.exception.OutputExpiredError:
             return {"state": "error", "detail": "Odpoveď na serveri vypršala, opýtaj sa znova."}
         except Exception as e:

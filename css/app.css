@@ -1012,3 +1012,33 @@ details.sp-fold[open] > summary::after, details.fl-fold[open] > summary::after {
 .rsi-notes { margin-top: 8px; }
 .rsi-notes .note { margin-top: 4px; }
 #rsi .sp-ask { margin-top: 12px; }
+/* Chat (2026-12-01 design): answers as text like Claude, the question as a soft bubble, the reply
+   while it is written, a pill field with a round send button */
+#view-chat .ch-head b { font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
+#view-chat .ch-ctx { background: var(--soft); border: 0; color: #555; }
+.ch-list { gap: 18px; padding-top: 16px; }
+.msg { font-size: 15.5px; line-height: 1.5; }
+.msg.me { max-width: 82%; background: var(--soft); color: var(--text); border-radius: 18px; border-bottom-right-radius: 6px; padding: 10px 14px; }
+.msg.bot { max-width: 100%; align-self: stretch; display: flex; gap: 10px; background: transparent; border: 0; padding: 0; }
+.bot-av { flex: none; width: 26px; height: 26px; margin-top: 1px; border-radius: 13px; background: var(--accent-bg); color: var(--accent); display: flex; align-items: center; justify-content: center; font-size: 13px; }
+.bot-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.bot-body p { margin: 0 0 10px; } .bot-body > :last-child { margin-bottom: 0; }
+.bot-body h4 { margin: 14px 0 6px; font-size: 15.5px; font-weight: 750; }
+.bot-body ul, .bot-body ol { margin: 0 0 10px; padding-left: 22px; }
+.bot-body li { margin: 3px 0; }
+.bot-body a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; font-weight: 600; }
+.bot-body code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13.5px; background: var(--soft); padding: 1px 5px; border-radius: 5px; }
+.md-table { overflow-x: auto; margin: 0 0 10px; }
+.md-table table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.md-table th, .md-table td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.md-table th { font-weight: 700; color: #555; }
+.thinking { margin: 0; color: #6b6b6b; font-weight: 600; background: linear-gradient(90deg, #8a8a8a 0%, #d0d0d0 50%, #8a8a8a 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: shimmer 1.6s linear infinite; }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.caret { display: inline-block; width: 8px; height: 16px; margin-left: 2px; vertical-align: -2px; border-radius: 2px; background: var(--accent); animation: blink 1s infinite; }
+@media (prefers-reduced-motion: reduce) { .thinking, .caret { animation: none; } }
+.sugg { gap: 8px; }
+.sugg button { background: var(--soft); border: 0; padding: 9px 14px; font-size: 14px; font-weight: 600; text-align: left; }
+.ch-in { padding: 10px 0; }
+.ch-in input { min-height: 48px; border-radius: 24px; border: 1.5px solid var(--line); padding: 0 18px; background: #fff; }
+.ch-in input:focus { outline: none; border-color: var(--text); }
+.ch-in button { width: 48px; height: 48px; background: var(--text); font-size: 20px; font-weight: 700; }
