@@ -261,7 +261,7 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
         // standing start's first move. A 13 s clip becomes 2-4 s. Heard later or not at all: whole.
         const cut = cutWindow(job);
         if (cut) {
-          const t = await trimRange(job.raw, cut.from, cut.to);
+          const t = await trimRange(job.raw, cut.from, cut.to, undefined, file.lastModified);
           if (t) { file = t.file; job.cut = t.from; }
         }
         let onServer;

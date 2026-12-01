@@ -265,6 +265,12 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
   };
   // A list kept to 200; the clips of records that fall off go too.
   const put = (a, list) => { const keep = list.slice(-200); for (const r of list.slice(0, list.length - keep.length)) if (r.hasClip) dropClip?.(r.id); save(a, keep); };
+  // Two drop jumps of 1 Dec got the analysis time (18:25, 19:00) over their filming time; the clips'
+  // own creation dates say 14:36:24 and 14:35:41. Put back once.
+  for (const [id, at] of [['rsi1796145403172', '2026-12-01T13:36:24.000Z'], ['rsi1796147987675', '2026-12-01T13:35:41.000Z']]) {
+    const list = load('stanley'), r = list.find(x => x.id === id);
+    if (r && r.at !== at && Date.parse(r.at) > Date.parse('2026-12-01T17:00:00Z')) { r.at = at; list.sort((x, y) => String(x.at).localeCompare(String(y.at))); save('stanley', list); }
+  }
   const patch = (a, id, f) => { const list = load(a), x = list.find(r => r.id === id); if (x) { f(x); save(a, list); } return x; };
 
   // The open record's video in the app's own player (the one the jumps use: frames decoded onto a
@@ -474,7 +480,7 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
         if (box && x) box.innerHTML = pendingSteps(x);
       };
       cutStage(0);
-      const t = await trimJump(file.nativePath, undefined, cutStage);
+      const t = await trimJump(file.nativePath, undefined, cutStage, file.lastModified);
       // not cut (short clip, a series, or the cut failed): the whole clip is the one to watch
       if (!t) Promise.resolve(saving.get(pid)).then(() => saveClip?.(pid, file)).catch(() => {});
       if (t) {
@@ -483,7 +489,7 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
         // every 4 frames, for smooth scrubbing) is written now beside the upload instead of before it
         // (2026-12-01: the cut itself became a fast copy of the filmed frames).
         const src = full.nativePath, a = t.from, b = t.to;
-        viewP = trimRange(src, a, b).then(async v => {
+        viewP = trimRange(src, a, b, undefined, full.lastModified).then(async v => {
           if (!v || usedFull) return;
           await saving.get(pid);
           if (current?.rec.id === pid) drop();
@@ -503,7 +509,9 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
       // the numbers as soon as they exist (2026-11-18); the drill's name follows in the final result
       const early = ({ result }) => {
         if (!result?.naming || !(result.jumps?.length || result.standing?.length)) return;
-        const x = patch(pwho, pid, r => Object.assign(r, record(result, file), { id: pid, pending: false, naming: true, error: null, algo: RSI_ALGO }));
+        // the time stays the filming time (2026-12-01: the first numbers wrote the analysis time over it,
+        // "má tam byť čas videa, nie 19:00")
+        const x = patch(pwho, pid, r => Object.assign(r, record(result, file), { id: pid, at: r.at, pending: false, naming: true, error: null, algo: RSI_ALGO }));
         if (x && current?.rec.id === pid) show(x, pwho);
       };
       const cloud = f => analyzeInCloud(f, {

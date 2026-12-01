@@ -35,7 +35,8 @@ export async function pickOriginals(cap = globalThis.Capacitor) {
 // The drop jump alone from a clip over 3.5 s (SprintCamera.trimJump): only standing still is cut,
 // written like the watching copy, so it is uploaded, kept and played as the clip. null when the
 // clip is short or the phone can't cut it.
-export async function trimJump(path, cap = globalThis.Capacitor, onProgress = null) {
+// stamp: the filming time the cut keeps as its lastModified (the record's time and dedupe read it)
+export async function trimJump(path, cap = globalThis.Capacitor, onProgress = null, stamp = Date.now()) {
   if (!path || !cap?.isNativePlatform?.() || !cap.nativePromise) return null;
   let sub = null;
   try {
@@ -44,18 +45,18 @@ export async function trimJump(path, cap = globalThis.Capacitor, onProgress = nu
     if (!r?.trimmed) return null;
     const blob = await (await fetch(cap.convertFileSrc(r.path))).blob();
     // a copy of the filmed frames since 2026-12-01 (passthrough), so a QuickTime file like the original
-    return { file: new File([blob], 'rsi.mov', { type: 'video/quicktime' }), from: r.from, to: r.to, dur: r.dur };
+    return { file: new File([blob], 'rsi.mov', { type: 'video/quicktime', lastModified: stamp }), from: r.from, to: r.to, dur: r.dur };
   } catch (e) { console.warn('trim failed', e); return null; }
   finally { try { sub?.remove?.(); } catch { /* gone */ } }
 }
 
 // A stretch of a clip by time, in s (SprintCamera.trimRange), written like the watching copy. The
 // first frame kept is the first one at or after `from`, so times in the cut clip are `from` less.
-export async function trimRange(path, from, to, cap = globalThis.Capacitor) {
+export async function trimRange(path, from, to, cap = globalThis.Capacitor, stamp = Date.now()) {
   if (!path || !cap?.isNativePlatform?.() || !cap.nativePromise) return null;
   try {
     const r = await cap.nativePromise('SprintCamera', 'trimRange', { path, from, to });
     const blob = await (await fetch(cap.convertFileSrc(r.path))).blob();
-    return { file: withPath(new File([blob], 'cut.mp4', { type: 'video/mp4' }), r.path), from: r.from, to: r.to };
+    return { file: withPath(new File([blob], 'cut.mp4', { type: 'video/mp4', lastModified: stamp }), r.path), from: r.from, to: r.to };
   } catch (e) { console.warn('trim failed', e); return null; }
 }
