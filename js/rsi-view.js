@@ -479,7 +479,7 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
       const x = patch(w, dup.id, r => { r.uploads = (r.uploads ?? 1) + 1; r.pending = true; r.error = null; r.stage = stage; r.hasClip = false; });
       if (saveClip) saving.set(dup.id, saveClip(dup.id, file, opts).then(() => { const y = patch(w, dup.id, r => { r.hasClip = true; }); if (y && current?.rec.id === dup.id) show(y, w); }).catch(() => {}));
       if (!quiet || !current) show(x, w);
-      onDone({ rec: x, who: w });
+      onDone({ rec: x, who: w }, quiet ? { quiet: true } : undefined);
       return { id: dup.id, who: w };
     }
     lastPid = Math.max(Date.now(), lastPid + 1);
@@ -490,7 +490,7 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     if (saveClip) saving.set(pid, saveClip(pid, file, opts).then(() => { const x = patch(pwho, pid, r => { r.hasClip = true; }); if (x && current?.rec.id === pid) show(x, pwho); }).catch(() => {}));
     // a later clip of several picked at once waits in the list: the screen keeps the one being watched
     if (!quiet || !current) show(pend, pwho);
-    onDone({ rec: pend, who: pwho });   // opens the screen now: the video first
+    onDone({ rec: pend, who: pwho }, quiet ? { quiet: true } : undefined);   // opens the screen now: the video first
     return { id: pid, who: pwho };
   }
 
@@ -615,16 +615,47 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
       busy = false; $('rsi-pick').classList.remove('disabled');
     }
   }
+  // Several clips picked at once (2026-12-01, Stanley: "nech vidím všetky videá v zozname v poradí
+  // ... a nech sa robia jeden po druhom, lebo potom to skáče hore dole"): every clip is listed at once
+  // with its video, oldest filmed first, the rest "Čaká na rozbor"; they are read one after another in
+  // that order. picked: Files, or the picker's { path, name, recordedAt } (read again at their turn,
+  // so a whole training is never in memory at once). The first clip's screen opens.
+  const filmedAt = f => (f instanceof File ? f.lastModified : Number(f?.recordedAt)) || 0;
+  async function readPicked(f) {
+    if (f instanceof File) return f;
+    try {
+      const blob = await (await fetch(globalThis.Capacitor.convertFileSrc(f.path))).blob();
+      return withPath(new File([blob], f.name || `video-${Date.now()}.mov`, { type: blob.type || 'video/quicktime', lastModified: f.recordedAt || Date.now() }), f.path);
+    } catch { return null; }
+  }
+  let queued = Promise.resolve();
+  function enqueue(picked) {
+    const list = [...(picked ?? [])].sort((a, b) => filmedAt(a) - filmedAt(b));
+    const run = queued.then(async () => {
+      const jobs = [];
+      for (const [k, f] of list.entries()) {
+        const file = await readPicked(f);
+        if (!file) continue;
+        jobs.push({ f, file: k === 0 ? file : null, pre: addPending(file, getAthlete().id, jobs.length ? 'Čaká na rozbor' : 'Nahrávam video', jobs.length > 0) });
+      }
+      for (const [k, job] of jobs.entries()) {
+        while (busy) await new Promise(r => setTimeout(r, 500));
+        const file = job.file ?? await readPicked(job.f);
+        if (!file) { const x = patch(job.pre.who, job.pre.id, r => { r.error = 'Video sa nepodarilo otvoriť.'; r.stage = null; }); if (x && current?.rec.id === job.pre.id) show(x, job.pre.who); continue; }
+        job.file = null;
+        await analyze(file, null, null, k > 0, job.pre).catch(() => {});
+      }
+    });
+    queued = run.catch(() => {});
+    return run;
+  }
   // on the phone the button opens Photos for the original files (the input's copy would be 30 fps)
   $('rsi-pick').addEventListener('click', async e => {
     if (!globalThis.Capacitor?.isNativePlatform?.() || $('rsi-pick').classList.contains('disabled')) return;
     e.preventDefault();
     let files;
     try { files = await pickOriginals(); } catch (err) { return alert(`Galériu sa nepodarilo otvoriť: ${err?.message ?? err}`); }
-    for (const [k, f] of (files ?? []).entries()) {
-      while (busy) await new Promise(r => setTimeout(r, 500));
-      await analyze(f, null, null, k > 0);
-    }
+    await enqueue(files ?? []);
   });
   $('rsi-file').addEventListener('change', e => {
     const file = e.target.files?.[0]; e.target.value = '';
@@ -657,7 +688,7 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     cam.on('saved', d => { if (d.mode === 'rsi') { const prog = $('rsi-progress'); prog.classList.remove('hidden'); prog.textContent = d.message ?? ''; onProgress(d.message ?? ''); } });
   }
   // localhost only: lets a developer render a stored result without a server run
-  if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__rsiShow = (rec, who = getAthlete().id) => { show(rec, who); renderHistory(); };
+  if (['localhost', '127.0.0.1'].includes(location.hostname)) { window.__rsiShow = (rec, who = getAthlete().id) => { show(rec, who); renderHistory(); }; window.__rsiEnqueue = enqueue; }
   const film = () => cam?.open({ fps: 240, mode: 'rsi', freelap: false }).catch(err => alert(`Kameru sa nepodarilo otvoriť: ${err?.message ?? err}`));
   // A clip left pending by a closed app has no upload behind it any more: say so, keep the video.
   for (const a of Object.keys(athletes)) {
@@ -667,7 +698,7 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
   }
   return {
     shown() { renderHistory(); },
-    film, analyze, busy: () => busy,
+    film, analyze, enqueue, busy: () => busy,
     records: () => Object.keys(athletes).flatMap(a => load(a).map(rec => ({ rec, who: a }))),
     open(id, who) { const rec = load(who).find(r => r.id === id); if (rec) show(rec, who); },
     // a swiped row's Vymazať (app.js)

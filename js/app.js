@@ -33,7 +33,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.48.16';
+const APP_VERSION = '0.48.17';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1511,6 +1511,10 @@ async function pickBatch() {
   try { files = (await globalThis.Capacitor.nativePromise('SprintCamera', 'pickVideo', { limit: 0 }))?.files ?? []; }
   catch (err) { return alert(`Galériu sa nepodarilo otvoriť: ${err?.message ?? err}`); }
   const picked = kind;   // the switch can change while the clips wait their turn
+  // in the order they were filmed (2026-12-01, Stanley: the list jumped up and down)
+  files.sort((a, b) => (Number(a.recordedAt) || 0) - (Number(b.recordedAt) || 0));
+  // drop jumps: all listed at once and read one after another (rsi-view enqueue)
+  if (picked === 'rsi') return void await rsiView.enqueue(files);
   const pickedFor = athlete, rest = [];
   for (const [k, f] of files.entries()) {
     // background jumps are read one by one when listed, not all into memory here
