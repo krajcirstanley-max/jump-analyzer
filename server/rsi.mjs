@@ -222,9 +222,11 @@ export async function analyzeRsiClip(engine, { clip, sex = 'male', height = null
       // A drop off the box that the timing shows (stand, 0.06-0.23 s down, rebound, flight) wins over
       // a name without a box: filmed low, Claude saw legs and called Stanley's drop jump a pogo and
       // Miška's a row of hops (2026-11-17).
+      // (rsi.kind is a drop jump only with three rebounds at most: a row of them is hops, named by Claude)
       const dropSeen = String(rsi.kind).startsWith('drop_jump') && !String(named?.exercise ?? '').startsWith('drop_jump');
-      const exercise = dropSeen || (named?.exercise === 'other' && rsi.jumps.length >= 3) ? rsi.kind : named?.exercise ?? rsi.kind;
-      const usesBox = dropSeen || (named?.box ?? Boolean(rsi.boxEstCm));
+      const named4 = String(named?.exercise ?? '').startsWith('drop_jump') && rsi.jumps.length >= 4 ? null : named?.exercise;
+      const exercise = dropSeen || (named4 === 'other' && rsi.jumps.length >= 3) ? rsi.kind : named4 ?? rsi.kind;
+      const usesBox = dropSeen || (named?.box ?? (Boolean(rsi.boxEstCm) && rsi.jumps.length <= 3));
       // The box height read off the video (printed label or estimate), in cm, unless the app sent one.
       // Only a printed height counts: Claude's estimates of the same 30 cm box ran from 15 to 45 cm
       // (2026-11-17), so without a label the app asks once and remembers the athlete's box.

@@ -282,6 +282,14 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
   };
   // A list kept to 200; the clips of records that fall off go too.
   const put = (a, list) => { const keep = list.slice(-200); for (const r of list.slice(0, list.length - keep.length)) if (r.hasClip) dropClip?.(r.id); save(a, keep); };
+  // Rows of 4+ rebounds saved as drop jumps (24 Nov: 11 rebounds on the track, no box; a panning phone
+  // made the first stand look like a box): repeated hops, and no box height asked. Once, on start.
+  for (const a of Object.keys(athletes)) {
+    const list = load(a);
+    let changed = false;
+    for (const r of list) if (String(r.exercise ?? '').startsWith('drop_jump') && (r.jumps?.length ?? 0) >= 4) { r.exercise = 'repeated_hops'; r.askBox = false; r.boxEstCm = null; changed = true; }
+    if (changed) save(a, list);
+  }
   // Two drop jumps of 1 Dec got the analysis time (18:25, 19:00) over their filming time; the clips'
   // own creation dates say 14:36:24 and 14:35:41. Put back once.
   for (const [id, at] of [['rsi1796145403172', '2026-12-01T13:36:24.000Z'], ['rsi1796147987675', '2026-12-01T13:35:41.000Z']]) {

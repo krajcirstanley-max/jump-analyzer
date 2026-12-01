@@ -543,7 +543,10 @@ export function rsiAnalysis(result, ts, { sex = 'male', height = null, boxCm = n
     return { error: 'Toto vyzerá ako rozbeh alebo skok do diaľky, nie skok na mieste. Skok do diaľky patrí pod Skok, beh pod Šprint.', running: true };
   }
   const singleLeg = jumps.length && jumps.every(j => j.feet.length === 1);
-  const kind = startsOnBox && jumps.length ? (singleLeg ? 'drop_jump_single' : 'drop_jump')
+  // A drop jump is one rebound off the box (a few at most): 11 rebounds in a row on the track were
+  // named drop jumps because a phone panning with the athlete made her first stand look like a 74 cm
+  // box (Miška and Stanley, 24 Nov; Stanley 1 Dec: "toto sa nevolá drop jump").
+  const kind = startsOnBox && jumps.length && jumps.length <= 3 ? (singleLeg ? 'drop_jump_single' : 'drop_jump')
     : jumps.length >= 3 ? 'repeated_hops'
     : standing.length ? 'cmj' : jumps.length ? 'hops' : 'unknown';
   const best = jumps.reduce((b, j) => (!b || j.rsi > b.rsi ? j : b), null);
