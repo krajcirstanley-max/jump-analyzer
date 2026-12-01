@@ -762,7 +762,6 @@ final class RecorderViewController: UIViewController, AVCaptureFileOutputRecordi
     private var late: (start: CFTimeInterval, stop: CFTimeInterval, runs: [SprintRun])?
     private let grace = 3.0
     private var ticker: Timer?
-    private var held: UIDeviceOrientation = .portrait   // how the phone is held (the screen stays portrait)
 
     private let topBar = UIView(), bottomBar = UIView()
     private let shutter = ShutterButton()
@@ -926,25 +925,13 @@ final class RecorderViewController: UIViewController, AVCaptureFileOutputRecordi
     }
 
     @objc private func turned() {
-        let o = UIDevice.current.orientation
-        guard !output.isRecording, o == .portrait || o == .landscapeLeft || o == .landscapeRight else { return }
-        held = o
-        let angle: CGFloat = o == .landscapeLeft ? .pi / 2 : o == .landscapeRight ? -.pi / 2 : 0
-        UIView.animate(withDuration: 0.25) {
-            for v in [self.closeButton, self.badge, self.freelapLabel, self.overlayView, self.toast] as [UIView] {
-                v.transform = CGAffineTransform(rotationAngle: angle)
-            }
-        }
+        // Everything is filmed upright (2026-12-01, Stanley: "my chceme točiť na výšku všetko"): the
+        // controls no longer turn with the phone, and the clip is always portrait (recordingOrientation).
     }
 
-    /// The video's orientation follows how the phone is held when recording starts.
-    private func recordingOrientation() -> AVCaptureVideoOrientation {
-        switch held {
-        case .landscapeLeft: return .landscapeRight
-        case .landscapeRight: return .landscapeLeft
-        default: return .portrait
-        }
-    }
+    /// Always portrait (2026-12-01, Stanley: "my chceme točiť na výšku všetko"). Before, the clip took the
+    /// way the phone was held at the press, so a phone tilted sideways at that moment saved a landscape clip.
+    private func recordingOrientation() -> AVCaptureVideoOrientation { .portrait }
 
     // The back wide camera at 1080p and the asked frame rate (or the best it reaches).
     private func configure() {
