@@ -1046,3 +1046,7 @@ details.sp-fold[open] > summary::after, details.fl-fold[open] > summary::after {
 .day-best.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .db-cell b .db-u { display: inline; font-size: 13px; font-weight: 600; color: #6b6b6b; }
 .db-cell small.db-up { color: #1f7a4d; font-weight: 700; }
+/* a day tile that opens its clip: a real button that looks like the tile */
+button.db-cell { border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; touch-action: manipulation; position: relative; }
+button.db-cell::after { content: '›'; position: absolute; right: 10px; top: 8px; color: #8a8a8a; font-size: 17px; }
+button.db-cell:active { transform: scale(.98); }

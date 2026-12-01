@@ -111,7 +111,7 @@ function dayBestHtml(all, athletes, kind) {
     const of = mine.filter(it => shownKind(it) === kind);
     const pool = of.length ? of : mine;
     const best = bestFirst(pool)[0];
-    return `<div class="db-cell who-${esc(id)}"><span>${esc(a.name)}</span><b>${esc(best.value)}</b><small>najlepšie · ${esc(best.valueSub || LABEL[shownKind(best)])}</small></div>`;
+    return `<button class="db-cell db-link who-${esc(id)}" data-item="${esc(best.kind)}" data-id="${esc(best.id)}" data-who="${esc(best.who ?? '')}"><span>${esc(a.name)}</span><b>${esc(best.value)}</b><small>najlepšie · ${esc(best.valueSub || LABEL[shownKind(best)])}</small></button>`;
   }).filter(Boolean);
   if (!cells.length) return '';
   return `<div class="day-best">${cells.join('')}<div class="db-cell"><span>Spolu</span><b>${all.length}</b><small>${all.length === 1 ? 'video' : all.length < 5 ? 'videá' : 'videí'}</small></div></div>`;
@@ -122,7 +122,9 @@ function myDayHtml(who, athletes, mine, stats, day) {
   const tiles = (stats?.(who, day) ?? []).filter(t => t && t.value != null);
   const n = mine.length;
   // a tile against last time: green when better, grey otherwise (what improved is what gets named)
-  const cells = [...tiles.map(t => `<div class="db-cell who-${esc(who)}"><span>${esc(t.label)}</span><b>${esc(t.value)}${t.unit ? `<small class="db-u"> ${esc(t.unit)}</small>` : ''}</b>${t.prev ? `<small class="${t.better ? 'db-up' : ''}">${t.better ? '▲ ' : ''}minule ${esc(t.prev)}</small>` : t.sub ? `<small>${esc(t.sub)}</small>` : ''}</div>`),
+  // a tile with its clip opens it (the list's own tap handler reads data-item / data-id / data-who)
+  const tag = t => (t.open ? `button class="db-cell db-link who-${esc(who)}" data-item="${esc(t.open.item)}" data-id="${esc(t.open.id)}" data-who="${esc(t.open.who ?? '')}"` : `div class="db-cell who-${esc(who)}"`);
+  const cells = [...tiles.map(t => `<${tag(t)}><span>${esc(t.label)}</span><b>${esc(t.value)}${t.unit ? `<small class="db-u"> ${esc(t.unit)}</small>` : ''}</b>${t.prev ? `<small class="${t.better ? 'db-up' : ''}">${t.better ? '▲ ' : ''}minule ${esc(t.prev)}</small>` : t.sub ? `<small>${esc(t.sub)}</small>` : ''}</${t.open ? 'button' : 'div'}>`),
     `<div class="db-cell"><span>Videá</span><b>${n}</b><small>${esc(athletes?.[who]?.name ?? '')}${day === dayKey(Date.now()) ? ' dnes' : ''}</small></div>`];
   return `<div class="day-best${cells.length === 4 ? ' four' : ''}">${cells.join('')}</div>`;
 }

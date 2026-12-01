@@ -34,7 +34,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.50.2';
+const APP_VERSION = '0.50.3';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1235,36 +1235,43 @@ function dayStats(who, items, day) {
   const n2s = (x, dp = 2) => (Number.isFinite(x) ? x.toFixed(dp).replace('.', ',') : null);
   const short = d => { const [, m, dd] = d.split('-'); return `${+dd}. ${+m}.`; };
   const modes = new Map(sprintView.records().filter(r => r.mode && r.runKey).map(r => [r.runKey, r.mode]));
+  // a Freelap run's video, when one was filmed with it
+  const videoOf = r => { const id = r && sprintOfRun(r.key); return id ? { item: 'sprint', id, who } : null; };
   // one day's numbers: { label, v, value, unit, lower } (lower: a smaller number is better)
   const on = d => {
     if (kind === 'rsi') {
       // the real rebounds: a slow (over 250 ms) or impossible (under 80 ms) contact is no rebound
-      const js = rsiView.records().filter(x => x.who === who && dk(x.rec.at) === d).flatMap(x => x.rec.jumps ?? []).filter(j => j.contactMs >= 80 && !j.slow);
+      const js = rsiView.records().filter(x => x.who === who && dk(x.rec.at) === d).flatMap(x => (x.rec.jumps ?? []).map(j => ({ ...j, rid: x.rec.id }))).filter(j => j.contactMs >= 80 && !j.slow);
       if (!js.length) return [];
-      const best = js.reduce((a, b) => (b.rsi > a.rsi ? b : a)), c = Math.min(...js.map(j => j.contactMs)), h = Math.max(...js.map(j => j.heightCm));
-      return [{ label: 'Najlepšie RSI', v: best.rsi, value: n2s(best.rsi), sub: `zem ${best.contactMs} ms` },
-        { label: 'Najkratšia zem', v: c, value: String(c), unit: 'ms', lower: true },
-        { label: 'Najvyšší odraz', v: h, value: n2s(h, 1), unit: 'cm' }];
+      // each tile opens the clip it comes from (2026-12-01, Stanley: "keď kliknem na dlaždicu, nech otvorí dané video")
+      const top = f => js.reduce((a, b) => (f(b, a) ? b : a)), go = j => ({ item: 'rsi', id: j.rid, who });
+      const best = top((b, a) => b.rsi > a.rsi), cj = top((b, a) => b.contactMs < a.contactMs), hj = top((b, a) => b.heightCm > a.heightCm);
+      return [{ label: 'Najlepšie RSI', v: best.rsi, value: n2s(best.rsi), sub: `zem ${best.contactMs} ms`, open: go(best) },
+        { label: 'Najkratšia zem', v: cj.contactMs, value: String(cj.contactMs), unit: 'ms', lower: true, open: go(cj) },
+        { label: 'Najvyšší odraz', v: hj.heightCm, value: n2s(hj.heightCm, 1), unit: 'cm', open: go(hj) }];
     }
     if (kind === 'sprint' || kind === 'rozbeh') {
       const runs = freelapView.runs().filter(r => r.who === who && dk(r.at) === d && r.legs?.length);
       const of = m => runs.filter(r => (modes.get(r.key) ?? modeOfRun(r)) === m);
       if (kind === 'sprint') {
         const fly = of('fly').filter(r => r.legs.length >= 2), acc = of('accel').filter(r => r.legs.length >= 2);
-        const f = fly.length ? Math.min(...fly.flatMap(r => r.legs)) : null, a = acc.length ? Math.min(...acc.map(r => r.legs[0])) : null;
-        return [f != null ? { label: 'Letmá 10 m', v: f, value: n2s(f), unit: 's', lower: true } : null, a != null ? { label: '0–10 m', v: a, value: n2s(a), unit: 's', lower: true } : null].filter(Boolean);
+        const fr = fly.length ? fly.reduce((x, y) => (Math.min(...y.legs) < Math.min(...x.legs) ? y : x)) : null, ar = acc.length ? acc.reduce((x, y) => (y.legs[0] < x.legs[0] ? y : x)) : null;
+        const f = fr ? Math.min(...fr.legs) : null, a = ar ? ar.legs[0] : null;
+        return [f != null ? { label: 'Letmá 10 m', v: f, value: n2s(f), unit: 's', lower: true, open: videoOf(fr) } : null, a != null ? { label: '0–10 m', v: a, value: n2s(a), unit: 's', lower: true, open: videoOf(ar) } : null].filter(Boolean);
       }
       const ups = of('rozbeh');
       const s1 = r => (r.legs.length >= 3 ? r.legs.at(-1) + r.legs.at(-2) : r.legs.at(-1)), s2 = r => (r.legs.length >= 3 ? r.legs.at(-3) : r.legs.length === 2 ? r.legs[0] : null);
-      const a = ups.map(s2).filter(Number.isFinite), b = ups.map(s1).filter(Number.isFinite);
-      return [a.length ? { label: '21–11 m', v: Math.min(...a), value: n2s(Math.min(...a)), unit: 's', lower: true } : null,
-        b.length ? { label: '11–1 m', v: Math.min(...b), value: n2s(Math.min(...b)), unit: 's', lower: true } : null].filter(Boolean);
+      const pick = f => { const ok = ups.filter(r => Number.isFinite(f(r))); return ok.length ? ok.reduce((x, y) => (f(y) < f(x) ? y : x)) : null; };
+      const ra = pick(s2), rb = pick(s1);
+      return [ra ? { label: '21–11 m', v: s2(ra), value: n2s(s2(ra)), unit: 's', lower: true, open: videoOf(ra) } : null,
+        rb ? { label: '11–1 m', v: s1(rb), value: n2s(s1(rb)), unit: 's', lower: true, open: videoOf(rb) } : null].filter(Boolean);
     }
     const jumps = items.filter(it => it.kind === 'skok' && it.who === who && dk(it.at) === d && !it.pending);
-    const scores = jumps.map(it => parseFloat(String(it.value).replace(',', '.'))).filter(Number.isFinite);
-    const tapes = jumps.map(it => (/^\d/.test(it.valueSub ?? '') ? parseFloat(it.valueSub.replace(',', '.')) : NaN)).filter(Number.isFinite);
-    return [scores.length ? { label: 'Najlepšie skóre', v: Math.max(...scores), value: String(Math.max(...scores)) } : null,
-      tapes.length ? { label: 'Najdlhší skok', v: Math.max(...tapes), value: n2s(Math.max(...tapes)), unit: 'm' } : null].filter(Boolean);
+    const sc = it => parseFloat(String(it.value).replace(',', '.')), tp = it => (/^\d/.test(it.valueSub ?? '') ? parseFloat(it.valueSub.replace(',', '.')) : NaN);
+    const pick = f => { const ok = jumps.filter(it => Number.isFinite(f(it))); return ok.length ? ok.reduce((x, y) => (f(y) > f(x) ? y : x)) : null; };
+    const js = pick(sc), jt = pick(tp);
+    return [js ? { label: 'Najlepšie skóre', v: sc(js), value: String(sc(js)), open: { item: 'skok', id: js.id, who } } : null,
+      jt ? { label: 'Najdlhší skok', v: tp(jt), value: n2s(tp(jt)), unit: 'm', open: { item: 'skok', id: jt.id, who } } : null].filter(Boolean);
   };
   const cur = on(day);
   // last time: the day before this one with numbers of the same kind (2026-12-01: "čo by bolo ešte lepšie")
