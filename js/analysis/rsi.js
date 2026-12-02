@@ -796,3 +796,30 @@ export function phoneFollows(camera, events, W, H) {
   }
   return false;
 }
+
+// Rebounds no body makes (2 Dec 2026, Stanley: "dnes extrémne nepresne"): a hurdle hop with 2.2 s
+// of flight and RSI 72, pogo contacts of 75 ms, 1.2-1.35 s flights where a contact between two hops
+// was missed. A missed or merged edge is left out of the numbers rather than shown as a record:
+// - contact under 100 ms (Miška's real pogo contacts that day 145-165 ms, Stanley's 170-190 ms);
+// - flight over 800 ms (78 cm of rise on a rebound; their real hurdle hops 560-640 ms);
+// - in a row of rebounds (not a drop jump), against the row's own rhythm (median of the plausible
+//   ones, 3 or more; hand-read hurdle hops have real 470-550 ms contacts, so no fixed contact cap): a flight 1.5x the usual (a contact missed inside it),
+//   under 0.6x (a toe-off found late or a touchdown early), or a contact twice the usual.
+export function screenRsi(jumps, exercise = '') {
+  const drop = String(exercise ?? '').startsWith('drop_jump');
+  const sure = (jumps ?? []).filter(j => j.contactMs >= 100 && j.flightMs <= 800);
+  const med = a => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+  let kept = sure;
+  if (!drop && sure.length >= 3) {
+    const F = med(sure.map(j => j.flightMs)), C = med(sure.map(j => j.contactMs));
+    kept = sure.filter(j => j.flightMs <= 1.5 * F && j.flightMs >= 0.6 * F && j.contactMs <= 2 * C);
+  }
+  return { jumps: kept, unread: (jumps?.length ?? 0) - kept.length };
+}
+// best and the mean of the best five, as rsiAnalysis gives them, over the screened rebounds
+export function bestOfJumps(jumps) {
+  const best = jumps.reduce((b, j) => (!b || j.rsi > b.rsi ? j : b), null);
+  const top5 = jumps.length >= 5 ? [...jumps].sort((a, b) => b.rsi - a.rsi).slice(0, 5) : null;
+  const best5 = top5 && { rsi: top5.reduce((a, j) => a + j.rsi, 0) / 5, ri: top5.reduce((a, j) => a + j.ri, 0) / 5, contactMs: top5.reduce((a, j) => a + j.contactMs, 0) / 5 };
+  return { best, best5 };
+}

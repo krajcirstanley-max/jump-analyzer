@@ -8,6 +8,7 @@ import { marksTimeline } from './hud.js';
 import { burnAndSave } from './burn.js';
 import { withPath, trimJump, pickOriginals, trimRange } from './viewcopy.js';
 import { analyzeInCloud, cloudReady, CloudError, warmCloud } from './cloud.js';
+import { screenRsi } from './analysis/rsi.js';
 // 2: contact edges against the frames by hand, the stand's last piece on the box (2026-11-18)
 // 3: both feet counted within 12 cm (a side view read single-leg), the landing found after the feet left the picture (2026-11-18 evening)
 // 4: a CMJ filmed from the front is not a box stand, two feet planted in sync count from the side (2026-11-18 late)
@@ -43,7 +44,15 @@ function rsiHistory(who) {
 }
 
 // Keep only what the screen and the trend need.
-function record(r, file) {
+// Rebounds no body makes left out of a record's numbers (screenRsi, 2 Dec 2026): best5 from the rest.
+function screened(rec) {
+  const s = screenRsi(rec.jumps ?? [], rec.exercise), js = s.jumps;
+  const top5 = js.length >= 5 ? [...js].sort((a, b) => b.rsi - a.rsi).slice(0, 5) : null;
+  return { ...rec, jumps: js, standing: (rec.standing ?? []).filter(j => j.flightMs <= 800), unread: (rec.unread ?? 0) + s.unread, screened: 1,
+    best5: top5 ? { rsi: +(top5.reduce((a, j) => a + j.rsi, 0) / 5).toFixed(2), ri: +(top5.reduce((a, j) => a + j.ri, 0) / 5).toFixed(2), contactMs: Math.round(top5.reduce((a, j) => a + j.contactMs, 0) / 5) } : null };
+}
+function record(r, file) { return screened(record0(r, file)); }
+function record0(r, file) {
   // Which foot: the pose's own when it saw one foot on every rebound (left/right keypoints don't
   // mirror); Claude's reading of the frames otherwise.
   const leg = r.singleLeg ? r.leg : (r.named?.leg ?? r.leg);
@@ -54,6 +63,7 @@ function record(r, file) {
     jumps: r.jumps.map(j => ({ td: j.td, t: +((r.ts?.[j.td] ?? j.td / (r.fps || 120)) - (r.ts?.[0] ?? 0)).toFixed(3), contactMs: Math.round(j.contactMs), flightMs: Math.round(j.flightMs), heightCm: +j.heightCm.toFixed(1), rsi: +j.rsi.toFixed(2), ri: +j.ri.toFixed(2), slow: j.slow, landingFlexed: j.landingFlexed })),
     standing: (r.standing ?? []).map(j => ({ td: j.td, to: j.to, flightMs: Math.round(j.flightMs), heightCm: +j.heightCm.toFixed(1) })),
     best5: r.best5 ? { rsi: +r.best5.rsi.toFixed(2), ri: +r.best5.ri.toFixed(2), contactMs: Math.round(r.best5.contactMs) } : null,
+    unread: r.unread ?? 0,
   };
 }
 const bestOf = rec => (rec.jumps ?? []).reduce((b, j) => (!b || j.rsi > b.rsi ? j : b), null);
@@ -85,6 +95,9 @@ function resultHtml(rec) {
   if (!b && rec.noRebound) {
     return `${head}${box}<p class="banner warn">Appka našla zoskok a dopad, ale odraz po ňom nenašla, takže RSI nevyrátala. Ak bol výskok vo videu, je to chyba rozboru.</p>`;
   }
+  if (!b && rec.unread > 0 && !rec.standing?.length) {
+    return `${head}${box}<p class="banner warn">Odrazy v tomto videu sa nedali spoľahlivo prečítať: appka nenašla všetky dotyky so zemou, takže čísla by boli nezmyselné. Je to chyba rozboru, nie tvoja.</p>`;
+  }
   if (!b) {
     // Vertical jumps from standing (CMJ, squat jump): every one in the clip, the best on top.
     const all = rec.standing ?? [], top = all.reduce((x, y) => (!x || y.heightCm > x.heightCm ? y : x), null);
@@ -109,6 +122,7 @@ function resultHtml(rec) {
     </svg>`;
   })() : '';
   const flags = [
+    rec.unread > 0 && `${rec.unread} ${rec.unread === 1 ? 'odraz sa nedal' : rec.unread < 5 ? 'odrazy sa nedali' : 'odrazov sa nedalo'} spoľahlivo prečítať (chýbajúci alebo zlúčený dotyk), v číslach nie ${rec.unread === 1 ? 'je' : 'sú'}.`,
     rec.jumps.some(j => j.slow) && '⚠ kontakt nad 250 ms: to už nie je rýchly odraz.',
     rec.camera?.used && rec.camera.tracked < 0.9 && 'Telefón sa hýbal a pozadie som nevedel sledovať celé video: kontakty na konci môžu byť nepresné.',
     rec.jumps.some(j => j.landingFlexed) && 'Pri dopade boli boky nižšie než pri odraze: let a výška môžu byť trochu nadhodnotené.',
@@ -383,6 +397,13 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     let changed = false;
     for (const r of list) if (String(r.exercise ?? '').startsWith('drop_jump') && (r.jumps?.length ?? 0) >= 4) { r.exercise = 'repeated_hops'; r.askBox = false; r.boxEstCm = null; changed = true; }
     if (changed) save(a, list);
+  }
+  // Records from before the screen (2 Dec 2026: RSI 72, 600 cm, 75 ms contacts on the day's hurdle
+  // hops and pogo): their impossible rebounds leave the numbers once, on the phone, no new analysis.
+  for (const a of Object.keys(athletes)) {
+    const list = load(a); let ch = false;
+    const out = list.map(r => (r.screened || r.pending || !r.jumps?.length ? r : (ch = true, screened(r))));
+    if (ch) save(a, out);
   }
   // The 24 Nov rows were pogo over the cones (Stanley, 1 Dec: "Pogo cez klobúčiky nech sa to volá").
   for (const [a, id] of [['miska', 'rsi1795543127286'], ['miska', 'rsi1795543424837'], ['stanley', 'rsi1795543791234'], ['stanley', 'rsi1795544042422']]) {

@@ -4,7 +4,7 @@
 import { identifyAthlete } from './identify.mjs';
 import { runPipeline } from '../js/pose/pipeline.js';
 import { toWire, fromWire } from '../js/cloud.js';
-import { rsiAnalysis, pixelEdges, denseWindows, unposedAround, phoneFollows } from '../js/analysis/rsi.js';
+import { rsiAnalysis, pixelEdges, denseWindows, unposedAround, phoneFollows, screenRsi, bestOfJumps } from '../js/analysis/rsi.js';
 import { measureMotionRaw, smoothGround, motionPool } from './sprint.mjs';
 import { applyH, invertH } from '../js/analysis/homography.js';
 import { contactSheet } from './grid.mjs';
@@ -233,8 +233,10 @@ export async function analyzeRsiClip(engine, { clip, sex = 'male', height = null
       const boxSeen = usesBox && named?.boxCm > 0 && named.boxFrom === 'label' ? { cm: Math.round(named.boxCm), from: named.boxFrom } : null;
       const ev = rsi.events ?? [];
       const noRebound = !rsi.jumps?.length && ev.some(e => e.onBox) && ev.some(e => !e.onBox && e.flightAfter == null);
+      // rebounds no body makes (a missed or merged edge) stay out of the numbers (screenRsi, 2 Dec)
+      const sc = screenRsi(rsi.jumps, exercise);
       return {
-        ...rsi, exercise, named, nameError, usesBox, noRebound, ...(boxCm == null && boxSeen ? { boxCm: boxSeen.cm, boxFrom: boxSeen.from } : {}), ...(who ? { who } : {}),
+        ...rsi, jumps: sc.jumps, ...bestOfJumps(sc.jumps), unread: sc.unread, standing: (rsi.standing ?? []).filter(j => j.flightMs <= 800), exercise, named, nameError, usesBox, noRebound, ...(boxCm == null && boxSeen ? { boxCm: boxSeen.cm, boxFrom: boxSeen.from } : {}), ...(who ? { who } : {}),
         edges: follows ? 'pose' : toeError ? 'pose' : 'pixels',
         camera: camera && { moved: camera.moved, rms: camera.rms, tracked: camera.tracked, step: camera.step, ms: camera.ms, used: !!cam }, cameraError,
         // RSI = jump height / contact time: the box never enters it. Its height is still noted, and
