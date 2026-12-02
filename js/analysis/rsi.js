@@ -804,7 +804,8 @@ export function phoneFollows(camera, events, W, H) {
 // - flight over 800 ms (78 cm of rise on a rebound; their real hurdle hops 560-640 ms);
 // - in a row of rebounds (not a drop jump), against the row's own rhythm (median of the plausible
 //   ones, 3 or more; hand-read hurdle hops have real 470-550 ms contacts, so no fixed contact cap): a flight 1.5x the usual (a contact missed inside it),
-//   under 0.6x (a toe-off found late or a touchdown early), or a contact twice the usual.
+//   under 0.6x (a toe-off found late or a touchdown early), or a contact 2.5x the usual (Stanley's
+//   deep first landing over a hurdle, 546 ms among 225-260, was real: frames 620-766 of 2 Dec).
 export function screenRsi(jumps, exercise = '') {
   const drop = String(exercise ?? '').startsWith('drop_jump');
   const sure = (jumps ?? []).filter(j => j.contactMs >= 100 && j.flightMs <= 800);
@@ -812,7 +813,7 @@ export function screenRsi(jumps, exercise = '') {
   let kept = sure;
   if (!drop && sure.length >= 3) {
     const F = med(sure.map(j => j.flightMs)), C = med(sure.map(j => j.contactMs));
-    kept = sure.filter(j => j.flightMs <= 1.5 * F && j.flightMs >= 0.6 * F && j.contactMs <= 2 * C);
+    kept = sure.filter(j => j.flightMs <= 1.5 * F && j.flightMs >= 0.6 * F && j.contactMs <= 2.5 * C);
   }
   return { jumps: kept, unread: (jumps?.length ?? 0) - kept.length };
 }

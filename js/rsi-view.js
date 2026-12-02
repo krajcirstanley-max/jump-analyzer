@@ -45,10 +45,12 @@ function rsiHistory(who) {
 
 // Keep only what the screen and the trend need.
 // Rebounds no body makes left out of a record's numbers (screenRsi, 2 Dec 2026): best5 from the rest.
+// The rebounds as read stay in rawJumps, so a later screen starts from them again.
+const SCREEN = 2;   // 2: contacts up to 2.5x the row's usual kept (1: 2x)
 function screened(rec) {
-  const s = screenRsi(rec.jumps ?? [], rec.exercise), js = s.jumps;
+  const raw = rec.rawJumps ?? rec.jumps ?? [], s = screenRsi(raw, rec.exercise), js = s.jumps;
   const top5 = js.length >= 5 ? [...js].sort((a, b) => b.rsi - a.rsi).slice(0, 5) : null;
-  return { ...rec, jumps: js, standing: (rec.standing ?? []).filter(j => j.flightMs <= 800), unread: (rec.unread ?? 0) + s.unread, screened: 1,
+  return { ...rec, jumps: js, rawJumps: raw, standing: (rec.standing ?? []).filter(j => j.flightMs <= 800), unread: (rec.rawJumps ? 0 : rec.unread ?? 0) + s.unread, screened: SCREEN,
     best5: top5 ? { rsi: +(top5.reduce((a, j) => a + j.rsi, 0) / 5).toFixed(2), ri: +(top5.reduce((a, j) => a + j.ri, 0) / 5).toFixed(2), contactMs: Math.round(top5.reduce((a, j) => a + j.contactMs, 0) / 5) } : null };
 }
 function record(r, file) { return screened(record0(r, file)); }
@@ -402,7 +404,7 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
   // hops and pogo): their impossible rebounds leave the numbers once, on the phone, no new analysis.
   for (const a of Object.keys(athletes)) {
     const list = load(a); let ch = false;
-    const out = list.map(r => (r.screened || r.pending || !r.jumps?.length ? r : (ch = true, screened(r))));
+    const out = list.map(r => ((r.screened ?? 0) >= SCREEN || r.pending || !(r.rawJumps ?? r.jumps)?.length ? r : (ch = true, screened(r))));
     if (ch) save(a, out);
   }
   // The 24 Nov rows were pogo over the cones (Stanley, 1 Dec: "Pogo cez klobúčiky nech sa to volá").

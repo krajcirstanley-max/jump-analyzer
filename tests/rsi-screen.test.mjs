@@ -7,10 +7,11 @@ const J = (c, f) => { const h = 9.81 * (f / 1000) ** 2 / 8; return { contactMs: 
 const row = pairs => pairs.map(([c, f]) => J(c, f));
 
 test('impossible rebounds leave the numbers; real ones stay', () => {
-  // Stanley's hurdle hops: a 83 ms contact before 2.2 s of flight (RSI 72), a merged 546 ms one, a 934 ms flight
+  // Stanley's hurdle hops: a 83 ms contact before 2.2 s of flight (RSI 72), a 934 ms flight (landing 1545 read at 1620)
+  // (the 546 ms one is real: a deep first landing, frames 620-766)
   const hurdles = screenRsi(row([[83, 2214], [546, 625], [254, 617], [258, 642], [225, 934]]), 'hurdle_hops');
-  assert.deepEqual(hurdles.jumps.map(j => j.contactMs), [254, 258]);
-  assert.equal(hurdles.unread, 3);
+  assert.deepEqual(hurdles.jumps.map(j => j.contactMs), [546, 254, 258]);
+  assert.equal(hurdles.unread, 2);
   assert.ok(bestOfJumps(hurdles.jumps).best.rsi < 3);
   // Miška's pogo over the cones: 75 and 79 ms contacts that are the next flight's start found early
   const pogo = screenRsi(row([[225, 484], [146, 484], [75, 575], [154, 513], [79, 575], [150, 513], [146, 505]]), 'pogo_cones');
