@@ -841,7 +841,12 @@ export function screenRsi(jumps, exercise = '') {
   let kept = sure;
   if (!drop && sure.length >= 3) {
     const F = med(sure.map(j => j.flightMs)), C = med(sure.map(j => j.contactMs));
-    kept = sure.filter(j => j.flightMs <= 1.5 * F && j.flightMs >= 0.6 * F && j.contactMs <= 2.5 * C);
+    // a toe-off read late moves time from the flight into the contact: a contact 25 % over the usual
+    // whose flight is short by half that excess or more (2 Dec pogo, the first far hop of each row:
+    // 350/358, 238/400, 254/434 ms for the hand's 200/484, 188/450, 188/504). A real slow contact
+    // keeps its flight (Stanley's deep 546 ms landing over a hurdle, flight as the others).
+    const late = j => j.contactMs - C > 0.25 * C && F - j.flightMs >= 0.5 * (j.contactMs - C);
+    kept = sure.filter(j => j.flightMs <= 1.5 * F && j.flightMs >= 0.6 * F && j.contactMs <= 2.5 * C && !late(j));
   }
   return { jumps: kept, unread: (jumps?.length ?? 0) - kept.length };
 }

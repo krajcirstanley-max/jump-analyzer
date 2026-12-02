@@ -12,7 +12,8 @@ import { screenRsi } from './analysis/rsi.js';
 // 2: contact edges against the frames by hand, the stand's last piece on the box (2026-11-18)
 // 3: both feet counted within 12 cm (a side view read single-leg), the landing found after the feet left the picture (2026-11-18 evening)
 // 4: a CMJ filmed from the front is not a box stand, two feet planted in sync count from the side (2026-11-18 late)
-const RSI_ALGO = 5;   // 5 (2026-11-21): toe-off from the peak rise, edges rounded (blind reads of every contact)
+const RSI_ALGO = 6;   // 5 (2026-11-21): toe-off from the peak rise, edges rounded (blind reads of every contact)
+// 6 (2026-12-02, 0.50.14): camera at 60 Hz, pogo hops no longer merged, contacts no longer 3 frames short
 
 const NAMES = {
   drop_jump: 'Drop jump', drop_jump_single: 'Drop jump jednonož', pogo: 'Pogo', pogo_cones: 'Pogo cez klobúčiky', repeated_hops: 'Opakované odrazy',
@@ -46,7 +47,7 @@ function rsiHistory(who) {
 // Keep only what the screen and the trend need.
 // Rebounds no body makes left out of a record's numbers (screenRsi, 2 Dec 2026): best5 from the rest.
 // The rebounds as read stay in rawJumps, so a later screen starts from them again.
-const SCREEN = 2;   // 2: contacts up to 2.5x the row's usual kept (1: 2x)
+const SCREEN = 3;   // 3: a late toe-off (long contact + short flight) dropped; 2: contacts up to 2.5x the row's usual kept (1: 2x)
 function screened(rec) {
   const raw = rec.rawJumps ?? rec.jumps ?? [], s = screenRsi(raw, rec.exercise), js = s.jumps;
   const top5 = js.length >= 5 ? [...js].sort((a, b) => b.rsi - a.rsi).slice(0, 5) : null;
@@ -362,20 +363,22 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
   }
   const rechecks = [];
   let rechecking = false;
-  function recheck(id, who) {
+  // force: analysed again because the measuring changed, not because the numbers look misread
+  function recheck(id, who, force = false) {
     if (!loadClip || !cloudReady() || rechecks.some(x => x.id === id)) return;
-    rechecks.push({ id, who });
+    rechecks.push({ id, who, force });
     if (!rechecking) runRechecks();
   }
   async function runRechecks() {
     rechecking = true;
     try {
       while (rechecks.length) {
-        const { id, who } = rechecks.shift();
+        const { id, who, force } = rechecks.shift();
         while (busy) await new Promise(r => setTimeout(r, 800));
         const r = load(who).find(x => x.id === id);
-        if (!r || !r.hasClip || (r.rechecked ?? 0) >= 1 || !suspect(r)) continue;
-        patch(who, id, x => { x.rechecked = (x.rechecked ?? 0) + 1; });
+        if (!r || !r.hasClip || r.pending || r.error) continue;
+        if (force ? (r.algo ?? 1) >= RSI_ALGO || r.redone >= RSI_ALGO : (r.rechecked ?? 0) >= 1 || !suspect(r)) continue;
+        patch(who, id, x => { if (force) x.redone = RSI_ALGO; else x.rechecked = (x.rechecked ?? 0) + 1; });
         const blob = await loadClip(id).catch(() => null);
         if (!blob) continue;
         await analyze(new File([blob], 'rsi.mov', { type: blob.type || 'video/quicktime' }), null, { id, who }, true).catch(() => {});
@@ -392,6 +395,14 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     if (changed) save(a, list);
   }
   setTimeout(() => { for (const a of Object.keys(athletes)) for (const r of load(a)) if (suspect(r) && !(r.rechecked >= 1)) recheck(r.id, a); }, 4000);
+  // 2 Dec 2026 (Stanley: "dnes extrémne nepresne", then "dokonči"): that day's clips are analysed
+  // again with the 0.50.14 measuring on their own, once each, oldest first; a failed one keeps its numbers.
+  // Older ones keep the "Prepočítať s novým meraním" button.
+  setTimeout(() => {
+    const all = Object.keys(athletes).flatMap(a => load(a).map(r => ({ r, a })));
+    all.filter(({ r }) => String(r.at) >= '2026-12-02' && (r.algo ?? 1) < RSI_ALGO && r.hasClip && !(r.redone >= RSI_ALGO))
+      .sort((x, y) => String(x.r.at).localeCompare(String(y.r.at))).forEach(({ r, a }) => recheck(r.id, a, true));
+  }, 6000);
   // Rows of 4+ rebounds saved as drop jumps (24 Nov: 11 rebounds on the track, no box; a panning phone
   // made the first stand look like a box): repeated hops, and no box height asked. Once, on start.
   for (const a of Object.keys(athletes)) {
