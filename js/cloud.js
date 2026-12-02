@@ -195,7 +195,10 @@ async function follow(id, { signal, onProgress, onResult, t0 }) {
     if (Date.now() - started > JOB_LIMIT_MS) throw new CloudError('Analýza trvá neobvykle dlho. Skús to znova.');
     let job = null;
     try {
-      job = await getJob(id, signal, Boolean(have));
+      // the first RSI numbers (naming) are not the result: without this the final one, with the drill's
+      // name and the no-box reading, never came (2 Dec: hurdle hops saved as drop jumps, the standing
+      // take-off counted as a rebound, a box height asked for)
+      job = await getJob(id, signal, Boolean(have) && !have.naming);
       okAt = Date.now();
     } catch (e) {
       if (e.name === 'AbortError' || !e.transient) { if (e.name !== 'AbortError') forgetJob(id); throw e; }

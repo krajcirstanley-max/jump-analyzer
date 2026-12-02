@@ -539,6 +539,8 @@ export function rsiAnalysis(result, ts, { sex = 'male', height = null, boxCm = n
       landingFlexed: sink > 0.03,
       // the flight into this contact: from the box for the first contact of a drop jump
       dropFrom: events[events.indexOf(e) - 1]?.onBox ? 'box' : 'floor',
+      // the air before it (screenRsi: a rebound in a row lands out of a hop like the others)
+      flightIn: e.flightBefore,
     };
   });
   // Jumps from a standing start (CMJ, squat jump): long ground contact then a flight.
@@ -846,8 +848,19 @@ export function screenRsi(jumps, exercise = '') {
     // 350/358, 238/400, 254/434 ms for the hand's 200/484, 188/450, 188/504). A real slow contact
     // keeps its flight (Stanley's deep 546 ms landing over a hurdle, flight as the others).
     const late = j => j.contactMs - C > 0.25 * C && F - j.flightMs >= 0.5 * (j.contactMs - C);
-    kept = sure.filter(j => j.flightMs <= 1.5 * F && j.flightMs >= 0.6 * F && j.contactMs <= 2.5 * C && !late(j));
+    // A rebound lands out of a real hop (2 Dec hurdle hops, 5968865: the stand before the first hurdle
+    // came as 0-518 and 572-631 with 217 ms "in the air" while the feet hid behind the bar, and the
+    // standing take-off read as a rebound of RSI 1.3; the row's flights were 570 ms).
+    const noHopIn = j => j.flightIn != null && j.flightIn < 0.6 * F;
+    // and a flight a quarter over the row's is a landing read late (9699470, the last pogo: 667 ms
+    // after 500 ms ones, the hand read 483, RSI 3.64); by hand a row's flights stay within 10 %.
+    kept = sure.filter(j => j.flightMs <= 1.25 * F && j.flightMs >= 0.6 * F && j.contactMs <= 2.5 * C && !late(j) && !noHopIn(j));
   }
+  // A flight out of a rebound far longer than the hop that came into it, and no row to say otherwise:
+  // the feet lost after the last landing (Miška 5878256, one hurdle hop and a stick landing: 600 ms in,
+  // "771 ms" out while she stood and walked, RSI 3.65; 9699470, the last pogo 667 ms after 500 ms
+  // ones while the hand read 483, RSI 3.64). Row flights by hand differ by 15 % at most.
+  else if (!drop) kept = kept.filter(j => !(j.flightIn >= 300 && j.flightMs > 1.25 * j.flightIn));
   return { jumps: kept, unread: (jumps?.length ?? 0) - kept.length };
 }
 // best and the mean of the best five, as rsiAnalysis gives them, over the screened rebounds

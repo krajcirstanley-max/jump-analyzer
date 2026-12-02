@@ -12,7 +12,8 @@ import { screenRsi } from './analysis/rsi.js';
 // 2: contact edges against the frames by hand, the stand's last piece on the box (2026-11-18)
 // 3: both feet counted within 12 cm (a side view read single-leg), the landing found after the feet left the picture (2026-11-18 evening)
 // 4: a CMJ filmed from the front is not a box stand, two feet planted in sync count from the side (2026-11-18 late)
-const RSI_ALGO = 6;   // 5 (2026-11-21): toe-off from the peak rise, edges rounded (blind reads of every contact)
+// 7 (2026-12-02 evening): the final server result kept (the drill's name, no box read on hurdle hops), not the first numbers
+const RSI_ALGO = 7;   // 5 (2026-11-21): toe-off from the peak rise, edges rounded (blind reads of every contact)
 // 6 (2026-12-02, 0.50.14): camera at 60 Hz, pogo hops no longer merged, contacts no longer 3 frames short
 
 const NAMES = {
@@ -47,7 +48,7 @@ function rsiHistory(who) {
 // Keep only what the screen and the trend need.
 // Rebounds no body makes left out of a record's numbers (screenRsi, 2 Dec 2026): best5 from the rest.
 // The rebounds as read stay in rawJumps, so a later screen starts from them again.
-const SCREEN = 3;   // 3: a late toe-off (long contact + short flight) dropped; 2: contacts up to 2.5x the row's usual kept (1: 2x)
+const SCREEN = 4;   // 4: a rebound needs a hop into it, row flights within 25 %, no lost feet after the last landing; 3: a late toe-off (long contact + short flight) dropped; 2: contacts up to 2.5x the row's usual kept (1: 2x)
 function screened(rec) {
   const raw = rec.rawJumps ?? rec.jumps ?? [], s = screenRsi(raw, rec.exercise), js = s.jumps;
   const top5 = js.length >= 5 ? [...js].sort((a, b) => b.rsi - a.rsi).slice(0, 5) : null;
@@ -63,7 +64,7 @@ function record0(r, file) {
     id: `${Date.now()}`, at: new Date().toISOString(), file: file?.name ?? '', fps: Math.round(r.fps), marks: rsiMarks(r),
     exercise: r.exercise, leg, noRebound: !!r.noRebound, boxCm: r.boxCm ?? null, boxFrom: r.boxFrom ?? null, boxEstCm: r.boxEstCm == null ? null : Math.round(r.boxEstCm),
     askBox: r.askBox, rsiErrPct: r.rsiErrPct, camera: r.camera ?? null,
-    jumps: r.jumps.map(j => ({ td: j.td, t: +((r.ts?.[j.td] ?? j.td / (r.fps || 120)) - (r.ts?.[0] ?? 0)).toFixed(3), contactMs: Math.round(j.contactMs), flightMs: Math.round(j.flightMs), heightCm: +j.heightCm.toFixed(1), rsi: +j.rsi.toFixed(2), ri: +j.ri.toFixed(2), slow: j.slow, landingFlexed: j.landingFlexed })),
+    jumps: r.jumps.map(j => ({ td: j.td, t: +((r.ts?.[j.td] ?? j.td / (r.fps || 120)) - (r.ts?.[0] ?? 0)).toFixed(3), contactMs: Math.round(j.contactMs), flightMs: Math.round(j.flightMs), heightCm: +j.heightCm.toFixed(1), rsi: +j.rsi.toFixed(2), ri: +j.ri.toFixed(2), slow: j.slow, landingFlexed: j.landingFlexed, ...(j.flightIn != null ? { flightIn: Math.round(j.flightIn) } : {}) })),
     standing: (r.standing ?? []).map(j => ({ td: j.td, to: j.to, flightMs: Math.round(j.flightMs), heightCm: +j.heightCm.toFixed(1) })),
     best5: r.best5 ? { rsi: +r.best5.rsi.toFixed(2), ri: +r.best5.ri.toFixed(2), contactMs: Math.round(r.best5.contactMs) } : null,
     unread: r.unread ?? 0,
@@ -396,7 +397,7 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
   }
   setTimeout(() => { for (const a of Object.keys(athletes)) for (const r of load(a)) if (suspect(r) && !(r.rechecked >= 1)) recheck(r.id, a); }, 4000);
   // 2 Dec 2026 (Stanley: "dnes extrémne nepresne", then "dokonči"): that day's clips are analysed
-  // again with the 0.50.14 measuring on their own, once each, oldest first; a failed one keeps its numbers.
+  // again with the 0.50.14 measuring on their own (0.50.16: again, the first run kept the early numbers), once each, oldest first; a failed one keeps its numbers.
   // Older ones keep the "Prepočítať s novým meraním" button.
   setTimeout(() => {
     const all = Object.keys(athletes).flatMap(a => load(a).map(r => ({ r, a })));
