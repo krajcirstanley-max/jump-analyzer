@@ -103,7 +103,9 @@ export async function analyzeRsiClip(engine, { clip, sex = 'male', height = null
     // is known, so it is ready when the pose is (it took 4.6 s after the pose before).
     const onGuide = ({ first, last, guide }) => {
       const t = performance.now();
-      camP = trackCameraThread(frames, { from: first, to: last, boxes: guide, rate: 30 })
+      // 60 Hz (2026-12-02): a phone panning after hurdle hops moves 25-50 px in 1/30 s and the track
+      // was lost within a second on every clip of the day (tracked 1-6 %); at 60 Hz 96-98 %.
+      camP = trackCameraThread(frames, { from: first, to: last, boxes: guide, rate: 60 })
         .then(camera => ({ camera, ms: Math.round(performance.now() - t) }), e => ({ camera: null, error: String(e?.message || e).slice(0, 200) }));
       // who is in the clip, asked as early: it needs only frames cropped around the athlete
       if (client && athletes?.length > 1) {

@@ -432,11 +432,33 @@ export async function trackGround(getRGBA, W, H, { ref, from, to, groundY, box, 
         const f0 = feats[0]; let bs = -2;
         for (let dy = -24; dy <= 24; dy += 2) for (let dx = -60; dx <= 60; dx += 2) { const v = (() => { const X = Math.round(f0.cur[0] + dx), Y = Math.round(f0.cur[1] + dy); return X > HALF + 1 && Y > HALF + 1 && X < W - HALF - 2 && Y < H - HALF - 2 ? nccAt(L, W, f0.tpl, X, Y) : -2; })(); if (v > bs) { bs = v; vel = [dx, dy]; } }
       }
-      const m = feats.map(f => (inBox(i, f.cur[0] + vel[0], f.cur[1] + vel[1]) ? null : matchPatch(L, W, H, f.tpl, f.cur[0] + vel[0], f.cur[1] + vel[1])));
-      const ok = feats.map((f, k) => m[k] && !m[k].edge && m[k].score > 0.8);
-      const idx = feats.map((_, k) => k).filter(k => ok[k]);
-      const fit = ransacH(idx.map(k => feats[k].ref), idx.map(k => [m[k].x, m[k].y]), { model });
-      if (!fit || (sane && !sane(fit.h, h))) break;
+      const tryAt = v => {
+        const m = feats.map(f => (inBox(i, f.cur[0] + v[0], f.cur[1] + v[1]) ? null : matchPatch(L, W, H, f.tpl, f.cur[0] + v[0], f.cur[1] + v[1])));
+        const ok = feats.map((f, k) => m[k] && !m[k].edge && m[k].score > 0.8);
+        const idx = feats.map((_, k) => k).filter(k => ok[k]);
+        const fit = ransacH(idx.map(k => feats[k].ref), idx.map(k => [m[k].x, m[k].y]), { model });
+        return { m, ok, idx, fit: fit && (!sane || sane(fit.h, h)) ? fit : null };
+      };
+      let { m, ok, idx, fit } = tryAt(vel);
+      // The step was off the prediction by more than the search (10 px): a phone panning after the
+      // hops speeds up and slows down. On 2 Dec every clip followed the athlete at 15-20 px a step
+      // and lost its camera within the first 3-12 steps (tracked 1-6 % instead of 80-100 %): the
+      // phone read as still, the contacts cut short and flights lost. A wide search of the five
+      // strongest features (the first step's search, around the prediction) finds the step again.
+      if (!fit) {
+        const votes = [];
+        for (const f0 of feats.slice(0, 5)) {
+          let bs = 0.8, best = null;
+          for (let dy = -40; dy <= 40; dy += 2) for (let dx = -60; dx <= 60; dx += 2) {
+            const X = Math.round(f0.cur[0] + vel[0] + dx), Y = Math.round(f0.cur[1] + vel[1] + dy);
+            if (X <= HALF + 1 || Y <= HALF + 1 || X >= W - HALF - 2 || Y >= H - HALF - 2 || inBox(i, X, Y)) continue;
+            const v = nccAt(L, W, f0.tpl, X, Y); if (v > bs) { bs = v; best = [vel[0] + dx, vel[1] + dy]; }
+          }
+          if (best) votes.push(best);
+        }
+        if (votes.length >= 3) { const v2 = [0, 1].map(d => median(votes.map(v => v[d]))); ({ m, ok, idx, fit } = tryAt(v2)); if (fit) vel = v2; }
+      }
+      if (!fit) break;
       h = fit.h;
       const prevCur = feats.map(f => f.cur);
       feats = feats.map((f, k) => {

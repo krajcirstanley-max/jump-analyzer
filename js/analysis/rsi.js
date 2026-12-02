@@ -89,7 +89,12 @@ function footRuns(y, fps, pxM, { stillMs = 0.35, tolM = 0.02, minMs = 60 } = {})
   let i = 0;
   while (i < n) {
     if (!still[i] || !Number.isFinite(y[i])) { i++; continue; }
-    let j = i; while (j + 1 < n && still[j + 1] && Number.isFinite(y[j + 1])) j++;
+    // A planted foot stays within 10 cm in the picture (a deep hurdle landing sinks the toe 7-8 cm,
+    // IMG_4964). At 240 fps the 'still' band is 600 px/s, and a pogo foot rising 40 cm at 1.6 m/s
+    // passed it: three hops became one contact (rsi1796219626422, 2026-12-02, 831-1233; hand
+    // 827-877, 1007-1056, 1185-1235).
+    let j = i, lo = y[i], hi = y[i];
+    while (j + 1 < n && still[j + 1] && Number.isFinite(y[j + 1]) && Math.max(hi, y[j + 1]) - Math.min(lo, y[j + 1]) <= 0.10 * pxM) { j++; lo = Math.min(lo, y[j]); hi = Math.max(hi, y[j]); }
     // the level is the run's median; grow the run to every neighbouring frame within 2 cm of it
     const level = median(y.slice(i, j + 1));
     let a = i, b = j;
@@ -99,7 +104,11 @@ function footRuns(y, fps, pxM, { stillMs = 0.35, tolM = 0.02, minMs = 60 } = {})
     // the band also catches the frames just before touchdown and just after toe-off, when the foot
     // is within 2 cm of the ground but still moving: trim edge frames whose foot moves faster than
     // 1.2 m/s over the next two frames (a landing or take-off foot moves at 2-3 m/s)
-    const step = Math.max(0.004, 1.2 / fps) * pxM;
+    // In slow motion (200 fps and up) never under half the pose's jitter (PX): at 240 fps 1.2 m/s is
+    // 1-1.5 px a frame, the jitter trimmed real contact frames, and the 2 Dec hand-read hops (62
+    // rebounds) came out 3 frames short on average (touchdown +1.7, toe-off -1.3); with the floor -1.
+    // At 60-120 fps it put the old pogo set's toe-offs later (bias +0.6 -> +0.7 frames).
+    const step = Math.max(Math.max(0.004, 1.2 / fps) * pxM, fps >= 200 ? PX / 2 : 0);
     const moving = (p, q, r) => Math.max(q - p, (r - p) / 2) > step; // one frame, or two averaged
     while (a + 2 <= b && moving(y[a], y[a + 1], y[a + 2])) a++;
     while (b - 2 >= a && moving(y[b], y[b - 1], y[b - 2])) b--;
@@ -393,6 +402,20 @@ export function rsiAnalysis(result, ts, { sex = 'male', height = null, boxCm = n
   const hopIn = (c, d) => { const T = gap(c, d) / 1000, r0 = riseOf(c, d.td); return T >= 0.06 && Number.isFinite(r0) && r0 > Math.max(0.05, (0.5 * 9.81 * T * T) / 8); };
 
   const gap = (a, b) => span(a.to + 1, b.td - 1);
+  // Without a box (Claude saw none), a "flight" out of a stand in which the feet never rose as a hop
+  // that long would is no flight: walking up to the first hurdle or cone with the phone starting to
+  // pan, the stand came in pieces, the gap read as a step off a box and the second piece as a
+  // rebound (2 Dec: 6065247 0-145 / 185-256, 5968865 0-527 / 595-631, 5148894 0-695 / 744-817; by
+  // eye each one stand up to its take-off at 257, 630, 816).
+  // Only with a row of 4 or more contacts after it and a gap under 0.2 s: a drop jump that Claude
+  // named a pogo (box false) has the same stand and fall and must keep its drop (gym 2026-11-17), and
+  // the hand readers saw real small hops in gaps of 0.21-0.34 s (old pogo set, 2 Dec positioning hops).
+  if (noBox) for (let k = contacts.length - 2; k >= 0; k--) {
+    const c = contacts[k], nx = contacts[k + 1];
+    if (contacts.length - k < 5 || span(c.td, c.to) < 300 || gap(c, nx) >= 200 || !Number.isFinite(riseOf(c, nx.td)) || hopIn(c, nx)) continue;
+    c.to = Math.max(c.to, nx.to); c.level = Math.max(c.level, nx.level); c.feet = [...new Set((c.feet + nx.feet).split(''))].sort().join(''); c.ms = span(c.td, c.to);
+    contacts.splice(k + 1, 1);
+  }
   contacts.forEach((c, k) => {
     const next = contacts[k + 1], after = contacts[k + 2];
     // A clip that starts with the athlete already standing still counts what it shows of the stand.
@@ -425,8 +448,13 @@ export function rsiAnalysis(result, ts, { sex = 'male', height = null, boxCm = n
     // foot alone before stepping off, read as a rebound of RSI 0,13): still on the box.
     const p = contacts[k - 1];
     const piece = !!p?.onBox && c.td - p.to <= 2 && !!next && next.level - c.level > STEP && c.level - p.level < 0.5 * (next.level - p.level);
-    c.onBox = piece || (level && (k === 0 || contacts[k - 1].onBox)) || (byFlight && (k === 0 || contacts[k - 1].onBox || sameStand));
-    c.byFlight = c.onBox && byFlight;
+    // Without a box (Claude saw none) the timing alone counts only when the feet just went down: on
+    // 2 Dec a walk-in with the phone starting to pan read as stand, "fall", rebound in four hurdle
+    // and pogo clips, each giving a rebound that never was (6065247: 0-145, 185-256, by eye one stand
+    // to 257).
+    const timed = byFlight && (!noBox || feetOnlyFall(c, next.td));
+    c.onBox = piece || (level && (k === 0 || contacts[k - 1].onBox)) || (timed && (k === 0 || contacts[k - 1].onBox || sameStand));
+    c.byFlight = c.onBox && timed;
     if (c.byFlight) for (let q = 0; q < k; q++) { contacts[q].onBox = true; contacts[q].byFlight = true; }
   });
   // The drop jump as a sequence of phases (2026-11-18, research in the vault): a stand from the
