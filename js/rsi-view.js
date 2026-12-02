@@ -378,8 +378,8 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
         while (busy) await new Promise(r => setTimeout(r, 800));
         const r = load(who).find(x => x.id === id);
         if (!r || !r.hasClip || r.pending || r.error) continue;
-        if (force ? (r.algo ?? 1) >= RSI_ALGO || r.redone >= RSI_ALGO : (r.rechecked ?? 0) >= 1 || !suspect(r)) continue;
-        patch(who, id, x => { if (force) x.redone = RSI_ALGO; else x.rechecked = (x.rechecked ?? 0) + 1; });
+        if (force === 'leg' ? false : force ? (r.algo ?? 1) >= RSI_ALGO || r.redone >= RSI_ALGO : (r.rechecked ?? 0) >= 1 || !suspect(r)) continue;
+        if (force !== 'leg') patch(who, id, x => { if (force) x.redone = RSI_ALGO; else x.rechecked = (x.rechecked ?? 0) + 1; });
         const blob = await loadClip(id).catch(() => null);
         if (!blob) continue;
         await analyze(new File([blob], 'rsi.mov', { type: blob.type || 'video/quicktime' }), null, { id, who }, true).catch(() => {});
@@ -404,6 +404,12 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     const all = Object.keys(athletes).flatMap(a => load(a).map(r => ({ r, a })));
     all.filter(({ r }) => String(r.at) >= '2026-11-18' && (r.algo ?? 1) < RSI_ALGO && r.hasClip && !(r.redone >= RSI_ALGO))
       .sort((x, y) => String(y.r.at).localeCompare(String(x.r.at))).forEach(({ r, a }) => recheck(r.id, a, true));
+    // 0.50.18: a leg spelled "left"/"right" is Claude's, not the pose's ('l'/'r'); the server now
+    // lets the pose's two feet win (Stanley: pogos named single-leg). Those clips go again, once.
+    all.filter(({ r }) => (r.leg === 'left' || r.leg === 'right') && r.hasClip && !r.legRedone).forEach(({ r, a }) => {
+      patch(a, r.id, x => { x.legRedone = true; });
+      recheck(r.id, a, 'leg');
+    });
   }, 6000);
   // Rows of 4+ rebounds saved as drop jumps (24 Nov: 11 rebounds on the track, no box; a panning phone
   // made the first stand look like a box): repeated hops, and no box height asked. Once, on start.

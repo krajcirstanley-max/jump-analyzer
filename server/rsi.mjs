@@ -28,7 +28,7 @@ Name the drill: drop_jump (steps off a box, lands on both feet and rebounds up a
 leg: the leg(s) that take the contacts, from the athlete's point of view (the athlete's left foot is on the right side of the image when facing the camera). Decide it from the landing and rebound frames: if one foot stays off the floor while the other lands and pushes off, it is single-leg (left or right), even if the athlete stands on both feet before or after. A single-leg drop jump is drop_jump_single. box: true if the athlete starts standing on a box or step.
 boxCm: the box height in centimetres, or null without a box. If a height is printed on the box, read it (boxFrom "label") and convert inches to cm (12" = 30 cm, 18" = 46 cm, 24" = 61 cm, 30" = 76 cm). Otherwise estimate it from the athlete standing next to or on it (boxFrom "estimate"; a shin is about a quarter of a person's height). If the box is not visible well enough to judge, boxCm null and boxFrom "unknown": the athlete will type it in. No box: null and "none". Always centimetres, never inches.`;
 
-async function nameExercise({ frames, first, last, boxes, client, focus = null }) {
+async function nameExercise({ frames, first, last, boxes, client, focus = null, bothFeet = 0 }) {
   const step = Math.max(1, Math.ceil((last - first + 1) / 32));
   const list = []; for (let i = first; i <= last; i += step) list.push(i);
   // The landing decides the leg: denser frames around the first contact on the floor.
@@ -39,7 +39,7 @@ async function nameExercise({ frames, first, last, boxes, client, focus = null }
     model: RSI_MODEL, max_tokens: 1000,
     output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
     system: [{ type: 'text', text: PROMPT }],
-    messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: sheet.toString('base64') } }, { type: 'text', text: 'Answer in JSON.' }] }],
+    messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: sheet.toString('base64') } }, { type: 'text', text: `${bothFeet ? `The pose track saw both feet on the floor at all ${bothFeet} rebounds: a two-foot drill. ` : ''}Answer in JSON.` }] }],
   });
   return JSON.parse(res.content?.find(b => b.type === 'text')?.text ?? 'null');
 }
@@ -83,6 +83,9 @@ export async function motionNearContacts({ frames, W, H, track, events, first, l
   }
   return out;
 }
+
+// rebounds read on both feet, when there are 3+ and every one is (0 otherwise)
+export const twoFeet = rsi => (rsi?.jumps?.length >= 3 && rsi.jumps.every(j => j.feet === 'lr') ? rsi.jumps.length : 0);
 
 export async function analyzeRsiClip(engine, { clip, sex = 'male', height = null, boxCm = null, athletes = null, client, onProgress, onResult = null, dump = false }) {
   const t0 = performance.now();
@@ -156,8 +159,10 @@ export async function analyzeRsiClip(engine, { clip, sex = 'male', height = null
       const ev = rsi.events ?? [];
       const first = Math.max(0, (ev[0]?.td ?? res.first) - Math.round(meta.fps * 0.4));
       const last = Math.min(meta.N - 1, (ev.at(-1)?.to ?? res.last) + Math.round(meta.fps * 0.3));
-      const focus = ev.find(e => !e.onBox)?.td ?? null;
-      try { return { named: await nameExercise({ frames, first, last, boxes: res.boxes, client, focus }), nameError: null }; }
+      // the first landing, not the standing start (2 Dec, 219626422: the stand from frame 0 was the
+      // focus, the strip showed only standing, and two-foot pogos came back as hops on the left leg)
+      const focus = (ev.find(e => !e.onBox && e.flightBefore != null) ?? ev.find(e => !e.onBox))?.td ?? null;
+      try { return { named: await nameExercise({ frames, first, last, boxes: res.boxes, client, focus, bothFeet: twoFeet(rsi) }), nameError: null }; }
       catch (e) { return { named: null, nameError: String(e?.message || e).slice(0, 200) }; }
     })() : null;
     // Contact edges from the pixels of the shoes against the floor (pixelEdges explains the rule).
@@ -211,6 +216,13 @@ export async function analyzeRsiClip(engine, { clip, sex = 'male', height = null
     // about 10 s): the pattern's name first, Claude's when it comes.
     const build = (named, nameError, rsi0) => {
       let rsi = rsi0;
+      // Both feet down on every one of 3+ rebounds by the pose is a two-foot drill, whatever Claude
+      // said of the leg (2 Dec, 219626422: pogos over cones, 9 rebounds all on both feet, named
+      // "single_leg_hops", left). One foot is the pose's when it sees it (rsi.singleLeg).
+      if (named && twoFeet(rsi) && (named.leg !== 'both' || /single/.test(named.exercise ?? ''))) {
+        named = { ...named, leg: 'both', saidLeg: named.leg, saidExercise: named.exercise,
+          exercise: named.exercise === 'single_leg_hops' ? rsi.kind : named.exercise === 'drop_jump_single' ? 'drop_jump' : named.exercise };
+      }
       // Claude saw no box but the pattern found one: the camera following the athlete (hurdle hops
       // filmed from the side, 2026-11-16) made the standing start look higher than the floor, and the
       // clip became a drop jump from 27 cm. The analysis runs again without a box.
