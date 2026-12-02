@@ -13,6 +13,8 @@ export const MAX_UPLOAD = 300 * 1024 * 1024;
 const POLL_MS = 1500;
 // 5 (2026-11-22): on the hall's network a 49 MB drop jump broke off twice after 50-60 s and was lost
 export const UPLOAD_TRIES = 5;
+const STALL_MS = 25000;        // an upload with no progress for this long is sent again
+const ANSWER_MS = 60000;       // all sent, no answer for this long: the same
 const RETRY_MS = 1500;           // first backoff after a failed upload; doubles
 const POLL_FAIL_LIMIT_MS = 5 * 60_000; // keep polling through a bad network this long
 // a batch of jumps queues on the server (2026-11-19: ten at once, the last ones waited over 10 min)
@@ -103,7 +105,13 @@ function post(url, file, { signal, onProgress }) {
     x.open('POST', url);
     x.setRequestHeader('Authorization', auth().Authorization);
     x.setRequestHeader('Content-Type', 'application/octet-stream');
-    x.upload.onprogress = e => { if (e.lengthComputable) onProgress?.(e.loaded, e.total); };
+    // A weak signal (2 Dec 2026, one bar in the hall) can stall an upload with no error for minutes:
+    // no progress for STALL_MS (or no answer for ANSWER_MS once all was sent) gives it up as a network
+    // failure, so upload() sends it again instead of the queue waiting behind it.
+    let stalled = false, timer = 0;
+    const watch = ms => { clearTimeout(timer); timer = setTimeout(() => { stalled = true; x.abort(); }, ms); };
+    const stop = fn => v => { clearTimeout(timer); fn(v); };
+    x.upload.onprogress = e => { if (e.lengthComputable) { onProgress?.(e.loaded, e.total); watch(e.loaded >= e.total ? ANSWER_MS : STALL_MS); } };
     x.onload = done(() => {
       let body = null;
       try { body = JSON.parse(x.responseText); } catch { /* not json */ }
@@ -112,8 +120,11 @@ function post(url, file, { signal, onProgress }) {
     });
     x.onerror = done(() => rej(new CloudError(NET, true)));
     x.ontimeout = done(() => rej(new CloudError(NET, true)));
-    x.onabort = done(() => rej(aborted()));
+    x.onabort = done(() => rej(stalled ? new CloudError(NET, true) : aborted()));
+    for (const k of ['onload', 'onerror', 'ontimeout', 'onabort']) x[k] = stop(x[k]);
     signal?.addEventListener('abort', onAbort, { once: true });
+    // before the first progress event: generous, in case a WebView never sends one (≥ 30 kB/s)
+    watch(Math.max(STALL_MS, 30000 + (file.size || 0) / 30));
     x.send(file);
   });
 }
