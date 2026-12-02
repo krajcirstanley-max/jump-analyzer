@@ -398,11 +398,12 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
   setTimeout(() => { for (const a of Object.keys(athletes)) for (const r of load(a)) if (suspect(r) && !(r.rechecked >= 1)) recheck(r.id, a); }, 4000);
   // 2 Dec 2026 (Stanley: "dnes extrémne nepresne", then "dokonči"): that day's clips are analysed
   // again with the 0.50.14 measuring on their own (0.50.16: again, the first run kept the early numbers), once each, oldest first; a failed one keeps its numbers.
-  // Older ones keep the "Prepočítať s novým meraním" button.
+  // 0.50.16 (Stanley: "áno, prepočítaj"): every clip from 18 Nov on, saved from the early numbers, goes
+  // too, newest first. Older ones keep the "Prepočítať s novým meraním" button.
   setTimeout(() => {
     const all = Object.keys(athletes).flatMap(a => load(a).map(r => ({ r, a })));
-    all.filter(({ r }) => String(r.at) >= '2026-12-02' && (r.algo ?? 1) < RSI_ALGO && r.hasClip && !(r.redone >= RSI_ALGO))
-      .sort((x, y) => String(x.r.at).localeCompare(String(y.r.at))).forEach(({ r, a }) => recheck(r.id, a, true));
+    all.filter(({ r }) => String(r.at) >= '2026-11-18' && (r.algo ?? 1) < RSI_ALGO && r.hasClip && !(r.redone >= RSI_ALGO))
+      .sort((x, y) => String(y.r.at).localeCompare(String(x.r.at))).forEach(({ r, a }) => recheck(r.id, a, true));
   }, 6000);
   // Rows of 4+ rebounds saved as drop jumps (24 Nov: 11 rebounds on the track, no box; a panning phone
   // made the first stand look like a box): repeated hops, and no box height asked. Once, on start.
