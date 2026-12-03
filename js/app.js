@@ -36,7 +36,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.52.1';
+const APP_VERSION = '0.52.2';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1271,7 +1271,7 @@ jumpCam?.on('saved', async d => {
   try {
     const src = globalThis.Capacitor?.convertFileSrc?.(d.raw) ?? d.raw;
     const blob = await (await fetch(src)).blob();
-    if (filmFor === 'rozbeh') return void rozbehView.upload(withPath(new File([blob], name, { type: 'video/quicktime', lastModified: d.recordedAt ?? Date.now() }), d.raw));
+    if (filmFor === 'rozbeh') return void uploadRozbeh(withPath(new File([blob], name, { type: 'video/quicktime', lastModified: d.recordedAt ?? Date.now() }), d.raw));
     analyzeFile(withPath(new File([blob], name, { type: 'video/quicktime', lastModified: d.recordedAt ?? Date.now() }), d.raw));
   } catch (e) { trainProgress(`Natočený skok sa nepodarilo otvoriť: ${e?.message ?? e}`); }
 });
@@ -1682,6 +1682,16 @@ $('train-pick').addEventListener('click', e => {
 // were saved, the last with the ninth one's numbers: each new clip took over the screen's clip
 // before the one before had left, and the one before was dropped or saved under the new clip).
 // Sprints and RSI queue on their own.
+// A picked or filmed run-up opens its own screen at once, where the steps of the analysis show
+// (2026-12-04, Stanley: "chcel som nahrať rozbeh a nič sa nedeje": the clip was on its way and done in
+// 82 s, but nothing opened, and its row sat under the other athlete's filter until the server said
+// who ran). The first of a batch opens; the others wait in the list, as sprints do.
+async function uploadRozbeh(file, quiet = false) {
+  if (!quiet) trainProgress('Pripravujem rozbeh…');
+  const id = await rozbehView.upload(file, { quiet });
+  if (id && !quiet) { trainProgress(''); openDetail('rozbeh', id); }
+  return id;
+}
 let picking = 0;   // gallery batches still sending their clips (keeps the screen on)
 async function pickFromGallery() {
   picking++; keepAwakeWhileBusy();
@@ -1708,7 +1718,7 @@ async function pickBatch() {
     } catch (err) { trainProgress(`Video ${f.name ?? ''} sa nepodarilo otvoriť.`); continue; }
     // Sprint and RSI take one upload at a time and drop a second one while busy (2026-11-17: of
     // several drop jumps picked at once only the first was analysed), so each waits its turn.
-    if (picked === 'rozbeh') { await rozbehView.upload(file, { quiet: k > 0 }); continue; }
+    if (picked === 'rozbeh') { await uploadRozbeh(file, k > 0); continue; }
     if (picked === 'sprint' || picked === 'rsi') {
       const view = picked === 'sprint' ? sprintView : rsiView;
       while (view.busy()) await new Promise(r => setTimeout(r, 500));
@@ -1945,7 +1955,7 @@ $('file').addEventListener('change', e => {
   e.target.value = '';
   if (!f) return;
   if (kind === 'sprint') sprintView.upload(f);
-  else if (kind === 'rozbeh') rozbehView.upload(f);
+  else if (kind === 'rozbeh') uploadRozbeh(f);
   else if (kind === 'rsi') rsiView.analyze(f);
   else analyzeFile(f);
 });
