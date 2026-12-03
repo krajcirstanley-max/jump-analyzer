@@ -301,12 +301,39 @@ export function withCamera(motion, cam) {
   });
 }
 
+// The instant the hips are over the planted toe (2026-12-03): a line through (hips' x - toe's x) over
+// the stance's frames, where it crosses zero. It is read from every frame of the contact, so it is
+// finer than a frame, needs no scale, and a touchdown read a frame or two late cannot move it. The
+// time from one such instant to the next is the step from toe to toe at the run's speed. On 16 fly
+// clips: Miška's steps scattered 15.9 cm by touchdowns and 4.6 cm by this (her touchdowns alternated
+// by a frame or two, a false +-9 cm left/right); Stanley's 8.4 and 9.2 cm, his left/right difference
+// is his own. Seen more than about 60 degrees off side-on the hips' speed over the toe falls under
+// half its side-on value and the crossing is not read (the first steps of a pan from the front).
+// motion[].hx: the hips' midpoint x (server, from the pose). stepMid: seconds to the next step's instant.
+export function withMid(steps, motion, ts) {
+  if (!motion?.some(m => m?.hx != null)) return steps;
+  const M = new Map(); for (const m of motion) if (m) M.set(m.f, m);
+  const mids = steps.map(s => {
+    const p = [];
+    for (let f = s.frames[0]; f <= s.frames[1]; f++) { const m = M.get(f), toe = m?.[s.foot]; if (m?.hx != null && toe && toe[2] >= 0.5) p.push([ts[f] - ts[0], m.hx - toe[3], m.h]); }
+    if (p.length < 5) return null;
+    const tb = mean(p.map(q => q[0])), yb = mean(p.map(q => q[1]));
+    const b = p.reduce((a, q) => a + (q[0] - tb) * (q[1] - yb), 0) / p.reduce((a, q) => a + (q[0] - tb) ** 2, 0);
+    const rms = Math.sqrt(mean(p.map(q => (q[1] - yb - b * (q[0] - tb)) ** 2))), t = tb - yb / b, h = mean(p.map(q => q[2]));
+    // inside its own contact and a clean line
+    return Number.isFinite(t) && t > s.td - 0.03 && t < s.to + 0.03 && rms < 0.03 * h ? { t, k: Math.abs(b) / h } : null;
+  });
+  // midK: the hips' speed over the toe in body heights per second, the lower of the step's two stances
+  // (how side-on they were seen)
+  return steps.map((s, i) => (mids[i] == null ? s : { ...s, mid: r3(mids[i].t), ...(mids[i + 1] != null && s.step ? { stepMid: r3(mids[i + 1].t - mids[i].t), midK: r3(Math.min(mids[i].k, mids[i + 1].k)) } : {}) }));
+}
+
 export function sprintFromMotion({ motion, ts, fps, o = SPRINT }) {
   if (!motion?.some(m => m?.g)) return { error: 'Vo videu sa nedala sledovať dráha vedľa bežca.' };
   const lo = fps < 90 ? STANCE_60 : null;
   const contacts = fillGaps(['l', 'r'].flatMap(s => footStances(motion, s, ts, fps, lo ?? {})), motion, ts, fps, lo?.wide ?? STANCE.wide, lo);
   const start = startOf(contacts, o);
-  const steps = stepsOf(contacts, start);
+  const steps = withMid(stepsOf(contacts, start), motion, ts);
   if (steps.length < 3) return { error: 'Vo videu som nenašiel dosť krokov. V zábere musia byť celé chodidlá aspoň počas štyroch krokov.' };
   return { start, steps, modeGuess: start ? 'accel' : 'fly', algo: SPRINT_ALGO };
 }
@@ -562,7 +589,9 @@ function flyZone(full, lap) {
 const sidesOf = steps => {
   const side = foot => {
     const m = steps.filter(s => s.foot === foot);
-    return { n: m.length, contact: r3(mean(m.filter(s => !s.estContact).map(s => s.contact))), flight: r3(mean(m.filter(s => s.flight != null && !s.estFlight).map(s => s.flight))) };
+    // the step that starts on this foot, toe to toe (only steps read by the hips-over-toe instants)
+    const len = m.filter(s => s.lengthBy === 'mid' && s.length != null).map(s => s.length);
+    return { n: m.length, contact: r3(mean(m.filter(s => !s.estContact).map(s => s.contact))), flight: r3(mean(m.filter(s => s.flight != null && !s.estFlight).map(s => s.flight))), ...(len.length >= 2 ? { length: r3(mean(len)), nLength: len.length } : {}) };
   };
   return { l: side('l'), r: side('r') };
 };
@@ -636,12 +665,18 @@ export function analyzeSprint(video, run, { mode = null, who = null, height = nu
     const legOf = s => windows.findIndex(w => s.td + s.step / 2 >= w.a && s.td + s.step / 2 < w.b);
     // An uploaded clip (no finish heard): a fly's steps are even, so the run's own speed is used.
     const vRun = legs.length && !windows.length ? (10 * legs.length) / lap : null;
-    out.steps = zone.map(s => { const k = legOf(s); const v = k >= 0 ? windows[k].v : vRun; return { ...s, freq: r3(1 / s.step), leg: k >= 0 ? k : null, length: v ? r3(v * s.step) : null }; });
+    // Toe to toe by the hips-over-toe instants where both stances were seen within about 60 degrees of
+    // side-on (the hips pass the toe at half the side-on rate or more: v / height x 1.1 side-on, withMid);
+    // by touchdowns otherwise.
+    out.steps = zone.map(s => {
+      const k = legOf(s), v = k >= 0 ? windows[k].v : vRun, byMid = !!v && s.stepMid != null && s.midK * hM / v >= 0.55 && Math.abs(s.stepMid - s.step) <= 0.25 * s.step;
+      return { ...s, freq: r3(1 / s.step), leg: k >= 0 ? k : null, length: v ? r3(v * (byMid ? s.stepMid : s.step)) : null, ...(byMid ? { lengthBy: 'mid' } : {}) };
+    });
     out.freq = r3(zone.length / span);
     out.contact = r3(mean(zone.filter(s => !s.estContact).map(s => s.contact)));
     out.flight = r3(mean(zone.filter(s => !s.estFlight).map(s => s.flight)));
     out.stepTime = r3(span / zone.length);
-    out.sides = sidesOf(zone);
+    out.sides = sidesOf(out.steps);
     // Per 10 m: its own steps' frequency, and the step length that speed and frequency give. A value
     // outside what a sprinter can do means the steps were misread: shown as not measured.
     out.legStats = legs.map((l, k) => {
@@ -653,6 +688,7 @@ export function analyzeSprint(video, run, { mode = null, who = null, height = nu
     });
     // a step whose 10 m came out unreal is not shown with a length either
     for (const s of out.steps) if (s.length != null && (!saneStep(s.length) || (s.leg != null && out.legStats[s.leg]?.stepLength == null) || (s.leg == null && !out.legStats.some(x => x.stepLength != null)))) s.length = null;
+    out.sides = sidesOf(out.steps);   // after the unreal lengths are out
     out.measured = out.steps.some(s => s.length != null);
     out.looks = looksOf(video, out, { hM, windows });
     out.perLeg = windows.length > 0;   // each 10 m has its own steps (else one frequency for the run)

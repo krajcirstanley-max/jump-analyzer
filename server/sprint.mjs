@@ -182,6 +182,8 @@ export async function measureMotionRaw({ getRGBA, getRows = null, W, H, track, f
     const B = await img(f + 1);
     prev = { f: f + 1, img: B, roi }; prevD = d;
     const hs = box.h / d, rec = { f, h: box.h };
+    // the hips' midpoint, for the instant they pass over the planted toe (sprint.js withMid)
+    { const a = pt(kp, 'lhip'), b = pt(kp, 'rhip'); if (a && b) rec.hx = +((a[0] + b[0]) / 2).toFixed(1); }
     // The track at the feet: strips left and right of the athlete at the lower toe's height, and
     // one just under the feet. A close athlete fills the width, so each is cut to what is in frame.
     const X = v => (v - ox) / d, Y = v => (v - oy) / d;   // full-resolution px -> region px

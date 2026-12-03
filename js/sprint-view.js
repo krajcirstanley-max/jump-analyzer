@@ -91,7 +91,9 @@ function sidesHtml(a) {
   const note = big ? `<p class="banner warn">Po ${big[1] > 0 ? 'pravej' : 'ľavej'} ${big[0]} o ${ms(Math.abs(big[1]))} ms dlhšie. Zatiaľ ${Math.min(l.n, r.n)} kroky na nohu, over na ďalších behoch.</p>` : '';
   // a run-up's sides are its Freelap steps (sprint.js sidesOf(zone)): said, so they add up with the table
   const which = a.mode === 'rozbeh' && a.preSteps ? ' · kroky v úseku Freelapu' : '';
-  const side = (name, x) => `<div class="sp-cd"><p class="sp-lb">${name}</p><p class="sp-side"><span>zem</span><b>${ms(x.contact)}</b><small>ms</small></p><p class="sp-side"><span>let po nej</span><b>${ms(x.flight)}</b><small>ms</small></p></div>`;
+  // the step from each foot, when both have at least two read toe to toe (2026-12-03)
+  const lens = l.length != null && r.length != null;
+  const side = (name, x) => `<div class="sp-cd"><p class="sp-lb">${name}</p><p class="sp-side"><span>zem</span><b>${ms(x.contact)}</b><small>ms</small></p><p class="sp-side"><span>let po nej</span><b>${ms(x.flight)}</b><small>ms</small></p>${lens ? `<p class="sp-side"><span>krok z nej</span><b>${n2(x.length)}</b><small>m</small></p>` : ''}</div>`;
   return `<p class="sp-sub">Ľavá vs pravá${which}</p><div class="sp-g2">${side('Ľavá', l)}${side('Pravá', r)}</div>${note}`;
 }
 
