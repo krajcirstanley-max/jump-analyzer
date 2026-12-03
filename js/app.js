@@ -36,7 +36,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.52.2';
+const APP_VERSION = '0.52.3';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1687,10 +1687,9 @@ $('train-pick').addEventListener('click', e => {
 // 82 s, but nothing opened, and its row sat under the other athlete's filter until the server said
 // who ran). The first of a batch opens; the others wait in the list, as sprints do.
 async function uploadRozbeh(file, quiet = false) {
-  if (!quiet) trainProgress('Pripravujem rozbeh…');
-  const id = await rozbehView.upload(file, { quiet });
-  if (id && !quiet) { trainProgress(''); openDetail('rozbeh', id); }
-  return id;
+  if (!quiet) trainProgress('Otváram rozbeh…');
+  // the screen opens as soon as the record exists, not after the clip is stored (0.52.3)
+  return rozbehView.upload(file, { quiet, onRecord: quiet ? null : id => { trainProgress(''); openDetail('rozbeh', id); } });
 }
 let picking = 0;   // gallery batches still sending their clips (keeps the screen on)
 async function pickFromGallery() {
@@ -1712,6 +1711,7 @@ async function pickBatch() {
     // background jumps are read one by one when listed, not all into memory here
     if (!['rozbeh', 'sprint', 'rsi'].includes(picked) && k > 0 && cloudReady()) { rest.push(f); continue; }
     let file;
+    if (picked === 'rozbeh' && k === 0) trainProgress('Otváram rozbeh…');
     try {
       const blob = await (await fetch(globalThis.Capacitor.convertFileSrc(f.path))).blob();
       file = withPath(new File([blob], f.name || `video-${Date.now()}.mov`, { type: blob.type || 'video/quicktime', lastModified: f.recordedAt || Date.now() }), f.path);

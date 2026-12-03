@@ -469,7 +469,9 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
   const runupSig = rec => JSON.stringify([gatesFor(rec), rec.who ?? null]);
 
   // ---------- upload ----------
-  async function upload(file, { quiet = false } = {}) {
+  // onRecord(id): called as soon as the run-up has its record, before the clip is stored, so the
+  // screen can open at once (2026-12-04)
+  async function upload(file, { quiet = false, onRecord = null } = {}) {
     if (!cloudReady()) { onProgress('Najprv ulož prístupový kľúč v nastaveniach.'); return; }
     let info = null;
     try { info = await inspect(file); } catch { onProgress(`Video ${file.name} sa nedá prečítať.`); return; }
@@ -482,6 +484,7 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
       if (current === dup.id) { player = null; draw(); }
       patch(dup.id, x => { x.uploads = (x.uploads ?? 1) + 1; x.pending = true; x.stage = 'čaká v rade'; x.error = null; x.jobId = null; x.hasClip = false; });
       onChange();
+      onRecord?.(dup.id);
       try { await saveClip(dup.id, file); patch(dup.id, x => { x.hasClip = true; }); } catch { /* the upload still goes */ }
       queue.push({ id: dup.id, file, quiet });
       pump();
@@ -492,6 +495,7 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
     const l = load(); l.unshift(rec);
     for (const old of l.slice(MAX)) if (old.hasClip) dropClip?.(old.id);
     store(l); onChange();
+    onRecord?.(id);
     try { await saveClip(id, file); patch(id, x => { x.hasClip = true; }); } catch { /* the upload still goes */ }
     queue.push({ id, file, quiet });
     pump();
