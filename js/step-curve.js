@@ -143,13 +143,16 @@ if (typeof document !== 'undefined') document.addEventListener('click', e => {
 });
 
 // A sprint's analysis (sprint.js): its steps as chart rows.
-export function stepCurveHtml(a) {
+export function stepRows(a) {
   const S = (a.steps ?? []).map((s, i) => ({ ...s, no: i + 1 })).filter(s => Number.isFinite(s.step));
   const usual = S.map(s => s.step).sort((x, y) => x - y)[Math.floor(S.length / 2)];
-  const rows = S.filter(s => s.step <= 1.5 * usual)   // a step spanning a lost one is not a step
+  return S.filter(s => s.step <= 1.5 * usual)   // a step spanning a lost one is not a step
     // a contact or flight only estimated ("–" in the table) is no point either
-    .map(s => ({ freq: 1 / s.step, contact: s.estContact ? null : s.contact, flight: s.estFlight ? null : s.flight ?? null,
-      length: s.length ?? null, speed: s.length != null ? s.length / s.step : null, seg: s.leg ?? null, pre: !!s.pre, no: s.no }));
+    .map(s => ({ foot: s.foot, freq: 1 / s.step, contact: s.estContact ? null : s.contact, flight: s.estFlight ? null : s.flight ?? null,
+      length: s.length ?? null, speed: s.speed ?? (s.length != null ? s.length / s.step : null), seg: s.leg ?? null, pre: !!s.pre, no: s.no }));
+}
+export function stepCurveHtml(a) {
+  const rows = stepRows(a).map(p => ({ ...p, speed: p.length != null ? p.length * p.freq : null }));
   const pre = rows.some(p => p.pre);
   // an acceleration says what its cards say: the analysis' own start-to-end rate
   const preRows = rows.filter(p => p.pre);
@@ -159,3 +162,120 @@ export function stepCurveHtml(a) {
     ? `pred Freelapom <b>${n2(rateOf(preRows))}</b> → vo Freelape <b>${n2(a.freq)}</b> kr/s` : null;
   return stepChartHtml(rows, { sum });
 }
+
+// ---------- the new result screen's chart (css/v2.css, 2026-12-03) ----------
+// The approved mockup (tools/_preview/navrh-sprint-v2.html): the steps in pairs, one point a pair, and
+// two switches over the chart. What is drawn: Frekvencia · Dĺžka · Na zemi · Let (and Rýchlosť where each
+// 10 m has its own steps). Against what: "Ľavá a pravá", the step from the right foot and the one from
+// the left as two lines, or "S najlepším", this run's pairs against his best other run of the same kind
+// and distance. Both choices are remembered (the metric under the old chart's key).
+const CMP_KEY = 'jump.curveCompare';
+const V2 = { W: 358, H: 170, L: 34, R: 22, T: 12, B: 40 };
+const V2_MIN = { freq: 0.3, speed: 0.6, length: 0.15, contact: 20, flight: 20 };
+const INK = '#0b0b0c', GREY = '#8b8b90', MID = '#c8c8cd', BLUE = '#2b59ff', LINE = '#ececee';
+const sk = (x, dp) => Number(x).toFixed(dp).replace('.', ',');
+
+// Steps in running order as pairs: the step from the foot that came first, then the one from the other.
+// A step whose partner was lost stands alone in its pair.
+export function pairSteps(steps) {
+  const f0 = steps[0]?.foot, rows = [];
+  for (const s of steps) {
+    const slot = s.foot === f0 ? 'a' : 'b', cur = rows.at(-1);
+    if (!cur || slot === 'a' || cur.b) rows.push({ a: slot === 'a' ? s : null, b: slot === 'b' ? s : null });
+    else cur.b = s;
+  }
+  return { first: f0, rows };
+}
+const valOf = (m, list) => { const v = list.filter(p => p && Number.isFinite(m.val(p))); return v.length ? (m.avg ? m.avg(v) : mean(v.map(m.val))) : null; };
+// the mockup's curve: level through every point, an S between two
+const ease = pts => pts.map((p, i) => { if (!i) return `M${p[0].toFixed(1)} ${p[1].toFixed(1)}`; const xm = ((pts[i - 1][0] + p[0]) / 2).toFixed(1); return `C${xm} ${pts[i - 1][1].toFixed(1)} ${xm} ${p[1].toFixed(1)} ${p[0].toFixed(1)} ${p[1].toFixed(1)}`; }).join('');
+
+// series: [{ pts: [[pair, value]], color, dots: 'ring' | 'full', width, area?, label, end? }]
+function plot(series, m, { pairs, preTo = 0 }) {
+  const all = series.flatMap(s => s.pts.map(p => p[1]));
+  if (all.length < 2) return '';
+  const { W, H, L, R, T, B } = V2;
+  const vMin = Math.min(...all), vMax = Math.max(...all), pad = Math.max(0, (V2_MIN[m.key] - (vMax - vMin)) / 2);
+  let lo = 0, top = 1, st = 1;
+  for (st of [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20, 25, 50, 100, 200]) {
+    lo = Math.floor((vMin - pad + 1e-9) / st) * st; top = Math.ceil((vMax + pad - 1e-9) / st) * st;
+    if (top - lo < st / 2) top = lo + st;
+    if ((top - lo) / st <= 3 + 1e-9) break;
+  }
+  const dp = m.key === 'contact' || m.key === 'flight' ? 0 : st >= 1 ? 0 : m.key === 'speed' ? 1 : 2;
+  const X = k => (pairs > 1 ? L + (k * (W - L - R)) / (pairs - 1) : (L + W - R) / 2), Y = v => H - B - ((v - lo) / (top - lo)) * (H - B - T);
+  const o = [];
+  if (preTo > 0 && preTo < pairs) {
+    const x1 = (X(preTo - 1) + X(preTo)) / 2;
+    o.push(`<rect x="${L - 6}" y="${T - 4}" width="${(x1 - L + 6).toFixed(1)}" height="${H - B - T + 8}" rx="8" fill="#f4f4f6"/>`,
+      `<text x="${L}" y="${H - B - 4}" font-size="9.5" font-weight="600" fill="${GREY}">pred Freelapom</text>`);
+  }
+  for (let v = lo; v <= top + 1e-9; v += st) o.push(`<line x1="${L - 4}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="${LINE}"/><text x="0" y="${(Y(v) + 3.5).toFixed(1)}" font-size="10.5" fill="${GREY}">${sk(v, dp)}</text>`);
+  for (const s of series.filter(x => x.area)) { const P = s.pts.map(p => [X(p[0]), Y(p[1])]); if (P.length > 1) o.push(`<path d="${ease(P)}L${P.at(-1)[0].toFixed(1)} ${Y(lo)}L${P[0][0].toFixed(1)} ${Y(lo)}Z" fill="${s.color}" opacity=".07"/>`); }
+  for (const s of series) { const P = s.pts.map(p => [X(p[0]), Y(p[1])]); if (P.length > 1) o.push(`<path d="${ease(P)}" fill="none" stroke="${s.color}" stroke-width="${s.width}" stroke-linecap="round"/>`); }
+  for (const s of series) for (const p of s.pts) o.push(`<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="${s.width > 2.8 ? 3.6 : 3.2}" fill="${s.dots === 'full' ? s.color : '#fff'}" stroke="${s.color}" stroke-width="${s.width > 2.8 ? 2.4 : 2}"/>`);
+  const every = pairs <= 12 ? 1 : 2;
+  for (let k = 0; k < pairs; k++) if (k % every === 0 || k === pairs - 1) o.push(`<text x="${X(k).toFixed(1)}" y="${H - B + 18}" text-anchor="middle" font-size="10.5" fill="${GREY}">${k + 1}</text>`);
+  o.push(`<text x="${((L + W - R) / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle" font-size="10.5" fill="${GREY}">pár krokov</text>`);
+  // the key sits over the picture as text, so two long labels go on two lines and never over each other
+  const [s0, s1] = series;
+  const key = `<div class="leg"><b style="color:${s0.color}">${s0.label}</b>${s1 ? `<span>${s1.label}</span>` : ''}</div>`;
+  return `${key}<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${m.name}, kroky po pároch">${o.join('')}</svg>`;
+}
+
+// rows: stepRows(a) of this run; best: { rows, label } of the run it is set against (label "najlepší ·
+// 13:44 · 3,05 s"), or null. Returns the two switches and every chart, the chosen one shown.
+export function stepChartV2Html(rows, { best = null } = {}) {
+  const P = rows.filter(p => Number.isFinite(p.freq));
+  if (P.length < 4) return '';
+  const { rows: pr, first } = pairSteps(P), bp = best?.rows?.length >= 4 ? pairSteps(best.rows.filter(p => Number.isFinite(p.freq))).rows : null;
+  const preTo = pr.filter(r => (r.a ?? r.b).pre).length;
+  const foot = { r: 'pravá', l: 'ľavá' }, other = first === 'r' ? 'l' : 'r';
+  const views = [];
+  for (const [key, m0] of Object.entries(METRICS)) {
+    const m = { ...m0, key }, vals = P.filter(p => Number.isFinite(m.val(p)));
+    if (vals.length < 4) continue;
+    if (m.byStretch && new Set(vals.map(p => p.seg).filter(x => x != null)).size < 2) continue;
+    const u = v => `${m.fmt(v)} ${m.unit}`;
+    const ser = (get, list) => list.map((r, k) => [k, get(r)]).filter(p => p[1] != null);
+    // left and right: the foot with the right in ink, the left in grey (as the footprints and the bars)
+    const R = ser(r => valOf(m, [first === 'r' ? r.a : r.b]), pr), Lf = ser(r => valOf(m, [first === 'l' ? r.a : r.b]), pr);
+    const mk = (pts, f) => ({ pts, color: f === 'r' ? INK : GREY, dots: f === 'r' ? 'full' : 'ring', width: 2.6, label: `${f === 'r' ? '▬' : '▭'} ${foot[f]} · ${u(valOf(m, P.filter(p => p.foot === f)))}` });
+    const lr = R.length >= 2 && Lf.length >= 2 ? plot([mk(R, 'r'), mk(Lf, 'l')], m, { pairs: pr.length, preTo })
+      : plot([{ pts: ser(r => valOf(m, [r.a, r.b]), pr), color: INK, dots: 'full', width: 2.6, label: `tento beh · ${u(valOf(m, vals))}` }], m, { pairs: pr.length, preTo });
+    let vs = '';
+    if (bp) {
+      const mine = ser(r => valOf(m, [r.a, r.b]), pr), his = ser(r => valOf(m, [r.a, r.b]), bp), hv = best.rows.filter(p => Number.isFinite(m.val(p)));
+      vs = plot([{ pts: mine, color: BLUE, dots: 'ring', width: 3, area: true, label: `tento beh · ${u(valOf(m, vals))}` },
+        ...(his.length >= 2 ? [{ pts: his, color: MID, dots: 'ring', width: 2.6, label: `${best.label} · ${u(valOf(m, hv))}` }] : [{ pts: [], color: MID, label: `${best.label} · bez tohto čísla` }])].sort((x, y) => (y.area ? 1 : 0) - (x.area ? 1 : 0)), m, { pairs: Math.max(pr.length, his.length ? his.at(-1)[0] + 1 : 0), preTo });
+    }
+    if (lr || vs) views.push({ key, m, lr, vs });
+  }
+  if (!views.length) return '';
+  const sm = saved(), met = views.some(v => v.key === sm) ? sm : views[0].key;
+  let sc = null; try { sc = localStorage.getItem(CMP_KEY); } catch {}
+  const cmp = bp && sc !== 'lr' ? 'best' : 'lr';
+  const btn = (v, on, t) => `<button type="button" data-v="${v}"${on ? ' class="on"' : ''}>${t}</button>`;
+  return `<div class="curve" data-curve>
+    ${views.length > 1 ? `<div class="seg${views.length > 4 ? ' many' : ''}" data-seg="met">${views.map(v => btn(v.key, v.key === met, v.m.short ?? v.m.name)).join('')}</div>` : ''}
+    ${bp ? `<div class="seg" data-seg="cmp">${btn('lr', cmp === 'lr', 'Ľavá a pravá')}${btn('best', cmp === 'best', 'S najlepším')}</div>` : ''}
+    ${views.map(v => `${v.lr ? `<div class="plot" data-plot="${v.key}:lr"${v.key === met && (cmp === 'lr' || !v.vs) ? '' : ' hidden'}>${v.lr}</div>` : ''}${v.vs ? `<div class="plot" data-plot="${v.key}:best"${v.key === met && (cmp === 'best' || !v.lr) ? '' : ' hidden'}>${v.vs}</div>` : ''}`).join('')}
+  </div>`;
+}
+
+// the two switches: every chart on the page follows, and the next run opens the same way
+if (typeof document !== 'undefined') document.addEventListener('click', e => {
+  const b = e.target.closest?.('[data-curve] .seg[data-seg] button[data-v]');
+  if (!b) return;
+  const what = b.parentElement.dataset.seg;
+  try { localStorage.setItem(what === 'met' ? KEY : CMP_KEY, b.dataset.v); } catch {}
+  for (const box of document.querySelectorAll('[data-curve]')) {
+    const seg = box.querySelector(`.seg[data-seg="${what}"]`);
+    if (seg?.querySelector(`button[data-v="${b.dataset.v}"]`)) seg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === b.dataset.v));
+    const met = box.querySelector('.seg[data-seg="met"] button.on')?.dataset.v ?? box.querySelector('.plot')?.dataset.plot.split(':')[0];
+    const cmp = box.querySelector('.seg[data-seg="cmp"] button.on')?.dataset.v ?? 'lr';
+    const plots = [...box.querySelectorAll('.plot')];
+    const show = plots.find(p => p.dataset.plot === `${met}:${cmp}`) ?? plots.find(p => p.dataset.plot.startsWith(`${met}:`)) ?? plots[0];
+    plots.forEach(p => { p.hidden = p !== show; });
+  }
+});

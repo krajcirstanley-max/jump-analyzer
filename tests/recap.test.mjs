@@ -29,7 +29,9 @@ test('two jumps: whole jump first, phases with values, same-measure improvement,
   assert.deepEqual(p.improved, { key: 'legTD', from: '63°', to: '61°', a: 1, b: 2 });
   assert.deepEqual(p.bestOf, ['pen:2', 'plant:2', 'toeoff:1']);   // knee at toe-off graded again for men (2026-11-25)
   assert.equal(p.together, null, 'no "spolu" without a confirmed full run-up');
-  assert.equal(p.next.value, '1,10 s');
+  // the next thing is the what-if pick with its OWN target (2026-12-03): the take-off upward, 2,85 → a
+  // finalist's 3,10 m/s, the same pair the result screen's card shows, not the finalists' whole band
+  assert.equal(p.next.value, '2,85 m/s'); assert.equal(p.next.target, '3,10 m/s'); assert.equal(p.next.cue, 'ODRAZ AKO NA SCHOD');
   // no scores anywhere on screen; only measured words
   const words = s.frames.flatMap(f => (f.w ?? []).map(w => w.t));
   assert.ok(!words.some(t => /^\d{2,3}$/.test(t)), 'a bare score shows up');

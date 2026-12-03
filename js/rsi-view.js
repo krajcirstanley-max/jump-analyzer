@@ -9,6 +9,7 @@ import { burnAndSave } from './burn.js';
 import { withPath, trimJump, pickOriginals, trimRange } from './viewcopy.js';
 import { analyzeInCloud, cloudReady, CloudError, warmCloud } from './cloud.js';
 import { screenRsi } from './analysis/rsi.js';
+import { rsiWhatIf, rsiCard, rsiStrength, drillHistory, drillKind, zo, GOAL_MS } from './analysis/rsi-advice.js';
 // 2: contact edges against the frames by hand, the stand's last piece on the box (2026-11-18)
 // 3: both feet counted within 12 cm (a side view read single-leg), the landing found after the feet left the picture (2026-11-18 evening)
 // 4: a CMJ filmed from the front is not a box stand, two feet planted in sync count from the side (2026-11-18 late)
@@ -79,73 +80,268 @@ function rememberBox(who, cm) { try { localStorage.setItem(BOX_KEY(who), String(
 // An estimate from an older analysis is not shown: it was off by up to 15 cm.
 const boxShown = r => (r.boxCm && r.boxFrom !== 'estimate' ? r.boxCm : null);
 
-function tile(label, value, sub = '') { return `<div><span>${label}</span><b>${value}</b>${sub ? `<small>${sub}</small>` : ''}</div>`; }
+// ---------- The result screen ----------
+// The look approved on 2026-12-03 (mockup tools/_preview/navrh-v2-dalsie.html?s=rsi; the shared styles
+// are css/v2.css, the RSI-only ones css/v2-rsi.css, everything under .v2). Top to bottom: the head (the
+// drill and legs, whose and when, the best RSI), the series as a picture (an arc per rebound, a pill per
+// ground contact), the blue card (analysis/rsi-advice.js: contact under 200 ms first, height after), the
+// strong point, the video, the best rebound's tiles, the day's series of the same drill, every rebound,
+// the (i) note. What is secondary sits in fold rows, the record's own buttons at the foot; nothing the
+// old screen showed is gone.
+const DAYS = ['ne', 'po', 'ut', 'st', 'št', 'pi', 'so'];
+const hm = d => `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+const whenV2 = at => { const d = new Date(at); return `${DAYS[d.getDay()]} ${d.getDate()}. ${d.getMonth() + 1}. ${hm(d)}`; };
+const sameDay = (a, b) => { const x = new Date(a), y = new Date(b); return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate(); };
+const topStanding = rec => (rec.standing ?? []).reduce((x, y) => (!x || y.heightCm > x.heightCm ? y : x), null);
+// a fold row, open or shut as he left it (the key and the listener that saves it are sprint-view.js's)
+function foldOpen(name) { try { return !!JSON.parse(localStorage.getItem('jump.v2folds') || '{}')[name]; } catch { return false; } }
+const fold = (name, title, small, body) => (body ? `<details class="fold" data-fold="${name}"${foldOpen(name) ? ' open' : ''}><summary>${title}${small ? `<small>${small}</small>` : ''}</summary><div class="fold-in">${body}</div></details>` : '');
+const info = t => `<div class="info"><span>i</span><div>${t}</div></div>`;
 
-function resultHtml(rec) {
-  const b = bestOf(rec), st = rec.standing?.[0];
-  const odd = rec.exercise === 'other' ? '<p class="note">Toto nevyzerá ako drop jump, odrazy ani výskok. Čísla nižšie sú len z dotykov, ktoré som našiel.</p>' : '';
-  const head = odd;   // the drill, legs and box are in the screen's header (2026-12-01 design)
-  // RSI is jump height / contact time, the box never enters it (Stanley). Its height is only
-  // noted: read off the video, or typed in when the video could not show it.
-  // Confirmed with the button or by typing, as the jump's length and time (2026-12-01, Stanley:
-  // "pri zadávaní debničky má byť Potvrdiť"). A height carried over from the last jump waits for it.
-  const boxOk = !!rec.boxCm && rec.boxFrom === 'typed' && rec.boxOk !== false;
-  const boxNote = !rec.boxCm ? 'Výšku debničky z videa neviem. Dopíš ju raz, ďalšie skoky si ju pamätajú.'
-    : boxOk ? '' : 'Z minulého skoku. Potvrď, alebo prepíš.';
-  const box = rec.askBox ? `<div class="conf-row"><span class="runup-l">Výška debničky</span>
-      <input data-rsi-box type="text" inputmode="numeric" autocomplete="off" placeholder="napr. 30" value="${rec.boxCm ?? ''}"><span class="runup-u">cm</span>
-      ${boxOk ? '<span class="runup-ok">✓ potvrdené</span>' : '<button class="btn small primary" data-rsi-box-ok>Potvrdiť</button>'}</div>
-    ${boxNote ? `<p class="note">${boxNote}</p>` : ''}` : '';
+// The series as a picture: time runs left to right, to scale. Each flight is an arc as high as the
+// rebound, each ground contact a pill as long as it lasted, hollow from 200 ms up; under it the
+// contact in ms and the RSI. The best rebound is the blue one. More than 6 rebounds go on two lines.
+const INK = '#0b0b0c', BLUE = '#2b59ff', ARC = '#b9b9bf', SUB = '#55555a', MUTE = '#8b8b90';
+const PER_LINE = 6, GAP = 16;
+function hopsSvg(rec, bk) {
+  const jumps = rec.jumps, n = jumps.length, fps = rec.fps || 0, W = 358, g = 92;
+  // the flight into the first rebound, when it came from a stand (hurdle hops, hops)
+  const st = (rec.standing ?? []).filter(s => (s.to ?? s.td) < jumps[0].td).at(-1) ?? null;
+  const start = st && (!fps || Math.abs(st.to + (st.flightMs / 1000) * fps - jumps[0].td) <= 0.1 * fps) ? st : null;
+  // a rebound left out between two (not read): a break in the line
+  const joined = k => k === 0 || jumps[k].t == null || jumps[k - 1].t == null || Math.abs(jumps[k].t - (jumps[k - 1].t + (jumps[k - 1].contactMs + jumps[k - 1].flightMs) / 1000)) <= 0.08;
+  const linesN = Math.ceil(n / PER_LINE), per = Math.ceil(n / linesN);
+  const lines = Array.from({ length: linesN }, (_, r) => jumps.slice(r * per, (r + 1) * per).map((j, i) => ({ j, k: r * per + i })));
+  const gaps = line => line.filter(({ k }, i) => i > 0 && !joined(k)).length * GAP;
+  const ms = (line, r) => (r === 0 && start ? start.flightMs : 0) + line.reduce((a, { j }) => a + j.contactMs + j.flightMs, 0);
+  const box = String(rec.exercise ?? '').startsWith('drop_jump') && !start ? boxShown(rec) : null, lead0 = box ? 64 : 0;
+  const k = Math.min(0.115, ...lines.map((line, r) => (340 - gaps(line) - (r === 0 ? lead0 : 0)) / ms(line, r)));
+  const maxH = Math.max(...jumps.map(j => j.heightCm), start?.heightCm ?? 0, box ?? 0), s = 70 / Math.max(maxH, 30);
+  const top = Math.max(0, Math.floor(g - maxH * s - 24));
+  const arc = (x, w, h, best, dashed) => `<path d="M${x.toFixed(1)} ${g - 2} Q${(x + w / 2).toFixed(1)} ${(g - 2 - 2 * h).toFixed(1)} ${(x + w).toFixed(1)} ${g - 2}" fill="none" stroke="${best ? BLUE : ARC}" stroke-width="${best ? 2.8 : 1.8}"${dashed ? ' stroke-dasharray="1 6"' : ''} stroke-linecap="round"/>`;
+  const svgs = lines.map((line, r) => {
+    const width = (r === 0 ? lead0 : 0) + ms(line, r) * k + gaps(line);
+    let x = linesN === 1 && width < 300 ? (W - width) / 2 : 9;
+    let o = `<rect x="0" y="${g}" width="${W}" height="3" rx="1.5" fill="${INK}"/>`;
+    if (r === 0 && box) {
+      const bh = box * s;
+      o += `<rect x="${x.toFixed(1)}" y="${(g - bh).toFixed(1)}" width="30" height="${bh.toFixed(1)}" rx="4" fill="#e4e4e8"/>`
+        + `<path d="M${(x + 30).toFixed(1)} ${(g - bh - 2).toFixed(1)} Q${(x + 60).toFixed(1)} ${(g - bh - 2).toFixed(1)} ${(x + 64).toFixed(1)} ${g - 2}" fill="none" stroke="${ARC}" stroke-width="1.8" stroke-dasharray="1 6" stroke-linecap="round"/>`
+        + `<text x="${(x + 15).toFixed(1)}" y="${g + 19}" text-anchor="middle" font-size="9.5" fill="${MUTE}">debna ${box}</text>`;
+      x += 64;
+    }
+    if (r === 0 && start) {
+      const w = start.flightMs * k, h = start.heightCm * s;
+      o += arc(x, w, h, false, true)
+        + `<text x="${(x + w / 2).toFixed(1)}" y="${(g - h - 8).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="600" fill="${SUB}">${num(start.heightCm, 1)}</text>`
+        + `<text x="${(x + w / 2).toFixed(1)}" y="${g + 19}" text-anchor="middle" font-size="9.5" fill="${MUTE}">štart</text>`;
+      x += w;
+    }
+    line.forEach(({ j, k: idx }, i) => {
+      if (i > 0 && !joined(idx)) { o += `<rect x="${(x + 3).toFixed(1)}" y="${g - 1}" width="${GAP - 6}" height="5" fill="#fff"/>`; x += GAP; }
+      const best = idx === bk, c = Math.max(8, j.contactMs * k), w = j.flightMs * k, h = j.heightCm * s, hollow = j.contactMs >= GOAL_MS, col = best ? BLUE : INK;
+      o += `<rect x="${x.toFixed(1)}" y="${g - 3}" width="${c.toFixed(1)}" height="9" rx="4.5" fill="${hollow ? '#fff' : col}" stroke="${hollow ? col : 'none'}" stroke-width="1.6"/>`
+        + `<text x="${(x + c / 2).toFixed(1)}" y="${g + 21}" text-anchor="middle" font-size="10" font-weight="600" fill="${SUB}">${j.contactMs}</text>`
+        + `<text x="${(x + c / 2).toFixed(1)}" y="${g + 38}" text-anchor="middle" font-size="12.5" font-weight="800" fill="${col}">${num(j.rsi, 2)}</text>`;
+      x += j.contactMs * k;
+      o += arc(x, w, h, best, false)
+        + `<text x="${(x + w / 2).toFixed(1)}" y="${(g - h - 8).toFixed(1)}" text-anchor="middle" font-size="${best ? 12 : 10.5}" font-weight="${best ? 800 : 600}" fill="${best ? BLUE : SUB}">${num(j.heightCm, 1)}</text>`;
+      x += w;
+    });
+    return `<svg viewBox="0 ${top} ${W} ${150 - top}" role="img" aria-label="Odrazy série: výška, čas na zemi a RSI">${o}</svg>`;
+  }).join('');
+  const broken = lines.some(line => gaps(line) > 0);
+  const cap = `oblúk je výška odrazu v cm · pásik je čas na zemi v ms, plný pod ${GOAL_MS} ms · pod ním RSI${broken ? ' · medzera je neprečítaný odraz' : ''}`;
+  return `<div class="lane hops">${svgs}<div class="cap">${cap}</div></div>`;
+}
+// Jumps from standing: an arc each, its height over it and its flight under it.
+function standSvg(all, top) {
+  const W = 358, g = 92, GAPS = 26, n = all.length;
+  const k = Math.min(0.115, (340 - (n - 1) * GAPS) / all.reduce((a, j) => a + j.flightMs, 0));
+  const maxH = Math.max(...all.map(j => j.heightCm)), s = 70 / Math.max(maxH, 30), y0 = Math.max(0, Math.floor(g - maxH * s - 24));
+  const width = all.reduce((a, j) => a + j.flightMs * k, 0) + (n - 1) * GAPS;
+  let x = (W - width) / 2, o = `<rect x="0" y="${g}" width="${W}" height="3" rx="1.5" fill="${INK}"/>`;
+  for (const j of all) {
+    const w = j.flightMs * k, h = j.heightCm * s, best = j === top;
+    o += `<path d="M${x.toFixed(1)} ${g - 2} Q${(x + w / 2).toFixed(1)} ${(g - 2 - 2 * h).toFixed(1)} ${(x + w).toFixed(1)} ${g - 2}" fill="none" stroke="${best ? BLUE : ARC}" stroke-width="${best ? 2.8 : 1.8}" stroke-linecap="round"/>`
+      + `<text x="${(x + w / 2).toFixed(1)}" y="${(g - h - 8).toFixed(1)}" text-anchor="middle" font-size="${best ? 12 : 10.5}" font-weight="${best ? 800 : 600}" fill="${best ? BLUE : SUB}">${num(j.heightCm, 1)}</text>`
+      + `<text x="${(x + w / 2).toFixed(1)}" y="${g + 21}" text-anchor="middle" font-size="10" font-weight="600" fill="${SUB}">${j.flightMs}</text>`;
+    x += w + GAPS;
+  }
+  return `<div class="lane hops"><svg viewBox="0 ${y0} ${W} ${122 - y0}" role="img" aria-label="Výskoky: výška a čas letu">${o}</svg><div class="cap">oblúk je výška výskoku v cm · pod ním let v ms</div></div>`;
+}
+
+function cueHtml(c) {
+  if (!c) return '';
+  const lines = x => `<em>${esc(x.line ?? '')}${x.line && x.strong ? '<br>' : ''}${x.strong ? `<b>${esc(x.strong)}</b>` : ''}</em>`;
+  const tg = x => `<span class="tg">${x.pre ? `<span class="pre">${esc(x.pre)} </span>` : ''}${esc(x.big)}${x.unit ? `<small>${esc(x.unit)}</small>` : ''}</span>`;
+  const body = c.one ? `<div class="one">${tg(c.left)}${lines(c.left)}</div>` : `<div class="two">${[c.left, c.right].map(x => `<div><i>${esc(x.label)}</i>${tg(x)}${lines(x)}</div>`).join('')}</div>`;
+  return `<div class="cue"><div class="l">${esc(c.label)}</div>${body}<div class="w"><b>${esc(c.lead)}</b>${c.text ? ` ${esc(c.text)}` : ''}</div></div>`;
+}
+
+// The day's clips of the same drill as bars: the best rebound of each, this one in blue.
+function dayHtml(rec, all, now, value, standing) {
+  const rows = [rec, ...drillHistory(rec, all)].filter(r => sameDay(r.at, rec.at)).map(r => ({ r, v: value(r) })).filter(x => Number.isFinite(x.v))
+    .sort((a, b) => String(a.r.at).localeCompare(String(b.r.at)));
+  if (rows.length < 2) return '';
+  const max = Math.max(...rows.map(x => x.v)), d = new Date(rec.at), today = sameDay(rec.at, now), on = ` ${d.getDate()}. ${d.getMonth() + 1}.`;
+  const series = rows.some(x => (x.r.jumps?.length ?? 0) > 1);
+  const [title, cap] = standing ? [today ? 'Dnešné výskoky' : `Výskoky${on}`, 'najvyšší z klipu, cm'] : series ? [today ? 'Dnešné série' : `Série${on}`, 'najlepší odraz každej'] : [today ? 'Dnešné skoky' : `Skoky${on}`, 'RSI každého'];
+  return `<h2 class="h">${title} <small>${cap}</small></h2><div class="ser">${rows.map(({ r, v }) => `<div${r.id === rec.id ? ' class="me"' : ''}><span>${hm(new Date(r.at))}</span><u style="width:${((100 * v) / max).toFixed(1)}%"></u><b>${num(v, standing ? 1 : 2)}</b></div>`).join('')}</div>`;
+}
+// The drill over the days: the best rebound of each day (a jump from standing: the highest).
+function daysHtml(rec, all, standing) {
+  const m = new Map();
+  for (const r of [rec, ...drillHistory(rec, all)]) {
+    const day = new Date(r.at).toLocaleDateString('sv-SE'), o = m.get(day) ?? { day, at: r.at, n: 0, b: null, box: null };
+    const b = standing ? topStanding(r) : bestOf(r);
+    if (!b) continue;
+    o.n++;
+    if (!o.b || (standing ? b.heightCm > o.b.heightCm : b.rsi > o.b.rsi)) { o.b = b; o.box = boxShown(r); }
+    m.set(day, o);
+  }
+  const days = [...m.values()].sort((a, b) => a.day.localeCompare(b.day));
+  if (days.length < 2) return '';
+  const vals = days.map(o => (standing ? o.b.heightCm : o.b.rsi)), lo = Math.min(...vals), hi = Math.max(...vals), w = 326, h = 44;
+  const dm = o => { const d = new Date(o.at); return `${d.getDate()}. ${d.getMonth() + 1}.`; };
+  const mine = new Date(rec.at).toLocaleDateString('sv-SE');
+  // the days left to right, oldest first; the dot of this clip's day is blue
+  const pts = vals.map((v, i) => [6 + (i / (vals.length - 1)) * (w - 12), h - 7 - ((v - lo) / (hi - lo || 1)) * (h - 14)]);
+  const spark = days.length > 2 ? `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline fill="none" stroke="${ARC}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')}"/>${pts.map((p, i) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="4" fill="${days[i].day === mine ? BLUE : INK}"/>`).join('')}</svg>` : '';
+  const body = days.slice(-8).reverse().map(o => (standing
+    ? `<tr><td>${dm(o)}</td><td class="k${o.day === mine ? ' best' : ''}">${num(o.b.heightCm, 1)}</td><td>${o.b.flightMs}</td><td>${o.n}</td></tr>`
+    : `<tr><td>${dm(o)}${o.box ? ` · ${o.box} cm` : ''}</td><td class="k${o.day === mine ? ' best' : ''}">${num(o.b.rsi, 2)}</td><td>${o.b.contactMs}</td><td>${num(o.b.heightCm, 1)}</td><td>${o.n}</td></tr>`)).join('');
+  return `${spark}<table class="gt wide1 days"><tr><th>deň</th>${standing ? '<th>výška</th><th>let</th>' : '<th>RSI</th><th>zem</th><th>výška</th>'}<th>klipov</th></tr>${body}</table>
+    <p class="note">${standing ? 'Najvyšší výskok dňa, výška v cm, let v ms.' : 'Najlepší odraz dňa: RSI, zem v ms, výška v cm.'} Modrý je deň tohto klipu.</p>`;
+}
+
+// The box of a drop jump. RSI is jump height / contact time, the box never enters it (Stanley). Its
+// height is only noted: read off the video, or typed in when the video could not show it. Confirmed
+// with the button or by typing (2026-12-01, Stanley: "pri zadávaní debničky má byť Potvrdiť"); a
+// height carried over from the last jump waits for it. Asked at the top until confirmed, then under
+// "Upraviť".
+const boxConfirmed = rec => !!rec.boxCm && rec.boxFrom === 'typed' && rec.boxOk !== false;
+function boxRow(rec) {
+  const ok = boxConfirmed(rec);
+  return `<div class="conf-row"><input data-rsi-box type="text" inputmode="numeric" autocomplete="off" placeholder="napr. 30" value="${rec.boxCm ?? ''}" aria-label="Výška debničky v cm"><span class="runup-u">cm</span>
+    ${ok ? '<span class="runup-ok">✓ potvrdené</span>' : '<button class="btn small primary" data-rsi-box-ok>Potvrdiť</button>'}</div>`;
+}
+
+const whoSeg = (who, athletes) => `<p class="lbl">Kto skákal</p><div class="seg">${Object.entries(athletes).map(([id, x]) => `<button type="button" data-rsi-who="${esc(id)}"${id === who ? ' class="on"' : ''}>${esc(x.name)}</button>`).join('')}</div>`;
+function actsHtml(rec, old) {
+  if (rec.pending) return '<div class="acts"><button class="btn danger" data-rsi-del>Zmazať</button></div>';
+  // analysed before the newest measuring (2026-11-18): one tap analyses the saved clip again, and on
+  // every analysis with its clip, "Znovu analyzovať" (Stanley, 2026-11-23)
+  return `<div class="acts">
+    ${rec.hasClip && old && !rec.error ? `<button class="btn main" data-rsi-retry="${esc(rec.id)}">Prepočítať s novým meraním</button>` : ''}
+    ${rec.marks?.length ? `<button class="btn" data-rsi-burn="${esc(rec.id)}">Uložiť video s overlay do Fotiek</button>` : ''}
+    ${rec.hasClip && (!old || rec.error) ? `<button class="btn" data-rsi-retry="${esc(rec.id)}">Znovu analyzovať</button>` : ''}
+    <button class="btn danger" data-rsi-del>Zmazať</button></div>`;
+}
+
+// ctx: { athletes, all (this athlete's records), now, canAsk, old (measured before the newest
+// reading), naming (the drill's name is still on its way), hasPlayer }
+export function rsiScreenHtml(rec, who, ctx = {}) {
+  const { athletes = {}, all = [], now = Date.now(), canAsk = false, old = false, naming = false, hasPlayer = HAS_PLAYER } = ctx;
+  const b = bestOf(rec), jumps = rec.jumps ?? [], n = jumps.length, many = n > 1, bk = b ? jumps.indexOf(b) : -1;
+  const female = athletes[who]?.sex === 'female', box = boxShown(rec);
+  const kick = `${esc(NAMES[rec.exercise] ?? rec.exercise ?? 'Odrazy')}${LEG[rec.leg] ? ` · ${esc(LEG[rec.leg])}` : ''}`;
+  const meta = [esc(athletes[who]?.name ?? ''), rec.at ? whenV2(rec.at) : '', box ? `debna ${box} cm` : ''].filter(Boolean).join(' · ');
+  const acc = rec.rsiErrPct ? `presnosť ±${rec.rsiErrPct[0]}–${rec.rsiErrPct[1]} %` : '';
+  const head = (big, sub) => `<header><div class="kick">${kick}</div><div class="meta">${meta}</div>${big}${sub ? `<div class="sub">${sub}</div>` : ''}</header>`;
+  const askBox = rec.askBox && !boxConfirmed(rec) ? `<div class="fill"><b>Výška debničky</b><p>${!rec.boxCm ? 'Výšku debničky z videa neviem. Dopíš ju raz, ďalšie skoky si ju pamätajú.' : 'Z minulého skoku. Potvrď, alebo prepíš.'}</p>${boxRow(rec)}</div>` : '';
+  const notes = [
+    rec.exercise === 'other' && info('Toto nevyzerá ako drop jump, odrazy ani výskok. Čísla nižšie sú len z dotykov, ktoré som našiel.'),
+    naming && info('Čísla sú hotové, názov cviku sa ešte dopĺňa.'),
+    rec.error && info('Posledný rozbor sa nepodaril, čísla sú z predošlého.'),
+  ].filter(Boolean).join('');
+  // The card's personal best and "what you have shown" come only from clips read since algo 6
+  // (2026-12-02): before it contacts read 3 frames short and pogo hops merged, so old RSI is
+  // inflated (Stanley's pogo over cones 5,55 on 24 Nov against 2,72 on 2 Dec).
+  const fair = all.filter(r => r.id === rec.id || (r.algo ?? 1) >= 6);
+  const w = rsiWhatIf(rec, fair), cue = cueHtml(rsiCard(w, { at: rec.at, now, female }));
+  const strong = rsiStrength(rec, fair), plus = strong ? `<div class="plus"><span>↑</span><div><b>Silná stránka:</b> ${esc(strong)}</div></div>` : '';
+  const ask = canAsk ? `<button class="ask" data-rsi-ask="${esc(rec.id)}"><b><span>✦</span>Opýtaj sa Claude na tento cvik</b></button>` : '';
+  const edit = `${whoSeg(who, athletes)}${rec.askBox && boxConfirmed(rec) ? `<p class="lbl">Výška debničky</p>${boxRow(rec)}` : ''}`;
+  const editFold = fold('rsi-edit', 'Upraviť', rec.askBox && boxConfirmed(rec) ? 'kto, debnička' : 'kto', edit);
+  const wrap = (body, folds) => `<div class="v2 v2-rsi">${body}${ask}<div class="folds">${folds}${editFold}</div>${actsHtml(rec, old)}</div>`;
+
+  // ----- no rebound: what the screen has to say, or the jumps from standing -----
   if (!b && rec.noRebound) {
-    return `${head}${box}<p class="banner warn">Appka našla zoskok a dopad, ale odraz po ňom nenašla, takže RSI nevyrátala. Ak bol výskok vo videu, je to chyba rozboru.</p>`;
+    return wrap(`${head('', '')}${askBox}${notes}${info('Appka našla zoskok a dopad, ale odraz po ňom nenašla, takže RSI nevyrátala. Ak bol výskok vo videu, je to chyba rozboru.')}${videoHtml(rec, hasPlayer)}`, '');
   }
   if (!b && rec.unread > 0 && !rec.standing?.length) {
-    return `${head}${box}<p class="banner warn">Odrazy v tomto videu sa nedali spoľahlivo prečítať: appka nenašla všetky dotyky so zemou, takže čísla by boli nezmyselné. Je to chyba rozboru, nie tvoja.</p>`;
+    return wrap(`${head('', '')}${askBox}${notes}${info('Odrazy v tomto videu sa nedali spoľahlivo prečítať: appka nenašla všetky dotyky so zemou, takže čísla by boli nezmyselné. Je to chyba rozboru, nie tvoja.')}${videoHtml(rec, hasPlayer)}`, '');
   }
   if (!b) {
     // Vertical jumps from standing (CMJ, squat jump): every one in the clip, the best on top.
-    const all = rec.standing ?? [], top = all.reduce((x, y) => (!x || y.heightCm > x.heightCm ? y : x), null);
-    const list = all.length > 1 ? `<table class="steps rsi-table"><thead><tr><th></th><th>Let<br><small>ms</small></th><th>Výška<br><small>cm</small></th></tr></thead><tbody>${all.map((j, k) => `<tr class="${j === top ? 'on' : ''}"><th>${k + 1}.</th><td>${j.flightMs}</td><td><b>${num(j.heightCm, 1)}</b></td></tr>`).join('')}</tbody></table>` : '';
-    return `${head}${box}<div class="big">${tile('Výška výskoku', top ? `${num(top.heightCm, 1)} cm` : '–', all.length > 1 ? `najlepší z ${all.length}` : '')}${tile('Let', top ? `${top.flightMs} ms` : '–')}${tile('RSI', '–', 'z výskoku z miesta sa nepočíta')}</div>
-      ${list}<p class="note">Výška je z času letu (h = g·t²/8): odraz a dopad musia byť na rovných nohách, dopad na pokrčené nohy ju nadsadí.</p>`;
+    const st = rec.standing ?? [], top = topStanding(rec);
+    const big = `<div class="big">${top ? num(top.heightCm, 1) : '–'}<small>cm</small></div>`;
+    const sub = [st.length > 1 ? `najvyšší výskok ${zo(st.length)} ${st.length}` : top ? 'výška výskoku' : '', top ? `let ${top.flightMs} ms` : ''].filter(Boolean).join(' · ');
+    // one jump: its height and flight are the head already
+    const tiles = st.length > 1 ? `<h2 class="h">Najvyšší výskok <small>${st.indexOf(top) + 1}. ${zo(st.length)} ${st.length}</small></h2>
+      <div class="tiles"><div class="t"><i>Výška výskoku</i><b>${num(top.heightCm, 1)}<small>cm</small></b></div><div class="t"><i>Let</i><b>${top.flightMs}<small>ms</small></b></div></div>` : '';
+    const table = st.length > 1 ? `<h2 class="h">Každý výskok <small>let v ms · výška v cm</small></h2><table class="gt n one"><tr><th>výskok</th><th>výška</th><th>let</th></tr>
+      ${st.map((j, k) => `<tr><td>${k + 1}</td><td class="k${j === top ? ' best' : ''}">${num(j.heightCm, 1)}</td><td>${j.flightMs}</td></tr>`).join('')}</table>` : '';
+    const inote = `<details class="inote"><summary>RSI sa z výskoku z miesta nepočíta. Ťukni pre viac.</summary><div>
+      <p>RSI je výška odrazu delená časom na zemi pred ním. Výskok z miesta taký kontakt nemá.</p>
+      <p>Výška je z času letu (h = g·t²/8): odraz a dopad musia byť na rovných nohách, dopad na pokrčené nohy ju nadsadí.</p></div></details>`;
+    const days = daysHtml(rec, all, true);
+    return wrap(`${head(big, sub)}${st.length ? standSvg(st, top) : ''}${askBox}${cue}${plus}${notes}${videoHtml(rec, hasPlayer)}${tiles}
+      ${dayHtml(rec, all, now, r => ((r.jumps?.length ?? 0) ? NaN : topStanding(r)?.heightCm), true)}${table}${inote}`, fold('rsi-days', 'Vývoj cviku', 'najvyšší výskok dňa', days));
   }
-  const many = rec.jumps.length > 1;
-  const st0 = (rec.standing ?? []).find(x => x.td < rec.jumps[0].td && (x.to ?? x.td) < rec.jumps[0].td) ?? null;
-  const startRow = st0 ? `<tr><th>štart</th><td>–</td><td>${st0.flightMs}</td><td>${num(st0.heightCm, 1)}</td><td>–</td><td>–</td></tr>` : '';
-  const rows = startRow + rec.jumps.map((j, k) => `<tr class="${j === b ? 'on' : ''}"${rec.hasClip && j.t != null ? ` data-seek="${j.t}"` : ''}><th>${k + 1}.</th><td>${j.contactMs}${j.slow ? '⚠' : ''}</td><td>${j.flightMs}</td><td>${num(j.heightCm, 1)}</td><td><b>${num(j.rsi, 2)}</b></td><td>${num(j.ri, 2)}</td></tr>`).join('');
-  // RSI of every rebound as a line with its own scale (a bar from zero would hide 1.3 vs 1.6)
-  const bars = many ? (() => {
-    const v = rec.jumps.map(j => j.rsi), lo = Math.min(...v), hi = Math.max(...v), pad = (hi - lo) * 0.15 || 0.1;
-    const y0 = lo - pad, y1 = hi + pad, W = 320, H = 110, L = 30, R = 8, T = 10, B = 20;
-    const X = k => L + (k / (v.length - 1)) * (W - L - R), Y = r => T + ((y1 - r) / (y1 - y0)) * (H - T - B);
-    const ticks = [lo, (lo + hi) / 2, hi];
-    return `<svg class="viz-svg rsi-line" viewBox="0 0 ${W} ${H}" role="img" aria-label="RSI každého odrazu">
-      ${ticks.map(t => `<line class="viz-grid" x1="${L}" x2="${W - R}" y1="${Y(t).toFixed(1)}" y2="${Y(t).toFixed(1)}"/><text class="viz-tick" x="${L - 5}" y="${(Y(t) + 3).toFixed(1)}" text-anchor="end">${num(t, 2)}</text>`).join('')}
-      <polyline class="viz-line" points="${v.map((r, k) => `${X(k).toFixed(1)},${Y(r).toFixed(1)}`).join(' ')}"/>
-      ${v.map((r, k) => `<circle class="viz-dot" cx="${X(k).toFixed(1)}" cy="${Y(r).toFixed(1)}" r="4"><title>${k + 1}. odraz: RSI ${num(r, 2)}</title></circle><text class="viz-tick" x="${X(k).toFixed(1)}" y="${H - 5}" text-anchor="middle">${k + 1}</text>`).join('')}
-    </svg>`;
-  })() : '';
+
+  // ----- rebounds -----
+  const big = `<div class="big">${num(b.rsi, 2)}<small>RSI</small></div>`;
+  const sub = [many ? `najlepší odraz ${zo(n)} ${n}` : 'jeden odraz', acc].filter(Boolean).join(' · ');
+  const seek = j => (rec.hasClip && j.t != null ? ` data-seek="${j.t}"` : '');
+  const video = videoHtml(rec, hasPlayer, rec.hasClip && many && jumps.some(j => j.t != null) ? 'ťukni na odraz v tabuľke, video naň skočí' : '');
+  const tiles = `<h2 class="h">${many ? 'Najlepší odraz' : 'Odraz'}${many ? ` <small>${bk + 1}. ${zo(n)} ${n}</small>` : ''}</h2><div class="tiles">
+    <div class="t"><i>Na zemi</i><b>${b.contactMs}<small>ms</small></b></div><div class="t"><i>Výška</i><b>${num(b.heightCm, 1)}<small>cm</small></b></div>
+    <div class="t w"><div><i>Let ÷ kontakt</i><b>${num(b.ri, 2)}</b></div><div><i>Let</i><b>${b.flightMs}<small>ms</small></b></div><div class="cap2"><span>let ÷ kontakt počíta aj My Jump</span><span></span></div></div>
+    ${rec.best5 ? `<div class="t w"><div><i>Priemer 5 najlepších</i><b>${num(rec.best5.rsi, 2)}<small>RSI</small></b></div><div><i>Na zemi</i><b>${rec.best5.contactMs}<small>ms</small></b></div><div class="cap2"><span>let ÷ kontakt ${num(rec.best5.ri, 2)}</span><span></span></div></div>` : ''}</div>`;
+  // every flight from a stand before the rebounds, then every rebound (which of them are fast ones,
+  // up to 250 ms on the ground, is in the note: the old ⚠, said as what he has)
+  const before = (rec.standing ?? []).filter(x => (x.to ?? x.td) < jumps[0].td);
+  const rows = before.map((x, i) => `<tr><td>${i === before.length - 1 ? 'štart' : 'státie'}</td><td class="k d">–</td><td>${x.flightMs}</td><td>${num(x.heightCm, 1)}</td><td class="gap"></td><td class="k d">–</td><td class="d">–</td></tr>`).join('')
+    + jumps.map((j, k) => `<tr${seek(j)}><td>${k + 1}</td><td class="k">${j.contactMs}</td><td>${j.flightMs}</td><td>${num(j.heightCm, 1)}</td><td class="gap"></td><td class="k${j === b ? ' best' : ''}">${num(j.rsi, 2)}</td><td>${num(j.ri, 2)}</td></tr>`).join('');
+  const table = `<h2 class="h">${many ? 'Každý odraz' : 'Odraz v tabuľke'} <small>zem a let v ms · výška v cm</small></h2><table class="gt n">
+    <tr><th></th><th class="g" colspan="3">Odraz</th><th class="gap"></th><th class="g" colspan="2">Výsledok</th></tr>
+    <tr><th>odraz</th><th>zem</th><th>let</th><th>výška</th><th class="gap"></th><th>RSI</th><th>let ÷ zem</th></tr>${rows}</table>`;
+  const cs = jumps.map(j => j.contactMs), lo = Math.min(...cs), fastN = cs.filter(c => c < GOAL_MS).length;
+  const quick = jumps.map((j, k) => (j.slow ? null : `${k + 1}.`)).filter(Boolean), slowN = n - quick.length;
+  const list = v => (v.length > 1 ? `${v.slice(0, -1).join(', ')} a ${v.at(-1)}` : v[0]);
+  const goal = drillKind(rec.exercise) !== 'reactive' ? 'RSI je výška odrazu delená časom na zemi.'
+    : !many ? `Cieľ je kontakt pod ${GOAL_MS} ms. Tento odraz ${lo < GOAL_MS ? `ho má: ${lo} ms` : `mal ${lo} ms`}.`
+    : fastN ? `Cieľ je kontakt pod ${GOAL_MS} ms. V tejto sérii: ${fastN} ${zo(n)} ${n} odrazov, najkratší ${lo} ms.` : `Cieľ je kontakt pod ${GOAL_MS} ms. V tejto sérii bol najkratší ${lo} ms.`;
+  const inote = `<details class="inote"><summary>${goal} Ťukni pre viac.</summary><div>
+    <p>RSI je výška odrazu v metroch delená časom na zemi v sekundách. Výška je z času letu (h = g·t²/8).</p>
+    <p>Let ÷ zem je čas letu delený časom na zemi, počíta ho aj My Jump.</p>
+    ${acc ? `<p>Presnosť RSI pri ${rec.fps} fps: ±${rec.rsiErrPct[0]}–${rec.rsiErrPct[1]} %.</p>` : ''}
+    ${slowN ? `<p>Rýchly odraz je do 250 ms na zemi${many && quick.length ? `: v tejto sérii ${list(quick)} odraz` : ''}.</p>` : ''}
+    ${before.length ? `<p>Štart je let zo státia pred prvým odrazom, RSI sa z neho nepočíta.${before.length > 1 ? ' Státie je skok zo státia pred ním.' : ''}</p>` : ''}
+    ${w.est != null ? `<p>Modrá karta: RSI ${num(w.est, 2)} je výpočet z tvojej výšky a kontaktu (výška ÷ čas na zemi), nie zmerané číslo.</p>` : ''}
+    ${rec.best5 ? '<p>Priemer 5 najlepších: päť odrazov s najvyšším RSI v sérii.</p>' : ''}</div></details>`;
+  // the caveats of the measurement, folded (2026-12-01 design)
   const flags = [
     rec.unread > 0 && `${rec.unread} ${rec.unread === 1 ? 'odraz sa nedal' : rec.unread < 5 ? 'odrazy sa nedali' : 'odrazov sa nedalo'} spoľahlivo prečítať (chýbajúci alebo zlúčený dotyk), v číslach nie ${rec.unread === 1 ? 'je' : 'sú'}.`,
-    rec.jumps.some(j => j.slow) && '⚠ kontakt nad 250 ms: to už nie je rýchly odraz.',
     rec.camera?.used && rec.camera.tracked < 0.9 && 'Telefón sa hýbal a pozadie som nevedel sledovať celé video: kontakty na konci môžu byť nepresné.',
-    rec.jumps.some(j => j.landingFlexed) && 'Pri dopade boli boky nižšie než pri odraze: let a výška môžu byť trochu nadhodnotené.',
+    jumps.some(j => j.landingFlexed) && 'Pri dopade boli boky nižšie než pri odraze: let a výška môžu byť trochu nadhodnotené.',
   ].filter(Boolean);
-  // one blue line with what the numbers say, the two side numbers as rows, the caveats folded (2026-12-01 design)
-  const bi = rec.jumps.indexOf(b);
-  const insight = many ? `Najlepší je <b>${bi + 1}. odraz</b> z ${rec.jumps.length}: RSI ${num(b.rsi, 2)}, na zemi ${b.contactMs} ms.`
-    : `<b>Let ${num(b.flightMs / 1000, 3)} s</b> po ${num(b.contactMs / 1000, 3)} s na zemi${b.contactMs <= 250 ? ': rýchly odraz' : ''}.`;
-  const kv = `<div class="rsi-kv"><div><span>Let ÷ kontakt (My Jump)</span><b>${num(rec.best5?.ri ?? b.ri, 2)}</b></div><div><span>Presnosť RSI pri ${rec.fps} fps</span><b>±${rec.rsiErrPct?.[0]}–${rec.rsiErrPct?.[1]} %</b></div></div>`;
-  const notes = flags.length ? `<details class="sp-fold rsi-notes"><summary>Poznámky k meraniu <small>${flags.length}</small></summary><p class="note">${flags.join(' ')}${rec.fps < 200 ? ' Pri 240 fps je presnosť polovičná.' : ''}</p></details>` : '';
-  return `${head}${box}
-    <div class="big rsi-strip3">${tile('RSI', num(rec.best5?.rsi ?? b.rsi, 2), rec.best5 ? 'priemer 5 najlepších' : '')}${tile('Na zemi', `${rec.best5?.contactMs ?? b.contactMs}<small> ms</small>`)}${tile('Výška', `${num(b.heightCm, 1)}<small> cm</small>`, many ? 'pri najlepšom RSI' : '')}</div>
-    <p class="rsi-insight">${insight}</p>
-    ${kv}
-    ${bars}
-    <table class="steps rsi-table"><thead><tr><th></th><th>Kontakt<br><small>ms</small></th><th>Let<br><small>ms</small></th><th>Výška<br><small>cm</small></th><th>RSI<br><small>m/s</small></th><th>Let÷<br>kont.</th></tr></thead><tbody>${rows}</tbody></table>
-    ${notes}`;
+  const folds = fold('rsi-days', 'Vývoj cviku', 'najlepší odraz dňa', daysHtml(rec, all, false))
+    + fold('rsi-notes', 'Poznámky k meraniu', String(flags.length), flags.length ? `${flags.map(f => `<p>${f}</p>`).join('')}${rec.fps < 200 ? '<p>Pri 240 fps je presnosť polovičná.</p>' : ''}` : '');
+  return wrap(`${head(big, sub)}${hopsSvg(rec, bk)}${askBox}${cue}${plus}${notes}${video}${tiles}
+    ${dayHtml(rec, all, now, r => bestOf(r)?.rsi, false)}${table}${inote}`, folds);
 }
 
+// A clip on its way: the video at once, the steps of the analysis under it.
+export function rsiPendingHtml(rec, who, { athletes = {}, hasPlayer = HAS_PLAYER } = {}) {
+  const meta = [esc(athletes[who]?.name ?? ''), rec.at ? whenV2(rec.at) : '', rec.error ? 'analýza zlyhala' : 'analýza beží'].filter(Boolean).join(' · ');
+  return `<div class="v2 v2-rsi"><header><div class="kick">Odrazy</div><div class="meta">${meta}</div></header>
+    ${videoHtml(rec, hasPlayer)}<div class="rsi-prog" data-rsi-prog="${esc(rec.id)}">${pendingSteps(rec)}</div>${actsHtml(rec, false)}</div>`;
+}
+
+// The old history list (the RSI tab on its own, not in the app's Tréning tab).
 function historyHtml(list) {
   if (!list.length) return '';
   const byEx = {};
@@ -251,12 +447,12 @@ export function rsiMarks(r) {
 // one green (Stanley, 2026-11-14: "nech je to vidno na overlay ako sprint").
 let HAS_PLAYER = false;   // set by initRsi when the app's own player is there
 const RATES = '<div class="filt sp-rate"><button data-rate="1" class="on">1×</button><button data-rate="0.5">½×</button><button data-rate="0.25">¼×</button><button data-rate="0.1">⅒×</button></div>';
-function videoHtml(rec) {
+function videoHtml(rec, hasPlayer = HAS_PLAYER, cap = '') {
   if (!rec.hasClip) return '';
   const b = bestOf(rec), n = rec.jumps?.length ?? 0;
   const strip = n > 1 ? `<div class="rsi-strip">${rec.jumps.map((j, k) => `<span data-k="${k}"${j === b ? ' class="best"' : ''}></span>`).join('')}</div>` : '';
-  return `<div class="sp-video rsi-video"><div class="sp-vbox player rsi-player" data-rsi-clip="${esc(rec.id)}"><p class="note">Načítavam video…</p></div>
-    ${rec.pending ? `<span class="pd-chip">${rec.error ? '⚠ analýza zlyhala' : '◌ analýza beží'}</span>` : '<div class="rsi-ov hidden"></div>'}${strip}</div>${HAS_PLAYER ? '' : RATES}`;
+  return `<section class="vid"><div class="sp-video rsi-video"><div class="sp-vbox player rsi-player" data-rsi-clip="${esc(rec.id)}"><p class="note">Načítavam video…</p></div>
+    ${rec.pending ? `<span class="pd-chip">${rec.error ? '⚠ analýza zlyhala' : '◌ analýza beží'}</span>` : '<div class="rsi-ov hidden"></div>'}${strip}</div>${hasPlayer ? '' : RATES}${cap ? `<div class="cap">${cap}</div>` : ''}</section>`;
 }
 // The scoreboard over the video: height left, contact right, RSI in the ring (full = the best).
 const RING = 2 * Math.PI * 44;
@@ -284,7 +480,7 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
       ${cam ? '<p class="note">Natočené v appke (240 fps) sa rozoberie samo a do Fotiek sa uloží jedno video, už s časom na zemi, letom a RSI.</p>' : ''}
       <p class="note hidden" id="rsi-progress" aria-live="polite"></p>
     </div>
-    <div class="card hidden" id="rsi-result"></div>
+    <div class="card v2 rsi-card hidden" id="rsi-result"></div>
     <div class="card hidden${bare ? ' bare' : ''}" id="rsi-history"></div>`;
   const $ = id => root.querySelector(`#${id}`);
   let current = null, busy = false;
@@ -308,45 +504,15 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     if (again) { el.style.minHeight = `${el.offsetHeight}px`; clearTimeout(holdT); holdT = setTimeout(release, 4000); }
     current = { rec, who };
     $('rsi-result').classList.remove('hidden');
-    $('rsi-result').innerHTML = rec.pending
-      ? `<h2>${esc(athletes[who]?.name ?? '')} · odrazy</h2>${videoHtml(rec)}<div data-rsi-prog="${esc(rec.id)}">${pendingSteps(rec)}</div>`
-      : `${headerHtml(rec, who)}${videoHtml(rec)}${resultHtml(rec)}`;
-    // analysed before the 0.26.0 contact edges (2026-11-18): one tap analyses the saved clip again
-    // and on every analysis with its clip, "Znovu analyzovať" (Stanley, 2026-11-23); the rare
-    // "Prepočítať" stays in sight, the rest sits in the header's ⋯ (2026-12-01 design)
-    const old = (rec.algo ?? 1) < RSI_ALGO;
-    const recount = !rec.pending && !rec.error && rec.hasClip && old ? `<button class="btn primary" data-rsi-retry="${esc(rec.id)}">Prepočítať s novým meraním</button>` : '';
     // a chat about this clip with all its rebounds and the athlete's earlier ones (2026-12-01, Stanley:
-    // "Claude by mal mať aj o opakovaných odrazoch, RSI a všetkom")
-    const ask = !rec.pending && !rec.error && onAsk && cloudReady() ? `<button class="btn primary sp-ask" data-rsi-ask="${esc(rec.id)}">✦ Opýtaj sa Claude na tento cvik</button>` : '';
-    $('rsi-result').insertAdjacentHTML('beforeend', rec.pending ? `<button class="btn danger" data-rsi-del>Zmazať</button>` : `${recount}${ask}`);
+    // "Claude by mal mať aj o opakovaných odrazoch, RSI a všetkom"); old: analysed before the 0.26.0
+    // contact edges (2026-11-18) or any later reading, so "Prepočítať s novým meraním" is offered
+    $('rsi-result').innerHTML = rec.pending ? rsiPendingHtml(rec, who, { athletes })
+      : rsiScreenHtml(rec, who, { athletes, all: load(who), now: Date.now(), old: (rec.algo ?? 1) < RSI_ALGO, naming: !!rec.naming && busy, canAsk: !rec.error && !!onAsk && cloudReady() });
     if (y != null) window.scrollTo(0, y);
     // let go of the height once the player is back, staying wherever the page is then
     attachClip(rec).finally(() => { if (y == null) return; const at = window.scrollY; release(); if (Math.abs(window.scrollY - at) > 1) window.scrollTo(0, at); });
   };
-  // The result's header (2026-12-01 design): the drill, whose (tap to swap), when, legs and box, and ⋯
-  // with saving to Photos, analysing again and deleting.
-  function headerHtml(rec, who) {
-    const d = new Date(rec.at), when = `${d.getDate()}. ${d.getMonth() + 1}. ${d.toLocaleTimeString('sk-SK', { hour: '2-digit', minute: '2-digit' })}`;
-    const box = boxShown(rec) ? ` · debna ${boxShown(rec)} cm` : '';
-    const old = (rec.algo ?? 1) < RSI_ALGO;
-    const menu = [
-      rec.marks?.length ? `<button data-rsi-burn="${esc(rec.id)}">Uložiť video s overlay do Fotiek</button>` : '',
-      !rec.error && rec.hasClip && !old ? `<button data-rsi-retry="${esc(rec.id)}">Znovu analyzovať</button>` : '',
-      '<button class="danger" data-rsi-del>Zmazať</button>',
-    ].join('');
-    return `<div class="rsi-head"><div class="rsi-title"><b>${esc(NAMES[rec.exercise] ?? rec.exercise ?? 'Odrazy')}</b>
-      <small><button class="who-pill rsi-swap" data-rsi-swap>${esc(athletes[who]?.name ?? '')}<span class="who-swap" aria-hidden="true">⇄</span></button> ${when} · ${esc(LEG[rec.leg] ?? '')}${box}</small></div>
-      <button class="rsi-more" data-rsi-more aria-label="Ďalšie možnosti" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button></div>
-      <div class="rsi-menu" hidden>${menu}</div>`;
-  }
-  root.addEventListener('click', e => {
-    const m = e.target.closest('[data-rsi-more]');
-    if (!m) return;
-    const menu = root.querySelector('.rsi-menu');
-    if (!menu) return;
-    menu.hidden = !menu.hidden; m.setAttribute('aria-expanded', String(!menu.hidden));
-  });
   // A list kept to 200; the clips of records that fall off go too.
   const put = (a, list) => { const keep = list.slice(-200); for (const r of list.slice(0, list.length - keep.length)) if (r.hasClip) dropClip?.(r.id); save(a, keep); };
   // Measurements that look misread (2026-12-01, Stanley: "nech sa celé premeria to chybné meranie pri
@@ -594,10 +760,11 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     $('rsi-result').classList.add('hidden'); $('rsi-result').innerHTML = '';
     renderHistory(); onDeleted(rec);
   });
-  // Wrong person: the result moves to the other athlete's history.
+  // Wrong person: the result moves to the other athlete's history ("Upraviť", "Kto skákal").
   root.addEventListener('click', e => {
-    if (!e.target.closest('[data-rsi-swap]') || !current) return;
-    const { rec, who } = current, to = Object.keys(athletes).find(a => a !== who);
+    const to = e.target.closest('[data-rsi-who]')?.dataset.rsiWho;
+    if (!to || !current || !athletes[to] || to === current.who) return;
+    const { rec, who } = current;
     save(who, load(who).filter(r => r.id !== rec.id));
     const list = load(to); list.push(rec); list.sort((x, y) => String(x.at).localeCompare(String(y.at))); save(to, list);
     rememberAthlete(to);

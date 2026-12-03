@@ -11,12 +11,14 @@ import { coaching, coachFits, unifiedScore, approachSpeed, historyPoint } from '
 import { jointLabels, idealOverlay, flightOverlay } from './analysis/labels.js';
 import { centreOfMass } from './analysis/kinematics.js';
 import { idealsFor } from './analysis/ideal.js';
-import { renderResult, showCoach, runupHtml, firstCellHtml, stopEdit } from './analysis/view.js';
+import { renderResult, showCoach, runupHtml, firstCellHtml, stopEdit, cmText } from './analysis/view.js';
 import { initRsi } from './rsi-view.js';
 import { initRozbeh, splitsOf } from './rozbeh-view.js';
 import { initFreelap } from './freelap-view.js';
-import { initSprint } from './sprint-view.js';
-import { pairRun, modeOfRun, isFlyRun } from './analysis/sprint.js';
+import { initSprint, sprintHistory } from './sprint-view.js';
+import { pairRun, modeOfRun, isFlyRun, runMetres } from './analysis/sprint.js';
+import { flyWhatIf } from './analysis/sprint-advice.js';
+import { cleanLegs } from './freelap/frame.js';
 import { CHIPS } from './freelap/listen.js';
 import { initCompare } from './compare-view.js';
 let compareView = null;   // two jumps side by side (compare-view.js), set up below
@@ -28,13 +30,13 @@ import { sessionContext, fitContext } from './session-ctx.js';
 import { CLOUD_URL } from './config.js';
 import { md } from './md.js';
 import { cloudReady, getCloudToken, setCloudToken, analyzeInCloud, enableNotifications, pendingCloudJob, resumeCloudJob, warmCloud, askAboutJump, askStart, askResult } from './cloud.js';
-import { whatIf, bestAngle } from './analysis/whatif.js';
+import { whatIf, idealTakeoff } from './analysis/whatif.js';
 import { jumpTimeline, hudOverlay } from './hud.js';
 import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.50.23';
+const APP_VERSION = '0.51.0';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -169,7 +171,8 @@ const rozbehView = initRozbeh({
   onAsk: id => openFocusChat('rozbeh', id),
 });
 // Two jumps side by side: each its own player with its skeleton and angles, lined up on the jump.
-initRecap({ hist, athletes: ATHLETES, profiles });
+// the day's video reads the same speed target as the jump's card: each athlete with his top-speed ten
+initRecap({ hist, athletes: Object.fromEntries(Object.keys(ATHLETES).map(a => [a, { ...ATHLETES[a], get topTen() { return topTenOf(a); } }])), profiles });
 compareView = initCompare({
   root: document.getElementById('compare'), athletes: ATHLETES,
   listAll: async () => (await Promise.all(Object.keys(ATHLETES).map(a => hist.listAttempts(a)))).flat(),
@@ -247,7 +250,7 @@ function showTab(name) {
     b.classList.toggle('on', on);
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
-  $('res-who').classList.toggle('hidden', name !== 'result' || !resultAthlete);
+  syncWhoPill();
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.tab === name || (DETAILS.includes(name) && b.dataset.tab === backTo)));
   if (name !== 'result') player?.pause();
   if (name !== 'detail') compareView?.close();
@@ -264,9 +267,13 @@ document.addEventListener('click', e => {
 });
 
 // ---------- Výsledok states ----------
+// The slots of the result screen (index.html #res-after, filled by analysis/view.js): the head, the jump's
+// picture, the phase tiles, the blue card (take), the strong point, the numbers to confirm, the player,
+// the moments (chips), the picked phase (detail), the last contacts (steps) and the fold rows' bodies.
 const els = {
-  after: $('res-after'), score: $('res-score'), tiles: $('res-tiles'), chips: $('res-chips'),
-  playerCard: $('player-card'), detail: $('res-detail'), speed: $('res-speed'), coach: $('res-coach'), whatif: $('res-whatif'), timeline: $('res-timeline'), all: $('res-all'), take: $('res-take'),
+  after: $('res-after'), kick: $('res-kick'), score: $('res-score'), pic: $('res-pic'), tiles: $('res-tiles'), take: $('res-take'), strong: $('res-strong'),
+  confirm: $('res-confirm'), playerCard: $('player-card'), noclip: $('res-noclip'), chips: $('res-chips'), detail: $('res-detail'), steps: $('res-steps'), runsteps: $('res-runsteps'),
+  speed: $('res-speed'), rhythm: $('res-rhythm'), timeline: $('res-timeline'), profile: $('res-profile'), whatif: $('res-whatif'), coach: $('res-coach'), all: $('res-all'), foot: $('res-foot'),
 };
 
 // The video plays while it uploads and the server works (Stanley 2026-11-16: "počas nahrávania to
@@ -286,6 +293,9 @@ let current = null;          // inspectClip result of the clip on screen
 let currentFile = null;
 let currentClip = null;      // { file: { name, size }, recordedAt }
 let resultAthlete = null;
+// Why there is no video (a saved attempt whose clip is gone), kept while that attempt is on screen: the
+// result is drawn again after every re-read of its numbers, and the note went missing on the second draw.
+let replayNote = null;
 let resultId = null;         // saved attempt on screen
 let saved = Promise.resolve();
 let player = null;
@@ -297,10 +307,19 @@ let runId = 0;
 let abort = null;
 let poseWorker = null;
 
+// Whose attempt it is: in the header while the clip is still being read, then the grey line under the
+// result's kicker (the new screen's meta, 2026-12-03). Both are the same button.
+function drawWhoLine(html) {
+  $('res-who').innerHTML = html;
+  $('res-meta').innerHTML = html;
+  syncWhoPill();
+}
+function syncWhoPill() {
+  $('res-who').classList.toggle('hidden', tab !== 'result' || !resultAthlete || !$('res-after').classList.contains('hidden'));
+}
 function setWho(a) {
   resultAthlete = a;
-  $('res-who').innerHTML = a ? whoHtml(a) : '';
-  $('res-who').classList.toggle('hidden', tab !== 'result' || !a);
+  drawWhoLine(a ? whoHtml(a) : '');
 }
 
 // "Stanley · 3. skok z 5": where the attempt on screen sits in its training day. The name is a
@@ -309,7 +328,7 @@ const whoHtml = (a, tail = '') => `${esc(ATHLETES[a].name)}${tail}<span class="w
 async function showPlace(id, a) {
   const p = sessionPlace(await hist.listAttempts(a), id);
   if (id !== resultId || a !== resultAthlete) return;
-  $('res-who').innerHTML = whoHtml(a, p ? ` · ${p.n}. skok z ${p.total}` : '');
+  drawWhoLine(whoHtml(a, p ? ` · ${p.n}. skok z ${p.total}` : ''));
 }
 
 // The server found someone else than the guess: the attempt is theirs. The clip stored under the
@@ -325,6 +344,7 @@ function adoptWho(result) {
 }
 
 $('res-who').addEventListener('click', () => swapAthlete());
+$('res-meta').addEventListener('click', () => swapAthlete());
 async function swapAthlete() {
   if (!resultId || !pose || !jump || jump.error || isBusy) return;
   const oldId = resultId, to = otherAthlete(resultAthlete);
@@ -363,6 +383,7 @@ function setBusy(on) {
 
 // One state at a time: idle, progress, message, or the result itself.
 function clearResult() {
+  replayNote = null;
   stopEdit();
   abort?.abort(); abort = null;
   dropHeld();
@@ -373,6 +394,7 @@ function clearResult() {
   current?.input?.dispose?.(); current = null;
   pose = null; jump = null; cloudCoach = null; awaitingCoach = false; resultId = null;
   for (const id of ['res-progress', 'res-msg', 'res-after']) $(id).classList.add('hidden');
+  syncWhoPill();
   playerBackHome();
   $('res-empty').classList.remove('hidden');
 }
@@ -762,8 +784,9 @@ function syncIdeal(i) {
     const moved = (ideal?.items ?? []).filter(it => it.set);
     // the take-off angle's ideal path is drawn on this frame too
     const atTO = flightIdeal && i === flightIdeal.frame;
-    if (atTO && !flightIdeal.ok) moved.push({ label: `najlepší uhol odrazu (+${Math.round(flightIdeal.gain * 100)} cm)`, ideal: flightIdeal.ideal, you: flightIdeal.you, oneDp: true });
-    const okNote = atTO && flightIdeal.ok ? `<small class="sty-note">Uhol odrazu ${flightIdeal.you.toFixed(1).replace('.', ',')}° je ideálny.</small>` : '';
+    // the same take-off the blue card's lever aims at, with the same centimetres
+    if (atTO && !flightIdeal.ok) moved.push({ label: `${flightIdeal.label} (${cmText(flightIdeal.total)})`, ideal: flightIdeal.ideal, you: flightIdeal.you, oneDp: true });
+    const okNote = atTO && flightIdeal.ok ? `<small class="sty-note">Uhol odrazu ${flightIdeal.you.toFixed(1).replace('.', ',')}°. ${esc(flightIdeal.note)}</small>` : '';
     legend.innerHTML = !show ? '' : moved.length
       ? `<b>${esc(ideal?.name ?? 'Ideál')} · priemer finalistov</b>${moved.map(it => `<span class="${it.oneDp || it.matters ? 'mat' : 'sty'}">${esc(it.label)} <strong>${it.oneDp ? `${it.ideal.toFixed(1).replace('.', ',')}°` : deg(it.ideal)}</strong> <em>ty ${it.oneDp ? `${it.you.toFixed(1).replace('.', ',')}°` : deg(it.you)}</em></span>`).join('')}${moved.some(it => !it.oneDp && !it.matters) ? '<small class="sty-note">Sivé je v rozptyle finalistov, to je tvoj štýl, nie chyba.</small>' : ''}${okNote}`
       : `<b>${esc(ideal?.name ?? '')}: postava je v norme finalistov</b>${okNote}`;
@@ -784,22 +807,66 @@ function setOverlays() {
   if (!jump.error) {
     // take-off arrow and flight path; the ideal one when the take-off angle is out of its norm
     const sex = ATHLETES[resultAthlete ?? athlete].sex, to = jump.takeoff?.to, kp = pose.smooth?.[to];
-    // the green path: his own best take-off angle, the one that gives the most distance (whatif.js)
-    const fl = jump.flight, T = fl?.ground?.flightTime, G = 9.81;
-    const drop = Number.isFinite(T) && Number.isFinite(fl?.vyTO) ? ((G * T - fl.vyTO) ** 2 - fl.vyTO ** 2) / (2 * G) : NaN;
-    const best = bestAngle(fl?.vxTO, fl?.vyTO, drop, ATHLETES[resultAthlete ?? athlete].height / 100);
+    // the green path: the take-off the blue card's lever aims at (takeoffIdeal below), so the drawing
+    // and the card show the same angle
+    const best = takeoffIdeal(resultAthlete ?? athlete);
     const idTO = ideals.find(x => x.frame === to);
-    // drawn only when it is a degree or more away; closer than that the legend just says the
-    // angle is ideal (Stanley, 2026-11-14: "nechaj tak, len nech je poznámka, že ideál to je")
-    const ok = !!best && Math.abs(best.angle - best.from) < 1;
-    const ideal = best && !ok ? best : null;
-    flightIdeal = best ? { frame: to, you: best.from, ideal: best.angle, gain: best.gain, ok } : null;
+    // drawn only when it is a degree or more away; closer than that the legend just says so
+    // (Stanley, 2026-11-14: "nechaj tak, len nech je poznámka, že ideál to je")
+    const ideal = best && !best.ok ? best : null;
+    flightIdeal = best ? { frame: to, you: best.you, ideal: best.angle ?? best.you, total: best.total ?? null, label: best.label ?? '', note: best.note ?? '', ok: !!best.ok } : null;
     player.overlays.push(flightOverlay(jump, pose, k, idealState, { com: kp && centreOfMass(kp, sex), idealCom: idTO?.kp ? centreOfMass(idTO.kp, sex) : null, ideal }));
     // the jump's panel over the video (hud.js), the same as burned into the copy for Photos
     player.overlays.push(hudOverlay(jumpTimeline(jumpHudData()), player, { W: player.src.width, H: player.src.height }, jumpHit));
     hookRingTap();
   }
   syncIdeal(player.index);
+}
+// The take-off the green path draws. Until 2026-12-03 it was bestAngle (the same take-off moved along one
+// athlete's speed-angle curve: 20,6° on IMG_4677) while the card's lever aimed higher (21,9°): two
+// "ideals" on one screen. Now it is the card's own lever (whatif.js): a finalist's vertical speed at the
+// finalists' price in horizontal speed, or, for a take-off above the angle band, his best angle on the
+// curve. { you, angle, vx, vy, total, label } to draw, or { you, ok, note } when there is nothing to aim
+// at (the lever's own sentence says why) or the target is under a degree away.
+function takeoffIdeal(a) {
+  const who = ATHLETES[a], fl = jump?.flight;
+  if (!Number.isFinite(fl?.vxTO) || !Number.isFinite(fl?.vyTO)) return null;
+  const you = (Math.atan2(fl.vyTO, fl.vxTO) * 180) / Math.PI;
+  const L = whatIf(jump, who.sex, { height: who.height, topTen: topTenOf(a) })?.levers?.find(l => l.id === 'takeoff');
+  if (!L) return null;
+  const deg = v => v.toFixed(1).replace('.', ',');
+  let t = null;
+  if (L.target != null && L.total && L.unit === '°') t = { ...idealTakeoff(fl.vxTO, fl.vyTO, L.target), label: 'uhol odrazu' };
+  else if (L.target != null && L.total) {
+    const angle = L.with?.find(x => x.unit === '°')?.target;
+    if (Number.isFinite(angle)) t = { angle, vy: L.target, vx: L.target / Math.tan((angle * Math.PI) / 180), label: 'odraz nahor, uhol odrazu' };
+  }
+  if (!t) return { you, ok: true, note: L.note ?? 'Odraz nahor je na úrovni finalistov.' };
+  if (Math.abs(t.angle - you) < 1) return { you, ok: true, note: `Cieľ ${deg(t.angle)}° je do jedného stupňa.` };
+  return { you, ...t, total: L.total };
+}
+// The athlete's top-speed ten in seconds, for the jump's speed lever (whatif.js topTen): the sprint
+// screen's estimate of his best possible 10 m, the longest step he has shown times the quickest rate he
+// has shown over his analysed flying tens (sprint-advice.js flyWhatIf picks the two; 0,95 s for Stanley on
+// 3 Dec 2026). With no analysed ten, his fastest Freelap flying ten; with neither, null, and the lever
+// aims at the finalists' band instead. Never slower than a ten he has really run. Kept until his runs change.
+const topTenMemo = {};
+function topTenOf(a) {
+  let recs = [], runs = [];
+  try { recs = sprintView.records(); runs = freelapView.runs(); } catch { return null; }
+  const sig = `${recs.length}|${recs[0]?.id ?? ''}|${runs.length}|${runs[0]?.key ?? ''}`;
+  if (topTenMemo[a]?.sig === sig) return topTenMemo[a].value;
+  let value = null;
+  try {
+    const legs = runs.filter(r => r && r.who === a).map(cleanLegs).filter(r => runMetres(r) && isFlyRun(r)).flatMap(r => r.legs).filter(t => t > 0.8 && t < 1.6);
+    const pb = legs.length ? Math.min(...legs) : null;
+    const tens = sprintHistory({ id: null }, a, { kind: 'fly' }, null, { list: recs, runs, athletes: ATHLETES }).tens;
+    const w = flyWhatIf({ kind: 'fly', legStats: [{ time: pb ?? 9 }] }, { tens });
+    const est = w?.bestStep && w?.bestFreq ? Math.round(1000 / (w.bestStep.value * w.bestFreq.value)) / 100 : null;
+    value = est != null && pb != null ? Math.min(est, pb) : est ?? pb;
+  } catch (e) { console.warn('top-speed ten', e); }
+  topTenMemo[a] = { sig, value };
+  return value;
 }
 // "Znovu analyzovať" (Stanley, 2026-11-23: "daj tam tlačidlo všade"): the stored clip goes to the
 // server again as a background jump under the same id, so the new reading replaces this one and
@@ -853,14 +920,14 @@ function hookRingTap() {
 
 function showJump() {
   const a = resultAthlete ?? athlete, who = ATHLETES[a];
-  jump = analyzeJump(pose, who.sex, player.ts, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb });
+  const ts = player?.ts ?? pose?.ts ?? null;   // a saved attempt whose clip is gone has no player (the athlete swap reads it again)
+  jump = analyzeJump(pose, who.sex, ts, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb, sideLam: who.sideLam ?? null });
   const self = currentClip?.file ? hist.attemptId(a, currentClip.file) : null;
-  const fl = jumpRun(currentClip, a, takeoffTime(jump, pose, player.ts), self), split = runSplit(fl);
+  const fl = jumpRun(currentClip, a, takeoffTime(jump, pose, ts), self), split = runSplit(fl);
   if (split && self) runOwner.set(fl.key, self);
-  if (split) { jump = analyzeJump(pose, who.sex, player.ts, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb, split }); if (!jump.error) { jump.split = split; jump.runKey = fl.key; } }
+  if (split) { jump = analyzeJump(pose, who.sex, ts, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb, split, legs: runLegs(fl), sideLam: who.sideLam ?? null }); if (!jump.error) { jump.split = split; jump.runKey = fl.key; } }
   if (!jump.error) scoreJump(jump, a, self);
-  setOverlays();
-  player.refresh();
+  if (player) { setOverlays(); player.refresh(); }
   if (jump.error) {
     console.warn('No jump', jump.error);
     showMsg('bad', ...(/nedá zmerať/.test(jump.error)
@@ -916,12 +983,12 @@ function withExpected(r) {
   const from = jump?.tapeFrom ?? tf?.from ?? 'toe';   // they always measure from the toe
   const k = tf?.applied ? tf.k : 1;
   const videoDist = toe > 0 ? (from === 'board' && line ? toe - sp.toeToLine : toe) / k : est > 0 ? est : null;
-  return { ...r, pb, judged: jump?.runupJudged ?? null, measured: jump?.measured ?? null, split: jump?.split ?? null,
+  return { ...r, pb, judged: jump?.runupJudged ?? null, measured: jump?.measured ?? null, split: jump?.split ?? null, runthrough: jump?.kind === 'runthrough' || jump?.landingLost != null, assumed: jump?.runupAssumed ?? undefined,
     videoSplit: sp?.split1to11 ?? null, videoDist, tapeFrom: line ? from : null, tapeFix: tf ?? null, expected: r.value != null && r.value < 18 ? expectedDistance(r.value, pb) : null };
 }
 const redrawRunup = () => {
   runup = withExpected(runup ?? {});
-  const el = $('runup'); if (el) el.outerHTML = runupHtml(jump?.stepCount, runup);
+  const el = $('runup'); if (el) el.outerHTML = runupHtml(jump?.stepCount, runup, { open: el.open });   // the row he is typing in stays open
   const f = $('sp-first'); if (f && jump?.speed) f.outerHTML = firstCellHtml(jump.speed, runup);
 };
 
@@ -930,6 +997,12 @@ const redrawRunup = () => {
 // Only a time the athlete typed is Freelap truth; confirming the video's own 1-11 m time adds nothing.
 const typedSplit = j => (j?.split != null && !(Math.abs(j.split - (j.speed?.split1to11 ?? -1)) < 0.006) ? j.split : null);
 // force: run again although the run-up is the same (a new tape distance rescales the metres).
+// The Freelap stretches of the run this jump is paired with, while its time is still that run's
+// (a time he typed over it stands alone).
+function pairedLegs(j, split = j?.split ?? null) {
+  const run = j?.runKey ? freelapView.runs().find(r => r.key === j.runKey) : null, b = runSplit(run);
+  return b != null && split != null && Math.abs(b - split) < 0.006 ? runLegs(run) : null;
+}
 async function rejudge(id, v, force = false) {
   if (!pose || !jump || jump.error || (!force && (jump.runupJudged ?? null) === v)) return;
   const a = resultAthlete, who = ATHLETES[a];
@@ -943,7 +1016,8 @@ async function rejudge(id, v, force = false) {
       await hist.patchAttempt(id, { split: null, runKey: null });
     }
   }
-  const next = analyzeJump(pose, who.sex, player?.ts ?? null, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb, runup: v, tape: jump.measured, tapeFrom: jump.tapeFrom ?? null, split: typedSplit(jump), edges: jump.edges ?? null });
+  const next = analyzeJump(pose, who.sex, player?.ts ?? null, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb, runup: v, tape: jump.measured, tapeFrom: jump.tapeFrom ?? null, split: typedSplit(jump), edges: jump.edges ?? null,
+    legs: pairedLegs(jump), sideLam: who.sideLam ?? null });
   if (next.error || id !== resultId) return;
   // the written coaching stays unless today's numbers contradict it; then the template speaks
   const coach = coachFits(jump.coach, next.metrics) || jump.coach == null ? jump.coach : coaching(next.metrics, who.sex, { name: who.name });
@@ -1020,9 +1094,12 @@ document.addEventListener('click', async e => {
 
 function present(feel, noReplayNote) {
   playerBackHome();
+  if (noReplayNote !== undefined) replayNote = noReplayNote;
+  noReplayNote = player ? null : replayNote;
   runup = prefillRunup();
   renderResult(els, jump, player, {
     noReplayNote, awaitingCoach, runup, sex: ATHLETES[resultAthlete ?? athlete].sex, name: ATHLETES[resultAthlete ?? athlete].name, height: ATHLETES[resultAthlete ?? athlete].height,
+    topTen: topTenOf(resultAthlete ?? athlete),
     // a contact frame set by hand (frame) or given back to the analysis (null): saved on the
     // attempt and every number read again with it
     onEdge: async (key, frame) => {
@@ -1039,6 +1116,7 @@ function present(feel, noReplayNote) {
   });
   $('res-ask').classList.toggle('hidden', !cloudReady() || !jump || !!jump.error);
   $('res-again').classList.toggle('hidden', !cloudReady() || !resultId);
+  syncWhoPill();
 }
 
 // Reopens a saved attempt: its clip, keypoints and numbers, no re-analysis.
@@ -1170,6 +1248,12 @@ const filmedRuns = new Map();
 const runOwner = new Map();
 hist.listAttempts().then(l => { for (const r of l) if (r.runKey) runOwner.set(r.runKey, r.id); }).catch(() => {});
 const runSplit = run => { const s = splitsOf(run?.legs)?.s1_11; return s > 0.8 && s < 2.5 ? +s.toFixed(3) : null; };
+// The paired run's two timed stretches before the board, for the run-up's step lengths (jump.js legs):
+// 21 -> 11 m and 11 -> 1 m, each in its own time. null with one stretch (the 1-11 m time alone does it).
+const runLegs = run => {
+  const s = splitsOf(run?.legs), b = runSplit(run);
+  return b && s?.s21_11 > 0.8 && s.s21_11 < 2.5 ? [{ from: 21, to: 11, s: +s.s21_11.toFixed(3) }, { from: 11, to: 1, s: b }] : null;
+};
 const chipNames = () => Object.fromEntries(Object.entries(CHIPS).map(([chip, w]) => [chip, ATHLETES[w]?.name ?? chip]));
 const chipWho = name => Object.entries(ATHLETES).find(([, v]) => v.name === name)?.[0] ?? null;
 
@@ -1739,10 +1823,10 @@ async function followBackground(ctx, start) {
 // jump came out: the row stays, with its stored clip, so it can be tried again.
 async function saveNumbers(ctx, result, jobId) {
   const a = result?.who?.id in ATHLETES ? result.who.id : ctx.athlete, who = ATHLETES[a];
-  let j = result && !result.error ? analyzeJump(result, who.sex, result.ts ?? null, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb }) : { error: 'no result' };
+  let j = result && !result.error ? analyzeJump(result, who.sex, result.ts ?? null, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb, sideLam: who.sideLam ?? null }) : { error: 'no result' };
   const fl = jumpRun(ctx.clip, a, takeoffTime(j, result, result?.ts), hist.attemptId(a, ctx.clip.file)), split = runSplit(fl);
   if (split) runOwner.set(fl.key, hist.attemptId(a, ctx.clip.file));
-  if (split) j = analyzeJump(result, who.sex, result.ts ?? null, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb, split });
+  if (split) j = analyzeJump(result, who.sex, result.ts ?? null, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb, split, legs: runLegs(fl), sideLam: who.sideLam ?? null });
   if (j.error) { bgSet(ctx.id, { stage: 'skok sa nenašiel · ťukni a skús znova', error: true }); return null; }
   j.coach = null;
   if (split) j.split = split;   // Freelap's time stands like a typed one
@@ -1889,7 +1973,7 @@ let chat = { id: null, kind: 'jump', messages: [], busy: false };
 const n2 = (v, d = 2) => (Number.isFinite(v) ? Number(v).toFixed(d).replace('.', ',') : null);
 async function chatContext() {
   const a = resultAthlete ?? athlete, who = ATHLETES[a];
-  const wi = whatIf(jump, who.sex, { height: who.height });
+  const wi = whatIf(jump, who.sex, { height: who.height, topTen: topTenOf(a) });
   const shown = (jump.metrics ?? []).filter(m => m.status !== 'hidden' && Number.isFinite(m.value))
     .map(m => ({ key: m.key, label: m.label, value: +Number(m.value).toFixed(2), unit: m.unit, norm: m.norm, status: m.status }));
   const past = (await hist.listAttempts(a)).filter(r => r.id !== resultId).slice(0, 6).map(r => ({
@@ -1921,7 +2005,7 @@ function chatSuggestions() {
     if (c?.looks?.aheadCm != null) out.push('Ako vyzerá môj dopad?');
     return [...out.slice(0, 2), 'Zlepšujem sa?'];
   }
-  const wi = whatIf(jump, ATHLETES[resultAthlete ?? athlete].sex, { height: ATHLETES[resultAthlete ?? athlete].height });
+  const wi = whatIf(jump, ATHLETES[resultAthlete ?? athlete].sex, { height: ATHLETES[resultAthlete ?? athlete].height, topTen: topTenOf(resultAthlete ?? athlete) });
   const Q = { speedLow: 'Ako prísť do dosky rýchlejšie?', flat: 'Ako na strmší odraz?', steep: 'Ako na plochší odraz?', hipDropHigh: 'Čo s bokmi v predposlednom?',
     sitting: 'Ako prebehnúť predposledný?', longContact: 'Ako byť kratšie na doske?', overReach: 'Ako nenaťahovať posledný krok?', landing: 'Ako na lepší doskok?' };
   const s = (wi?.items ?? []).slice(0, 2).map(x => Q[x.id] ?? `Čo s tým: ${x.title.toLowerCase()}?`);
@@ -2225,7 +2309,8 @@ async function rereadJumps() {
       const run = runKey ? freelapView.runs().find(x => x.key === runKey) : null, t0 = Date.parse(r.recordedAt ?? '');
       if (run && Number.isFinite(t0) && Number.isFinite(p.ts?.[old.takeoff?.td]) && !runFits(run, t0 + p.ts[old.takeoff.td] * 1000)) { runOwner.delete(runKey); split = null; runKey = null; }
       let j;
-      try { j = analyzeJump(p, who.sex, p.ts, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb, runup: r.runup ?? null, tape: r.measured ?? null, tapeFrom: r.tapeFrom ?? null, split, edges: old.edges ?? null }); } catch { continue; }
+      try { j = analyzeJump(p, who.sex, p.ts, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb, runup: r.runup ?? null, tape: r.measured ?? null, tapeFrom: r.tapeFrom ?? null, split, edges: old.edges ?? null,
+        legs: pairedLegs({ runKey }, split), sideLam: who.sideLam ?? null }); } catch { continue; }
       if (j.error) continue;
       const coach = coachFits(old.coach, j.metrics) || old.coach == null ? old.coach ?? null : coaching(j.metrics, who.sex, { name: who.name });
       Object.assign(j, { coach, feel: old.feel ?? r.feel ?? null, measured: r.measured ?? null, split, runKey, tapeFrom: r.tapeFrom ?? null, runup: r.runup ?? null, edges: old.edges ?? null });

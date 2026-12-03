@@ -194,7 +194,9 @@ export function flightAnalysis(track, ev, ts, sex = 'male', dir = 1, height = nu
 
 // The centre of mass's lowering into the penultimate and into the board, from the stance legs alone
 // (no flight, no metre scale). Fields go straight into flightAnalysis's result.
-export function lowering(track, ev, sex = 'male', height = null) {
+// mid: frames either side of the vertical pose whose median is read; td: the frames after a touchdown.
+export const LOWERING = { mid: 1, td: [0, 1, 2] };
+export function lowering(track, ev, sex = 'male', height = null, o = LOWERING) {
   const T = ev.takeoff;
   const com = i => (track[i] ? centreOfMass(track[i], sex) : null);
   // What the 3D studies measure (Panoutsakopoulos et al. 2010, NSA 25:1, Table 5): the whole body's
@@ -218,7 +220,7 @@ export function lowering(track, ev, sex = 'male', height = null) {
   // toe-off sits a few cm above that pose and its penultimate touchdown a few cm above the next one, so
   // the two offsets about cancel; band 5-10 cm (its 8 men). 22 clips: run-up supports 0.3-2.9 cm apart.
   const vertical = c => { let best = null; for (let i = c.td; i <= c.to; i++) { const kp = track[i], m = com(i); if (!m || !has(kp, c.foot + 'ank')) continue; const dx = Math.abs(m[0] - P(kp, c.foot + 'ank')[0]); if (!best || dx < best[1]) best = [i, dx]; } return best ? best[0] : null; };
-  const w3 = i => [i - 1, i, i + 1], tdW = c => [c.td, c.td + 1, c.td + 2];
+  const w3 = i => Array.from({ length: 2 * o.mid + 1 }, (_, q) => i - o.mid + q), tdW = c => o.td.map(q => c.td + q);
   let hipDrop = NaN, hipDropFrame = null, hipDropParts = null, hipDropFrames = null;
   if (ev.pen && ev.third) {
     const v3 = vertical(ev.third), vp = vertical(ev.pen);
@@ -232,7 +234,25 @@ export function lowering(track, ev, sex = 'male', height = null) {
     const d = drop(ev.pen, tdW(ev.pen), T, tdW(T));
     if (d) ({ value: comDropBoard, parts: comDropBoardParts, frames: comDropBoardFrames } = d), comDropBoardFrame = T.td;
   }
-  return { hipDrop, hipDropFrame, hipDropParts, hipDropFrames, comDropBoard, comDropBoardFrame, comDropBoardParts, comDropBoardFrames };
+  // Each lowering's own +- (cm) on this clip: how far it moves when its frames are picked another way
+  // (the vertical pose alone or 2-3 frames either side; the touchdown frame alone, the two or three
+  // after it, or the touchdowns read a frame early or late), on top of 0.5 cm between two server
+  // readings, and never under 1 cm (two readings of one clip were up to 1.3 cm apart). Audit 3 Dec 2026, 51 stored jumps: two readings of one clip 0.3 cm rms (hipDrop, max 1.3)
+  // and 0.5 (comDropBoard, max 1.2); the frame choice 0.5-0.7 cm rms, 2.6-3.5 at most; inside one
+  // session Stanley's jumps spread 0.6-1.8 cm. What it leaves out: no 3D or marker truth exists for
+  // any stored jump, and contacts seen from behind (the jumper past the phone) draw a tilted shank or
+  // thigh more upright, about 1 cm a segment at 35 degrees, so those read low.
+  let hipDropPm = null, comDropBoardPm = null;
+  if (o === LOWERING) {
+    const span = a => { const v = a.filter(Number.isFinite); return v.length > 1 ? (Math.max(...v) - Math.min(...v)) / 2 : 0; };
+    const alt = (oo, pen = ev.pen, take = T) => lowering(track, { ...ev, pen, takeoff: take }, sex, height, oo);
+    if (Number.isFinite(hipDrop)) hipDropPm = +Math.max(1, Math.hypot(0.5, span([hipDrop, ...[0, 2, 3].map(m => alt({ mid: m, td: o.td }).hipDrop)]))).toFixed(1);
+    if (Number.isFinite(comDropBoard)) {
+      const moved = d => alt({ ...o }, { ...ev.pen, td: ev.pen.td + d }, { ...T, td: T.td + d }).comDropBoard;
+      comDropBoardPm = +Math.max(1, Math.hypot(0.5, span([comDropBoard, ...[[0], [0, 1], [1, 2, 3]].map(td => alt({ mid: o.mid, td }).comDropBoard), moved(-1), moved(1)]))).toFixed(1);
+    }
+  }
+  return { hipDrop, hipDropFrame, hipDropParts, hipDropFrames, hipDropPm, comDropBoard, comDropBoardFrame, comDropBoardParts, comDropBoardFrames, comDropBoardPm };
 }
 
 // The penultimate-step speed on the body's own scale (2026-11-25, Stanley: "musíme nájsť spôsob, ako

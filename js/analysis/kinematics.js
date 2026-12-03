@@ -110,6 +110,21 @@ export function heightAboveFoot(kp, foot, legM, sex = 'male') {
   return p ? p.shank + p.thigh + p.foot + p.top : NaN;
 }
 
+// The centre of mass above the lowest point of one foot (heel, toes or ankle), in metres, for any
+// posture: shank and thigh as real lengths times the cosine of their angle in the image (signed, so
+// a leg stretched forward at the landing counts as it lies), the hip-to-centre gap and the ankle
+// above the foot's low point on the leg's image scale. No runway and no flight scale in it.
+// H: standing height in metres.
+export function comAboveFootLow(kp, s, H, sex = 'male') {
+  const m = kp && centreOfMass(kp, sex);
+  if (!m || !has(kp, s + 'hip', s + 'knee', s + 'ank')) return NaN;
+  const h = P(kp, s + 'hip'), k = P(kp, s + 'knee'), a = P(kp, s + 'ank'), sh = dist(a, k), th = dist(k, h);
+  if (!(sh > 0) || !(th > 0)) return NaN;
+  const perPx = (0.491 * H) / (sh + th);
+  const low = Math.max(...[s + 'heel', s + 'bigtoe', s + 'ank'].filter(n => has(kp, n)).map(n => P(kp, n)[1]));
+  return 0.246 * H * ((a[1] - k[1]) / sh) + 0.245 * H * ((k[1] - h[1]) / th) + (h[1] - m[1]) * perPx + (low - a[1]) * perPx;
+}
+
 // Where a lowering between two instants comes from, in cm (positive = that part lower at b).
 export function dropParts(a, b) {
   if (!a || !b) return null;

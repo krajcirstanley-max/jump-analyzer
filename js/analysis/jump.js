@@ -2,14 +2,15 @@
 // Shape: docs/v1-contract.md.
 import { detectContacts, keyFrames, withEvents, approachToeOffs } from './events.js';
 import { countSteps } from './stepcount.js';
-import { adjustForRunup, judgedSteps, expectedDistance } from './runup.js';
+import { adjustForRunup, judgedSteps, workingSteps, expectedDistance } from './runup.js';
 import { videoSplit } from './videosplit.js';
 import { measure, flightMetrics, scoreMetric, viewYaw, scaleReason, NORMS, bandStatus, infoFor, normMeta } from './metrics.js';
 import { flightAnalysis } from './flight.js';
 import { groundAnalysis } from './ground.js';
 import { refineTouchdowns, refineClaudeEdges } from './refine.js';
-import { sharpen, has, P, torsoLength, centreOfMass, dropParts } from './kinematics.js';
+import { sharpen, has, P, torsoLength, centreOfMass, dropParts, comAboveFootLow } from './kinematics.js';
 import { techniqueScore, coaching, PHASES } from './coach.js';
+import { runupContacts, runupSteps } from './steplen.js';
 
 const KF_LABELS = {
   td3: 'Tretí krok od konca', penTD: 'Dotyk predposledného', penTO: 'Odlepenie predposledného',
@@ -168,7 +169,7 @@ function withPenFlex(phases, pk) {
 
 // Metrics built from other metrics and the runway's contacts (research 2026-11-10: what the World
 // Athletics and Berlin reports carry that we could read). Hidden when what they rest on is hidden.
-function derivedMetrics(base, ev, f, fps, sex, height) {
+function derivedMetrics(base, ev, f, fps, sex, height, rs = null) {
   const by = Object.fromEntries(base.map(m => [m.key, m]));
   const g = sex === 'female' ? 'f' : 'm', out = [];
   const add = (key, value, frame, { hiddenBy = [], estimate = true, reason = null } = {}) => {
@@ -184,7 +185,12 @@ function derivedMetrics(base, ev, f, fps, sex, height) {
   const st = Object.fromEntries((f?.ground?.steps ?? []).map(s => [s.id, s]));
   if (st.take) add('touchdownDist', st.take.tdDist, ev.takeoff.td);
   if (st.take && height) add('toHeight', (st.take.com.to * 100 / height) * 100, ev.takeoff.to);
-  if (st.third?.length && st.pen?.length) add('stepChange', ((st.pen.length - st.third.length) / st.third.length) * 100, ev.pen?.td ?? null);
+  // The last step against the penultimate: from the instants (steplen.js) when they read, where the
+  // speed and the scale cancel; else the runway's toe-to-toe as before. Between two server readings of
+  // one clip (3 Dec, 43 / 13 pairs): 0.6 % points rms by the instants, 6.3 by the runway's toes.
+  if (rs?.change != null) { add('stepChange', rs.change, ev.pen?.td ?? null); out.at(-1).from = 'instants'; if (out.at(-1).why) out.at(-1).why = 'pásmo je z inak meraných krokov; toto číslo sa opakuje na ±2 percentuálne body'; }
+  // (a runway step outside 1.2-3.2 m is a misread toe, not a step: IMG_4933's second reading had 5.36 m, -59 %)
+  else if (st.third?.length > 1.2 && st.third.length < 3.2 && st.pen?.length > 1.2 && st.pen.length < 3.2) add('stepChange', ((st.pen.length - st.third.length) / st.third.length) * 100, ev.pen?.td ?? null);
   return out;
 }
 
@@ -302,11 +308,46 @@ export function poseContacts(result) {
   const fps = result.fps ?? (result.ts ? (result.ts.length - 1) / (result.ts.at(-1) - result.ts[0]) : NaN);
   return result.clean && fps > 0 ? detectContacts(result.clean, result.first, result.last, fps) : [];
 }
+// Every visible run-up step the way the sprint measures steps (steplen.js): the instants the centre
+// of mass is over each planted toe, the distance between them from the Freelap stretches, else from
+// one speed of the video (estimate, last three steps only).
+// legs: Freelap stretches before the board [{ from, to, s }] (metres before the line, seconds); a
+// 1-11 m time alone is one stretch 11 -> 1. sideLam: the runner's usual view term (sprint.js).
+// Returns null when nothing reads, else
+//   { ref: 'freelap2' | 'freelap' | 'body' | 'board', est: true when no Freelap time stands behind it,
+//     lam, speed (m/s at the board end of the reference), speedOff (share the video's own speed is off
+//     the Freelap one when over 8 %, else null), change (% the last step is shorter (-) or longer than
+//     the penultimate; speed and scale cancel, +-2 % points), side ({ n, share } when the speed is the
+//     contact's nearest the phone, n contacts before the board, because the jumper was past the phone
+//     by the penultimate: its torso was `share` of the largest), behind (the board contact's torso
+//     against the largest of the last contacts; under 0.93 the last contacts are seen from behind),
+//     steps: [...] in run order }.
+// A step: n (1 = onto the board, 2 = the penultimate ...), id of the contact it starts from ('pen' =
+// the last step, 'third' = the penultimate step: the same ids as `steps` from the runway), foot, td,
+// to (frames), contactMs, flightMs, tdStepMs, stepMs (ms), length (m), pm (m, +- of the length: 0.04
+// with two Freelap stretches, 0.07 with one, 0.09 on the body's scale, 0.13 on the board's), lengthBy
+// ('mid' | 'board' | 'td'), speed (m/s), gap (true: a contact was missed there, no length).
+function stepLengths(smooth, times, contacts, ev, flight, fps, { sex, height, legs, split, sideLam }) {
+  if (!ev?.takeoff || !flight || flight.error) return null;
+  const seq = runupContacts(contacts, { ...ev.takeoff, foot: ev.takeoffFoot ?? ev.takeoff.foot }, ev.pen, ev.third, fps);
+  if (seq.length < 2) return null;
+  const g = flight.ground && !flight.ground.error ? flight.ground : null;
+  const gates = Array.isArray(legs) && legs.length ? legs : split > 0.8 && split < 2.5 ? [{ from: 11, to: 1, s: split }] : null;
+  // the video's own speed into the board: the body's scale first (flight.js lastStepByBody), else the runway's
+  const speed = Number.isFinite(flight.speedLastBody) ? { v: flight.speedLastBody, from: 'body' } : g && Number.isFinite(g.speedLast) ? { v: g.speedLast, from: 'board' } : null;
+  const R = runupSteps(smooth, seq, times, { gates, speed, toeToLine: Number.isFinite(g?.toeToLine) ? Math.max(0, g.toeToLine) : 0, height, sex, lam0: sideLam ?? undefined });
+  if (!R.steps.some(st => st.length != null)) return null;
+  const by = Object.fromEntries(R.steps.map(st => [st.n, st]));
+  // seen from behind, the board toe's reach ahead of the body shrinks and the last step reads short: no change then
+  const change = by[1]?.length > 0 && by[2]?.length > 0 && by[2].lengthBy === 'mid' && by[1].lengthBy === 'board' && !(R.behind < 0.93) ? +(((by[1].length - by[2].length) / by[2].length) * 100).toFixed(1) : null;
+  return { ref: R.ref, est: R.est, lam: R.lam, speed: R.edge != null ? +R.edge.toFixed(3) : null, speedOff: R.speedOff, side: R.side, behind: R.behind, change, steps: R.steps };
+}
+
 // preGround: the server's pass before the runway is measured; the horizontal-speed floor waits for it.
 // trustTakeoff: the take-off the server named stands even when the flight's speeds look wrong
 // (Rozbeh only, 2026-11-19: a run-up has no flight to measure; Miška's IMG_4655 read vx −11 m/s
 // from its short arc and lost a clear take-off). Skok never passes it.
-export function analyzeJump(result, sex, ts, { height = null, pb = null, runup = null, tape = null, tapeFrom = null, split = null, edges = null, preGround = false, trustTakeoff = false, takeoffFoot = null } = {}) {
+export function analyzeJump(result, sex, ts, { height = null, pb = null, runup = null, tape = null, tapeFrom = null, split = null, edges = null, preGround = false, trustTakeoff = false, takeoffFoot = null, legs = null, sideLam = null } = {}) {
   const clean = result.clean, smooth = result.smooth;
   if (!clean || !smooth) return { error: 'Chýba vyčistený záznam pohybu.' };
   const fps = result.fps ?? (ts ? (ts.length - 1) / (ts.at(-1) - ts[0]) : NaN);
@@ -475,7 +516,27 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
     if (!(vx > 3 && vy > 0.5 && vy < 4.5)) return null;
     return { fromFreelap: true, flAngle: arcAngle == null, vxTO: vx, vyTO: vy, takeoffAngle: (Math.atan2(vy, vx) * 180) / Math.PI, peakHeight: (vy * vy) / (2 * 9.81) * 100, estDistance: vx * Tair + 0.95, takeoffSpeed: Math.hypot(vx, vy) };
   })() : null;
-  const airOnly = flEst ? { ...airOnly0, ...flEst } : airOnly0;
+  const airOnly1 = flEst ? { ...airOnly0, ...flEst } : airOnly0;
+  // No runway and no Freelap: the vertical speed from the time in the air and how much lower the
+  // centre of mass meets the sand than it left the board, vy = (g·T²/2 - drop) / T, as over a runway
+  // (withGround), with both heights from the leg's angles and real lengths (kinematics.js
+  // comAboveFootLow: no scale from the picture). The arc's own vertical speed contradicted the flight
+  // time: on the 12 stored jumps with a runway (3 Dec) it was 0.57 m/s rms off the runway-timed one
+  // (max 1.16), this reads 0.22 rms (mean +0.14, max 0.45); and the arc's rise and speed disagreed with
+  // each other when the jumper moves away from the phone (22 Nov, IMG_5242: 58 cm shown with 2.37 m/s,
+  // which is 29 cm). The rise is this speed's, v²/2g. The take-off angle stays the arc's.
+  const airOnly = (() => {
+    const a = airOnly1, L = ev.landing, H = (height ?? (sex === 'female' ? 168 : 180)) / 100;
+    if (a.error || flEst || popUp || ev.landingLost != null || L == null || !(Tair > 0.4 && Tair < 1.1)) return a;
+    const med = v => { const q = v.filter(Number.isFinite).sort((x, y) => x - y); return q.length ? q[q.length >> 1] : NaN; };
+    const foot = ev.takeoffFoot ?? ev.takeoff.foot;
+    const hTO = med([-1, 0, 1].map(q => comAboveFootLow(smooth[ev.takeoff.to + q], foot, H, sex)));
+    const hL = med([-1, 0, 1].map(q => { const v = ['l', 'r'].map(x => comAboveFootLow(smooth[L + q], x, H, sex)).filter(Number.isFinite); return v.length ? Math.max(...v) : NaN; }));
+    const drop = hTO - hL, vy = (9.81 * Tair * Tair / 2 - drop) / Tair;
+    if (!(hTO > 0.8 && hTO < 1.5 && hL > 0.2 && hL < 1.3 && vy > 0.5 && vy < 4.5)) return a;
+    // vyPm (m/s) and peakPm (cm): the 0.22 m/s rms above, carried into the rise
+    return { ...a, vyTO: vy, vyArc: a.vyTO, vyFrom: 'time', vyPm: 0.25, landDrop: drop, peakHeight: (vy * vy) / (2 * 9.81) * 100, peakArc: a.peakHeight, peakPm: +((vy * 0.25 / 9.81) * 100).toFixed(0) };
+  })();
   // The centre of mass above the sand at the landing frame, in metres: feet on the sand, the body's
   // size there against the board's scale (the athlete is further from the phone by then).
   const hLand = (() => {
@@ -506,7 +567,13 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   // begins mid run-up and the number is only what the video shows.
   const stepCount = countSteps(clean, { td: ev.takeoff.td, foot: ev.takeoffFoot, fps, first: result.first ?? 0 });
   const steps = judgedSteps(runup, stepCount);
-  const metrics = adjustForRunup([...base, ...derivedMetrics(base, ev, flight, fps, sex, height)], steps, { pb })
+  // The count the norms, coach and score are judged at: the judged one, else the steps the video
+  // counted with the start out of view (runup.js workingSteps, 2026-12-03: the same count the what-if
+  // works with, so the coach card and the what-if cannot disagree). runupJudged stays the judged one.
+  const ws = workingSteps(steps, stepCount);
+  // Every visible run-up step by the sprint's method (stepLengths above): metres, each with its +-.
+  const runupLens = stepLengths(smooth, times, ev.contacts ?? contacts, ev, flight, fps, { sex, height, legs, split, sideLam });
+  const metrics = adjustForRunup([...base, ...derivedMetrics(base, ev, flight, fps, sex, height, runupLens)], ws.steps, { pb })
     .filter(m => !(runThrough && NO_LANDING.has(m.key))).map(m => finish(m, sex === 'female' ? 'f' : 'm'));
   // the Freelap + flight-time estimates are shown, not graded: the score stays on what the video measured
   const score = techniqueScore(metrics.filter(m => m.source !== 'freelap'));
@@ -519,9 +586,13 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
     speed: speedCard(flight, by, ev, smooth),
     // The last three contacts in metres and milliseconds, only when the runway gave the scale.
     steps: flight?.ground?.steps ?? null, stepsHeightCm: height ?? null,
+    // Every visible run-up step by the sprint's method (stepLengths above); `steps` above stays as it was.
+    runupSteps: runupLens,
     stepCount,
     // The run-up the norms were judged at, and the distance a full effort from it should reach.
     runupJudged: steps, expected: steps ? expectedDistance(steps, pb) : null,
+    // true when the norms were moved to a count the video only saw part of (start out of view)
+    runupAssumed: ws.assumed,
     profile: profileData(flight, ev),
     timeline: timelineOf(contacts, ev, flight?.ground, runThrough ? null : ev.landing, ev.apex, fps),
     lowering: null, // cm of lowering not shown: see metrics.js (2026-11-23)

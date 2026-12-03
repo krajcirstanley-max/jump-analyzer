@@ -35,7 +35,7 @@ const SHORT = {
   touchdownDist: 'DOŠĽAP PRED ŤAŽISKOM', penKnee: 'KOLENO V PREDPOSLEDNOM', kneeDrive: 'ŠVIH KOLENA', trunkTO: 'TRUP PRI ODRAZE', vyTO: 'RÝCHLOSŤ HORE',
 };
 const PHASE_OF = { contactPen: 'pen', hipDrop: 'pen', penKnee: 'pen', legTD: 'plant', inclTD: 'plant', touchdownDist: 'plant', speedLast: 'pen',
-  contactTO: 'toeoff', kneeTO: 'toeoff', kneeDrive: 'toeoff', trunkTO: 'toeoff', takeoffAngle: 'toeoff', vyTO: 'toeoff', flight: 'flight', kneeLand: 'landing' };
+  contactTO: 'toeoff', kneeTO: 'toeoff', kneeDrive: 'toeoff', trunkTO: 'toeoff', takeoffAngle: 'toeoff', vyTO: 'toeoff', flight: 'flight', kneeLand: 'landing', landingReach: 'landing' };
 // The measures the "zlepšilo" shot may compare (scale-free or frame-exact ones first).
 const IMPROVE = ['contactTO', 'legTD', 'inclTD', 'contactPen', 'hipDrop', 'kneeTO', 'takeoffAngle', 'touchdownDist', 'kneeDrive', 'speedLast'];
 
@@ -77,7 +77,7 @@ const place = m => {
 
 // ---------------- the decisions ----------------
 // jumps: [{ jump, at }] of one athlete and day, in the order filmed.
-export function plan(jumps, { sex = 'male', height = null } = {}) {
+export function plan(jumps, { sex = 'male', height = null, topTen = null } = {}) {
   const J = jumps.filter(x => x.jump && !x.jump.error);
   if (!J.length) return null;
   const score = x => x.jump.score?.score ?? -1;
@@ -93,7 +93,7 @@ export function plan(jumps, { sex = 'male', height = null } = {}) {
     });
     out.together = together(J, { sex, height });
   }
-  out.next = nextThing(last.jump, { sex, height }) ?? nextThing(best.jump, { sex, height });
+  out.next = nextThing(last.jump, { sex, height, topTen }) ?? nextThing(best.jump, { sex, height, topTen });
   out.nth = x => J.indexOf(x) + 1;
   return out;
 }
@@ -149,9 +149,13 @@ export function together(J, { height = null } = {}) {
   if (!Number.isFinite(gain) || gain < 0.03) return null;   // the best parts are one jump: nothing to add
   return { speed, angle: angleJ, land, angleDeg: target, value: est + gain, gain };
 }
-// The one thing for next time: the what-if pick (else the first coaching fix) and its cue.
-export function nextThing(j, { sex = 'male', height = null } = {}) {
-  const wi = whatIf(j, sex, { height });
+// The one thing for next time: the what-if pick (else the first coaching fix) and its cue. The target is
+// the pick's own (whatif.js: his top-speed ten, a finalist's speed upward, the heels' reach), the same
+// number the result screen's card shows; the finalists' band only when the pick has no target of its own.
+// topTen: his best possible flying ten in seconds, as on the result screen (app.js topTenOf).
+const ownValue = (it, key, v) => (it.unit === 'm/s' ? `${n(v, 2)} m/s` : it.unit === 'm' ? `${n(v, 2)} m` : it.unit === '°' ? `${n(Math.abs(v), 1)}°` : fmt(key, v));
+export function nextThing(j, { sex = 'male', height = null, topTen = null } = {}) {
+  const wi = whatIf(j, sex, { height, topTen });
   const it = wi?.items?.[0];
   const fix = j.coach?.fixes?.[0];
   const key = it?.metricKey ?? fix?.metricKey ?? null;
@@ -159,13 +163,17 @@ export function nextThing(j, { sex = 'male', height = null } = {}) {
   const cue = it?.cue ?? fix?.cue ?? null;
   if (!m || !cue) return null;
   if (key === 'speedApproach' || key === 'speedKeep') {
-    // run-up speed is told as the Freelap 1-11 m time (Stanley: "rýchlosť ako čas"); the target from the norm
+    // run-up speed is told as the Freelap 1-11 m time (Stanley: "rýchlosť ako čas")
     const sp = (j.metrics ?? []).find(x => x.key === 'speedApproach' && Number.isFinite(x.value));
     if (!sp) return null;
-    return { key: 'speedApproach', phase: 'pen', value: `${n(10 / sp.value, 2)} s`, target: sp.norm ? `${n(10 / sp.norm[1], 2)}–${n(10 / sp.norm[0], 2)} s` : '', cue: cue.toUpperCase(), word: 'ROZBEH 1–11 m' };
+    const t = it?.freelap, own = Number.isFinite(t?.now) && Number.isFinite(t?.target);
+    return { key: 'speedApproach', phase: 'pen', value: `${n(own ? t.now : 10 / sp.value, 2)} s`,
+      target: own ? `${n(t.target, 2)} s` : sp.norm ? `${n(10 / sp.norm[1], 2)}–${n(10 / sp.norm[0], 2)} s` : '', cue: cue.toUpperCase(), word: 'ROZBEH 1–11 m' };
   }
   const phase = PHASE_OF[key] ?? fix?.phase ?? 'plant';
-  return { key, phase, value: fmt(key, m.value), target: m.norm ? fmtRange(key, ...m.norm) : '', cue: cue.toUpperCase(), word: SHORT[key] ?? m.label.toUpperCase() };
+  const own = it?.metricKey === key && Number.isFinite(it.now) && Number.isFinite(it.target);
+  return { key, phase, value: own ? ownValue(it, key, it.now) : fmt(key, m.value), target: own ? ownValue(it, key, it.target) : m.norm ? fmtRange(key, ...m.norm) : '',
+    cue: cue.toUpperCase(), word: SHORT[key] ?? m.label.toUpperCase() };
 }
 
 // ---------------- the cut ----------------
@@ -189,9 +197,9 @@ const INK = 'ink', ACC = 'acc', WARN = 'warn';
 const W = (t, text, x, y, f, s, col, delay = 0, al = 'l') => { const e = ease((t - delay) / 8); return e > 0 && text ? { t: text, x, y: Math.round(y + (1 - e) * 40), f, s, c: col, a: +e.toFixed(3), al } : null; };
 
 // story(): jumps [{ jump, pose, clip }] → { out, clips: [{ frames:{f: kp} }], frames: [...] }
-export function story(jumps, { athlete = {}, date = new Date(), sex = 'male', height = null } = {}) {
+export function story(jumps, { athlete = {}, date = new Date(), sex = 'male', height = null, topTen = athlete?.topTen ?? null } = {}) {
   const J = jumps.filter(x => x.jump && !x.jump.error && x.pose?.smooth);
-  const P = plan(J, { sex, height });
+  const P = plan(J, { sex, height, topTen });
   if (!P) return null;
   const idx = x => J.findIndex(y => y.jump === x.jump);
   const cams = J.map(x => cameraOf(x.pose.smooth));

@@ -34,6 +34,9 @@ function at(table, n) {
 
 export const distanceFraction = n => at(T.dist, n);
 export const speedFraction = n => at(T.speed, n);
+// The speed lost on the board from n steps as a share of the full run-up's, at the same vertical
+// take-off speed (Béres 2014: vertical speed stays, the loss grows with the run-up). 1 without a count.
+export const lossShare = n => (n > 0 ? at(T.loss, n) : 1);
 
 // The distance a full-effort jump from n steps should reach, from the athlete's full run-up PB.
 // The band is the study's spread (about -4 % to +3 % around the mean). null without a PB, or under
@@ -82,6 +85,35 @@ export function adjustForRunup(metrics, n, opts = {}) {
 // The step count the analysis judges by: the athlete's confirmed one, else a count with the start
 // in view. A partial count (start not seen) is not used: it would make the run-up look shorter.
 export const judgedSteps = (confirmed, sc) => confirmed ?? (sc?.seen ? sc.count : null);
+
+// The step count the what-if works with (Stanley, 2026-12-03: a speed target for a FULL run-up on a
+// jump from about 10 steps is "nereálny"). The judged count when there is one; else the steps the
+// video counted with the start out of view. That count is a lower bound of the real run-up, and
+// the share of the full run-up speed only rises with steps, so it gives the lowest target and the
+// smallest gain: the what-if can understate, never overstate, and says which count it used.
+// Under 6 steps there is no data (Béres 2014 starts at 6), so no count is assumed there.
+export function workingSteps(judged, sc) {
+  if (judged > 0) return { steps: judged, assumed: false };
+  const n = sc && !sc.seen ? Math.max(sc.count ?? 0, sc.range?.[0] ?? 0) : 0;
+  return n >= 6 ? { steps: Math.min(FULL, n), assumed: true } : { steps: null, assumed: false };
+}
+
+// Finished metrics (jump.js: judged at the full run-up when the count is not confirmed) moved to an
+// assumed step count: the speed-dependent norms and their status. Hidden and ungraded rows stay so,
+// and a value past the band on its good side is not a miss (metrics.js bandStatus).
+export function assumeRunup(metrics, n) {
+  if (!(n > 0) || n >= FULL) return metrics;
+  return metrics.map(m => {
+    if (!m || !Array.isArray(m.norm) || m.runup) return m;
+    const norm = runupNorm(m.key, m.norm, n);
+    if (norm === m.norm) return m;
+    const [lo, hi] = norm, v = m.value;
+    const status = m.status === 'hidden' || m.status === 'info' ? m.status
+      : v < lo ? (m.good === 'low' ? 'ok' : 'low') : v > hi ? (m.good === 'high' ? 'ok' : 'high') : 'ok';
+    // the stored score was against the full run-up norm
+    return { ...m, norm, status, score: null, fullNorm: m.norm, runup: n, assumed: true };
+  });
+}
 
 // One athlete's run-ups against distance, for the Progres table. records: saved attempts.
 // The distance is the tape when the athlete wrote it in, else the app's own from the video.

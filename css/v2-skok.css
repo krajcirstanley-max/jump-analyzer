@@ -1,0 +1,217 @@
+/* The jump's result screen in the new look (Stanley 2026-12-03, mockup tools/_preview/navrh-v2-dalsie.html
+   ?s=skok). The shared pieces (head, blue card, soft rows, tiles, grouped table, (i) note, fold rows)
+   come from css/v2.css; this file holds what only the jump screen has. Every selector sits under
+   .v2.v2-skok, the root of #res-after, so no other screen changes.
+
+   .hero .ring .sub        the head: the distance beside the score ring, the line under them
+   .jump-pic               the jump drawn to scale (view.js pictureSvg)
+   .ph  .phb               the five phase tiles (.wk the lowest one, .on the picked one)
+   .cue .lvs .lv           the blue card's lever rows (.pick the one worth the most)
+   details.conf            "Potvrď 3 údaje": the row and, opened, the three fields
+   .mom .kf                the moments under the video
+   .nb .r                  one number against the finalists' band
+   table.gt.sk3            the last three contacts
+   .wi                     one change in "O koľko ďalej", with its diverging bars
+   Old helpers that still come inside (the player, the charts of charts.js, the timeline rows, the
+   coach's fixes) are restyled at the end. */
+
+.v2.v2-skok { display: block; }
+.v2.v2-skok.hidden { display: none; }
+
+/* head */
+.v2.v2-skok .meta { display: block; background: none; border: 0; padding: 3px 0; margin: -2px 0 0; min-height: 0; font: inherit; font-size: 14px; color: var(--muted); text-align: left; cursor: pointer; touch-action: manipulation; }
+.v2.v2-skok .meta:empty { display: none; }
+.v2.v2-skok .meta .who-swap { margin-left: 6px; color: var(--blue); font-weight: 600; }
+.v2.v2-skok .hero { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; }
+.v2.v2-skok .big sup { font-size: 40px; letter-spacing: 0; color: var(--muted); font-weight: 700; vertical-align: top; position: relative; top: 14px; margin-right: 4px; line-height: 1; }
+.v2.v2-skok .ring { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 10px; flex: none; }
+.v2.v2-skok .ring > div { width: 66px; height: 66px; border-radius: 50%; background: #fff; display: grid; place-items: center; text-align: center; line-height: 1; }
+.v2.v2-skok .ring b { font-size: 26px; font-weight: 800; letter-spacing: -.8px; font-variant-numeric: tabular-nums; }
+.v2.v2-skok .ring small { display: block; font-size: 10px; color: var(--muted); font-weight: 600; margin-top: 1px; }
+.v2.v2-skok .sub { font-size: 13.5px; color: var(--muted); margin-top: 6px; }
+
+/* the jump as a picture */
+.v2.v2-skok .jump-pic { display: block; width: 100%; height: auto; margin-top: 14px; font-variant-numeric: tabular-nums; }
+
+/* phase tiles */
+.v2.v2-skok .ph { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; margin-top: 16px; scroll-margin-top: calc(env(safe-area-inset-top) + 8px); }
+.v2.v2-skok .phb { display: block; min-width: 0; border: 0; background: var(--soft); border-radius: 16px; padding: 9px 8px 10px; font: inherit; color: var(--text); text-align: left; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.v2.v2-skok .phb i { display: block; font-style: normal; font-size: 10.5px; letter-spacing: -.1px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.v2.v2-skok .phb b { display: block; font-size: 24px; font-weight: 800; letter-spacing: -.6px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.v2.v2-skok .phb u { display: block; height: 4px; border-radius: 2px; background: #dcdce0; margin-top: 5px; overflow: hidden; text-decoration: none; }
+.v2.v2-skok .phb u s { display: block; height: 4px; background: var(--text); border-radius: 2px; }
+.v2.v2-skok .phb small { display: block; font-size: 9.5px; color: var(--muted); margin-top: 3px; }
+.v2.v2-skok .phb.wk b, .v2.v2-skok .phb.wk i { color: var(--blue); }
+.v2.v2-skok .phb.wk u s { background: var(--blue); }
+.v2.v2-skok .phb.on { box-shadow: inset 0 0 0 1.5px var(--text); }
+
+/* the blue card: three levers, each with its own centimetres */
+.v2.v2-skok .cue .lvs { margin: 12px 0 14px; }
+.v2.v2-skok .cue .lv { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: end; padding: 12px 0 13px; border-top: 1px solid rgba(255, 255, 255, .28); }
+.v2.v2-skok .cue .lv:first-child { border-top: 0; padding-top: 0; }
+.v2.v2-skok .cue .lv:last-child { padding-bottom: 0; }
+.v2.v2-skok .cue .lv .a { min-width: 0; }
+.v2.v2-skok .cue .lv .a u { display: inline-block; white-space: nowrap; text-decoration: none; font-size: 10.5px; font-weight: 800; letter-spacing: .9px; text-transform: uppercase; background: rgba(255, 255, 255, .2); border-radius: 999px; padding: 3px 9px; margin-bottom: 7px; }
+.v2.v2-skok .cue .lv .a i { display: block; font-style: normal; font-size: 16px; font-weight: 800; letter-spacing: -.2px; line-height: 1.2; }
+.v2.v2-skok .cue .lv .nt { display: block; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; margin-top: 2px; }
+.v2.v2-skok .cue .lv .nt small { font-size: 12.5px; opacity: .8; margin-left: 3px; }
+.v2.v2-skok .cue .lv .tg { font-size: 32px; letter-spacing: -1.2px; line-height: 1; }
+.v2.v2-skok .cue .lv .tg small { font-size: 15px; letter-spacing: 0; opacity: .75; margin-left: 3px; }
+.v2.v2-skok .cue .lv em { grid-column: 1 / 3; font-style: normal; font-size: 12.5px; line-height: 1.35; opacity: .82; margin-top: 4px; }
+.v2.v2-skok .cue .lv.pick .a i { font-size: 20px; letter-spacing: -.4px; }
+.v2.v2-skok .cue .lv.pick .nt { font-size: 17px; }
+.v2.v2-skok .cue .lv.pick .tg { font-size: 42px; letter-spacing: -1.8px; }
+.v2.v2-skok .cue .lv.pick .tg small { font-size: 18px; }
+.v2.v2-skok .cue .lv.pick .tg.rg { font-size: 36px; letter-spacing: -1.5px; }
+.v2.v2-skok .cue .lv .tg.rg { white-space: nowrap; }
+.v2.v2-skok #res-strong .info { margin-top: 10px; }
+
+/* "Potvrď 3 údaje" */
+.v2.v2-skok details.conf { margin: 10px 0 0; background: var(--soft); border-radius: 18px; font-size: 14px; }
+.v2.v2-skok details.conf > summary { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 0; padding: 12px 16px; color: var(--text); font-weight: 400; list-style: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.v2.v2-skok details.conf > summary::-webkit-details-marker { display: none; }
+.v2.v2-skok details.conf > summary::after { content: "›"; margin-left: 0; font-size: 22px; font-weight: 400; color: var(--muted); line-height: 1; transition: transform .2s; }
+.v2.v2-skok details.conf[open] > summary::after { transform: rotate(90deg); }
+.v2.v2-skok details.conf > summary b { display: block; font-size: 15px; font-weight: 700; }
+.v2.v2-skok details.conf > summary span { display: block; color: #55555a; font-variant-numeric: tabular-nums; }
+.v2.v2-skok details.conf > summary span i { font-style: normal; white-space: nowrap; }
+.v2.v2-skok .conf-in { padding: 0 16px 14px; }
+.v2.v2-skok .conf-in .conf-row, .v2.v2-skok .conf-in .runup-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; padding-top: 12px; border-top: 1px solid #e4e4e8; }
+.v2.v2-skok .conf-in .runup-l { font-size: 15px; font-weight: 700; margin-right: auto; }
+.v2.v2-skok .conf-in input { width: 92px; min-height: 44px; border: 0; border-radius: 12px; background: #fff; font-size: 20px; font-weight: 800; text-align: center; }
+.v2.v2-skok .conf-in .runup-step { width: 44px; height: 44px; border: 0; border-radius: 12px; background: #fff; color: var(--text); font-size: 22px; font-weight: 700; }
+.v2.v2-skok .conf-in .runup-n { font-size: 28px; font-weight: 800; min-width: 36px; text-align: center; font-variant-numeric: tabular-nums; }
+.v2.v2-skok .conf-in .runup-u { color: var(--muted); font-size: 14px; margin-left: -4px; }
+.v2.v2-skok .conf-in .runup-ok { color: var(--text); font-weight: 700; font-size: 14px; }
+.v2.v2-skok .conf-in .btn.small.primary { width: auto; min-height: 44px; border: 0; border-radius: 12px; background: var(--text); color: #fff; font-size: 14px; font-weight: 700; }
+.v2.v2-skok .conf-in .btn.small.primary:disabled { opacity: .35; }
+.v2.v2-skok .conf-in .note { font-size: 13px; color: var(--muted); margin: 6px 0 0; line-height: 1.4; }
+.v2.v2-skok .conf-in .note b { color: var(--text); font-weight: 700; }
+.v2.v2-skok .conf-in .filt { margin: 8px 0 0; }
+.v2.v2-skok .conf-in .filt button { background: #fff; color: #55555a; }
+.v2.v2-skok .conf-in .filt button.on { background: var(--text); color: #fff; }
+
+/* the video */
+.v2.v2-skok .player-card { margin: 22px 0 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.v2.v2-skok .player .stage { border-radius: 26px; }
+.v2.v2-skok .player .hud { margin: 8px 2px 2px; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.v2.v2-skok .player .timeline .film { border-radius: 10px; }
+.v2.v2-skok .player .timeline .band { background: var(--mid); opacity: 1; }
+.v2.v2-skok .player .timeline .bands[data-focus] .band { opacity: 1; }
+.v2.v2-skok .player .timeline .band.on { background: var(--blue); }
+.v2.v2-skok .player .controls .btn { min-height: 48px; border: 0; border-radius: 16px; background: var(--soft); color: var(--text); font-weight: 700; }
+.v2.v2-skok .player .controls .play { background: var(--text); color: #fff; }
+.v2.v2-skok .speeds { gap: 6px; margin-top: 8px; }
+.v2.v2-skok .speeds .chip { min-height: 34px; border: 0; background: var(--soft); color: #55555a; font-size: 13px; font-weight: 700; }
+.v2.v2-skok .speeds .chip.on { background: var(--text); color: #fff; }
+.v2.v2-skok .vid.none { margin-top: 22px; }
+
+/* the moments under the video */
+.v2.v2-skok .mom { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 0; }
+.v2.v2-skok .mom:empty { display: none; }
+.v2.v2-skok .mom .kf { flex: 0 0 auto; min-height: 0; padding: 6px 12px; border: 0; border-radius: 999px; background: var(--soft); color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; line-height: 1.45; text-align: left; cursor: pointer; touch-action: manipulation; }
+.v2.v2-skok .mom .kf.in { color: var(--text); }
+.v2.v2-skok .mom .kf.on { background: var(--text); color: #fff; }
+.v2.v2-skok .mom .kf.hand { box-shadow: inset 0 0 0 1.5px var(--mid); }
+.v2.v2-skok .mom .kf.kf-edit { margin-left: auto; background: var(--tint); color: var(--blue); font-weight: 700; }
+.v2.v2-skok .mom .cap { flex-basis: 100%; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.v2.v2-skok .mom .cap b { color: var(--text); }
+
+/* one number against the finalists' band */
+.v2.v2-skok .nb .r { padding: 11px 0 12px; border-top: 1px solid var(--line); }
+.v2.v2-skok .nb .r[data-frame] { cursor: pointer; }
+.v2.v2-skok .nb .r.on { background: var(--tint); border-top-color: transparent; border-radius: 14px; margin: 0 -10px; padding: 11px 10px 12px; }
+.v2.v2-skok .nb .r.on + .r { border-top-color: transparent; }
+.v2.v2-skok .nb .n { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 15px; }
+.v2.v2-skok .nb .n b { font-size: 22px; font-weight: 800; letter-spacing: -.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.v2.v2-skok .nb .n b small { font-size: 12.5px; color: var(--muted); margin-left: 2px; letter-spacing: 0; }
+.v2.v2-skok .nb .n b i { font-style: normal; font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: 0; margin-left: 6px; }
+.v2.v2-skok .nb .n b.no { color: var(--mid); }
+.v2.v2-skok .nb .n b em { font-style: normal; font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: 0; margin-left: 5px; }
+.v2.v2-skok .nb .tr { height: 10px; border-radius: 5px; background: var(--soft); position: relative; margin: 8px 0 5px; }
+.v2.v2-skok .nb .tr u { position: absolute; top: 0; bottom: 0; background: #d4d4d9; border-radius: 5px; }
+.v2.v2-skok .nb .tr s { position: absolute; top: -3px; width: 16px; height: 16px; border-radius: 50%; background: var(--blue); border: 3px solid #fff; margin-left: -8px; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
+.v2.v2-skok .nb .tr s.g { background: #fff; border: 3px solid var(--mid); box-shadow: none; }
+.v2.v2-skok .nb .c { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; line-height: 1.4; }
+.v2.v2-skok .nb .c.pose { margin-top: 4px; }
+.v2.v2-skok .pose-go { border: 0; background: none; padding: 0; font: inherit; color: var(--blue); font-weight: 600; cursor: pointer; }
+.v2.v2-skok #res-detail .note { font-size: 13.5px; color: var(--muted); margin-top: 8px; }
+
+/* the last three contacts */
+.v2.v2-skok table.gt.sk3 { table-layout: fixed; }
+.v2.v2-skok .gt.sk3 td:first-child, .v2.v2-skok .gt.sk3 th:first-child { width: auto; font-size: 13px; white-space: nowrap; }
+.v2.v2-skok .gt.sk3 th:first-child { font-size: 11px; }
+.v2.v2-skok .gt.sk3.run td:nth-child(2), .v2.v2-skok .gt.sk3.run th:nth-child(2) { text-align: left; }
+.v2.v2-skok .gt.sk3.run td:nth-child(2) { color: var(--muted); font-size: 13px; }
+.v2.v2-skok .gt td .d, .v2.v2-skok .gt td.d { color: var(--mid); }
+.v2.v2-skok .gt tr[data-frame] { cursor: pointer; }
+.v2.v2-skok .gt.wide1 td:first-child { font-size: 13px; }
+
+/* inside the folds */
+.v2.v2-skok .sub-h { font-size: 15px; font-weight: 800; letter-spacing: -.2px; margin: 20px 0 8px; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.v2.v2-skok .fold-in > .sub-h:first-child, .v2.v2-skok .fold-in > div > .sub-h:first-child { margin-top: 2px; }
+.v2.v2-skok .sub-h small { font-size: 12.5px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.v2.v2-skok .fold-in .tiles + .note { margin-top: 12px; }
+.v2.v2-skok .fold-in .note b { color: var(--text); }
+.v2.v2-skok .fold-in .t b { font-size: 34px; }
+
+/* "O koľko ďalej": one soft card per change */
+.v2.v2-skok .wi { margin-top: 14px; background: var(--soft); border-radius: 18px; padding: 16px 16px 14px; border: 0; }
+.v2.v2-skok .fold-in > .wi:first-child { margin-top: 0; }
+.v2.v2-skok .wi .tag { font-size: 11px; font-weight: 800; letter-spacing: 1.2px; color: var(--blue); margin-bottom: 5px; text-transform: uppercase; }
+.v2.v2-skok .wi .hd { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.v2.v2-skok .wi .hd b { font-size: 19px; font-weight: 800; letter-spacing: -.3px; line-height: 1.2; }
+.v2.v2-skok .wi .hd span { font-size: 22px; font-weight: 800; letter-spacing: -.4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.v2.v2-skok .wi .hd span.k { color: var(--blue); }
+.v2.v2-skok .wi .nm { font-size: 14px; color: #55555a; margin: 3px 0 10px; font-variant-numeric: tabular-nums; line-height: 1.4; }
+.v2.v2-skok .wi .rw { display: grid; grid-template-columns: minmax(0, 1fr) 96px 74px; align-items: center; padding: 9px 0; border-top: 1px solid #e4e4e8; }
+/* a card with a range among its rows ("+43–51 cm", "−16 až −12 cm"): a wider last column, the bars still in line */
+.v2.v2-skok .wi.rg .rw { grid-template-columns: minmax(0, 1fr) 96px 104px; }
+.v2.v2-skok .wi .tx b { display: block; font-size: 13.5px; font-weight: 600; line-height: 1.25; }
+.v2.v2-skok .wi .tx i { font-style: normal; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.v2.v2-skok .wi .bar { height: 10px; position: relative; }
+.v2.v2-skok .wi .bar::before { content: ""; position: absolute; left: 47.5px; top: -5px; bottom: -5px; width: 1px; background: var(--mid); }
+.v2.v2-skok .wi .bar u { position: absolute; top: 0; height: 10px; border-radius: 5px; min-width: 3px; text-decoration: none; }
+.v2.v2-skok .wi .bar u.p { left: 48px; background: var(--text); }
+.v2.v2-skok .wi .bar u.m { right: 48px; background: var(--mid); }
+.v2.v2-skok .wi .cm { text-align: right; font-size: 14.5px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.v2.v2-skok .wi .cm.neg { color: var(--muted); font-weight: 700; }
+.v2.v2-skok .wi .gr { font-size: 12.5px; color: var(--muted); padding: 9px 0 0; border-top: 1px solid #e4e4e8; line-height: 1.35; }
+.v2.v2-skok .wi .cu { font-size: 13.5px; margin-top: 10px; line-height: 1.4; }
+.v2.v2-skok .wi .cu.im { color: #55555a; }
+.v2.v2-skok .wi .sr { font-size: 12px; color: var(--muted); margin-top: 10px; line-height: 1.4; }
+
+/* ---- old helpers inside the jump screen ---- */
+/* the run-up's step times */
+.v2.v2-skok .rhythm { margin: 0; padding: 14px 16px 12px; border-radius: 18px; background: var(--soft); }
+.v2.v2-skok .rhythm-l { font-size: 13px; color: var(--muted); font-weight: 600; }
+.v2.v2-skok .rhythm-bars i { background: var(--text); border-radius: 3px 3px 0 0; }
+.v2.v2-skok .rhythm-bars i.last { background: var(--blue); }
+/* charts.js */
+.v2.v2-skok .viz { margin: 18px 0 0; }
+.v2.v2-skok .fold-in > .viz:first-child { margin-top: 0; }
+.v2.v2-skok .viz figcaption b { font-size: 15px; font-weight: 800; }
+.v2.v2-skok .rh-c, .v2.v2-skok .pt-flight { background: var(--text); color: #fff; }
+.v2.v2-skok .rh-f, .v2.v2-skok .pt-takeoff, .v2.v2-skok .pt-landing { background: var(--soft); color: var(--text); }
+.v2.v2-skok .viz-legend i.rh-c { background: var(--text); }
+.v2.v2-skok .viz-legend i.rh-f { background: var(--soft); box-shadow: inset 0 0 0 1px var(--mid); }
+/* every contact and flight */
+.v2.v2-skok .tl-row { border-top: 1px solid var(--line); }
+.v2.v2-skok .tl-row.key { background: var(--soft); }
+.v2.v2-skok .tl-bar .c, .v2.v2-skok .tl-legend i.c { background: var(--text); }
+.v2.v2-skok .tl-bar .fl, .v2.v2-skok .tl-legend i.fl { background: var(--mid); }
+.v2.v2-skok .tl-bar .air { background: repeating-linear-gradient(90deg, var(--mid) 0 10px, #e4e4e8 10px 14px); }
+.v2.v2-skok .tl-n.bad, .v2.v2-skok .tl-sum b.bad { color: var(--text); font-weight: 800; }
+.v2.v2-skok .tl-go { color: var(--blue); }
+.v2.v2-skok .tl-sum div { background: var(--soft); border-radius: 16px; padding: 10px 12px; }
+.v2.v2-skok .tl-sum b { font-weight: 800; font-variant-numeric: tabular-nums; }
+/* the coach's advice */
+.v2.v2-skok .fold-in .take { margin: 0 0 12px; font-size: 16px; font-weight: 700; line-height: 1.35; }
+.v2.v2-skok .fix { padding: 14px 0 6px; border-top: 1px solid var(--line); margin: 0; }
+.v2.v2-skok .fix.first { background: var(--soft); border: 0; border-radius: 18px; padding: 16px 16px 8px; }
+.v2.v2-skok .fix + .fix { margin-top: 0; }
+.v2.v2-skok .fix .tag { font-size: 11px; font-weight: 800; letter-spacing: 1.2px; color: var(--blue); text-transform: uppercase; margin-bottom: 5px; }
+.v2.v2-skok .fix p { margin: 0 0 8px; font-size: 14.5px; }
+.v2.v2-skok .fix .inote { margin-top: 4px; }
+.v2.v2-skok .fix .linkish { color: var(--blue); font-size: 14px; }
+.v2.v2-skok #res-foot .inote { margin-top: 18px; }

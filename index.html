@@ -29,6 +29,9 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/v2.css">
+<link rel="stylesheet" href="css/v2-skok.css">
+<link rel="stylesheet" href="css/v2-rsi.css">
 <link rel="stylesheet" href="css/player.css">
 </head>
 <body>
@@ -121,25 +124,38 @@
 
     <div class="hidden" id="res-msg"></div>
 
-    <div class="stack hidden" id="res-after">
-      <div class="card" id="res-summary">
-        <div id="res-score"></div>
-        <div class="tiles" id="res-tiles" role="group" aria-label="Fázy skoku"></div>
-        <div class="keyframes" id="res-chips" role="toolbar" aria-label="Kľúčové momenty"></div>
-        <div id="res-take"></div>
+    <!-- The jump's result in the new look (css/v2.css + css/v2-skok.css; js/analysis/view.js fills the slots) -->
+    <div class="v2 v2-skok hidden" id="res-after">
+      <div class="kick" id="res-kick">Skok do diaľky</div>
+      <button class="meta" id="res-meta" aria-label="Zmeniť atléta pri tomto pokuse"></button>
+      <div id="res-score"></div>
+      <div id="res-pic"></div>
+      <div class="ph" id="res-tiles" role="group" aria-label="Fázy skoku"></div>
+      <div id="res-take"></div>
+      <div id="res-strong"></div>
+      <div id="res-confirm"></div>
+      <div class="card player-card vid" id="player-card"><div id="player" class="player"></div></div>
+      <div id="res-noclip"></div>
+      <div class="mom" id="res-chips" role="toolbar" aria-label="Kľúčové momenty"></div>
+      <div id="res-detail"></div>
+      <div id="res-steps"></div>
+      <button class="ask hidden" id="res-ask"><b><span>✦</span>Opýtaj sa Claude na tento skok</b></button>
+      <div class="folds">
+        <details class="fold" data-fold="sk-speed"><summary>Rýchlosť</summary><div class="fold-in" id="res-speed"></div></details>
+        <details class="fold" data-fold="sk-steps"><summary>Kroky rozbehu</summary><div class="fold-in" id="res-runsteps"></div></details>
+        <details class="fold" data-fold="sk-rhythm"><summary>Rytmus rozbehu</summary><div class="fold-in"><div id="res-rhythm"></div><div id="res-timeline"></div></div></details>
+        <details class="fold" data-fold="sk-profile"><summary>Profil ťažiska</summary><div class="fold-in" id="res-profile"></div></details>
+        <details class="fold" data-fold="sk-whatif"><summary>O koľko ďalej</summary><div class="fold-in" id="res-whatif"></div></details>
+        <details class="fold" data-fold="sk-coach"><summary>Rada trénera</summary><div class="fold-in" id="res-coach"></div></details>
+        <details class="fold" data-fold="sk-all"><summary>Všetky čísla</summary><div class="fold-in" id="res-all"></div></details>
       </div>
-      <div class="card player-card" id="player-card"><div id="player" class="player"></div></div>
-      <button class="btn" id="res-burn">Uložiť video s overlay do Fotiek</button>
-      <button class="btn" id="res-compare">Porovnať vedľa seba</button>
-      <button class="btn" id="res-again">Znovu analyzovať</button>
-      <div class="card" id="res-detail"></div>
-      <div class="card" id="res-speed"></div>
-      <div class="card" id="res-timeline"></div>
-      <div class="card" id="res-whatif"></div>
-      <button class="btn primary hidden" id="res-ask">✦ Opýtaj sa Claude na tento skok</button>
-      <div class="stack" id="res-coach"></div>
-      <details class="card all"><summary>Všetky čísla</summary><div id="res-all"></div></details>
-      <button class="btn danger" id="res-del" data-del="">Zmazať pokus</button>
+      <div id="res-foot"></div>
+      <div class="acts">
+        <button class="btn" id="res-burn">Uložiť video s overlay do Fotiek</button>
+        <button class="btn" id="res-compare">Porovnať vedľa seba</button>
+        <button class="btn" id="res-again">Znovu analyzovať</button>
+        <button class="btn danger" id="res-del" data-del="">Zmazať pokus</button>
+      </div>
     </div>
   </section>
 

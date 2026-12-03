@@ -1,0 +1,77 @@
+/* The RSI result screen (js/rsi-view.js rsiScreenHtml), the look approved on 2026-12-03 (mockup
+   tools/_preview/navrh-v2-dalsie.html?s=rsi). Only what css/v2.css does not have; every selector sits
+   under .v2. The screen's card (#rsi-result) carries .v2.rsi-card, the screen itself is .v2.v2-rsi. */
+
+.v2.rsi-card { border-bottom: 0; padding-top: 4px; padding-bottom: 8px; }
+.v2-rsi .sub { font-size: 13.5px; color: var(--muted); margin-top: 6px; }
+
+/* the series as a picture: one svg per line of rebounds */
+.v2-rsi .hops { margin-top: 16px; }
+.v2-rsi .hops svg + svg { margin-top: 6px; }
+.v2-rsi .hops svg text { font-family: inherit; font-variant-numeric: tabular-nums; }
+
+/* the blue card: two numbers side by side, a size down from the sprint's times */
+.v2-rsi .cue .two .tg { font-size: 44px; letter-spacing: -1.6px; }
+.v2-rsi .cue .tg .pre { font-size: 19px; font-weight: 700; letter-spacing: 0; opacity: .8; }
+.v2-rsi .cue .one .tg { font-size: 56px; letter-spacing: -2.2px; }
+.v2-rsi .cue + .plus { margin-top: 10px; }
+.v2-rsi .plus + .info, .v2-rsi .info + .info, .v2-rsi header + .info, .v2-rsi .fill + .info { margin-top: 10px; }
+.v2-rsi .info { align-items: flex-start; }
+.v2-rsi .info > div { padding-top: 3px; }
+
+/* the video: the app's own player in its frame, the strip of rebounds and the caption under it */
+.v2-rsi .vid .rsi-video { margin: 0; }
+.v2-rsi .vid .rsi-player:not(:has(.stage)):not(:has(video)) { border-radius: 26px; background: #111; min-height: 232px; display: grid; }
+.v2-rsi .vid .rsi-player > .note { color: rgba(255, 255, 255, .7); font-size: 13px; place-self: center; padding: 40px 16px; }
+.v2-rsi .vid .pd-chip { top: 12px; left: 12px; }
+.v2-rsi .rsi-strip { gap: 5px; margin: 10px 2px 0; }
+.v2-rsi .rsi-strip span { height: 5px; border-radius: 3px; background: var(--line); }
+.v2-rsi .rsi-strip span.on { background: var(--text); }
+.v2-rsi .rsi-strip span.best { background: #cdd8ff; }
+.v2-rsi .rsi-strip span.best.on { background: var(--blue); }
+.v2-rsi .vid .cap { margin-top: 8px; }
+
+/* the day's series as bars */
+.v2-rsi .ser > div { display: grid; grid-template-columns: 54px 1fr 44px; gap: 10px; align-items: center; padding: 7px 0; font-size: 14px; color: #55555a; font-variant-numeric: tabular-nums; }
+.v2-rsi .ser u { height: 10px; border-radius: 5px; background: var(--mid); display: block; text-decoration: none; min-width: 10px; }
+.v2-rsi .ser b { text-align: right; font-weight: 800; color: var(--text); }
+.v2-rsi .ser .me, .v2-rsi .ser .me b { color: var(--blue); }
+.v2-rsi .ser .me u { background: var(--blue); }
+
+/* every rebound: the first column names the row, the best RSI is blue, a dash is light */
+.v2-rsi .gt.n { table-layout: fixed; }
+.v2-rsi .gt.n td:first-child, .v2-rsi .gt.n th:first-child { width: 46px; font-size: 13px; }
+.v2-rsi .gt.n th:first-child { font-size: 11px; }
+.v2-rsi .gt td.best { color: var(--blue); }
+.v2-rsi .gt td.d { color: var(--mid); }
+.v2-rsi .gt tr[data-seek] { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.v2-rsi .gt.n.one td:first-child, .v2-rsi .gt.n.one th:first-child { width: 40%; }
+.v2-rsi .gt.days td:first-child { font-size: 13.5px; }
+.v2-rsi .fold-in .spark { display: block; width: 100%; height: 44px; margin: 0 0 10px; }
+.v2-rsi .inote > div { padding-bottom: 2px; }
+
+/* the box height of a drop jump: asked at the top until it is confirmed, then under "Upraviť" */
+.v2-rsi .conf-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.v2-rsi .conf-row input { width: 96px; min-height: 44px; border: 0; border-radius: 12px; background: var(--soft); font-size: 20px; font-weight: 700; text-align: center; }
+.v2-rsi .fill .conf-row input { background: #fff; }
+.v2-rsi .conf-row input::placeholder { font-size: 14px; font-weight: 500; color: var(--muted); }
+.v2-rsi .conf-row .runup-u { color: var(--muted); font-size: 14px; margin: 0 auto 0 0; }
+.v2-rsi .conf-row .runup-ok { color: var(--blue); font-weight: 700; font-size: 14px; }
+.v2-rsi .conf-row .btn { width: auto; min-height: 44px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--text); color: #fff; font-size: 15px; font-weight: 700; }
+.v2-rsi .fold-in .lbl:first-child { margin-top: 0; }
+
+/* a clip on its way: the steps of the analysis */
+.v2-rsi .rsi-prog { margin: 18px 0 0; background: var(--soft); border-radius: 22px; padding: 16px; }
+.v2-rsi .rsi-prog h2 { font-size: 17px; font-weight: 800; letter-spacing: -.2px; margin: 0 0 6px; }
+.v2-rsi .rsi-prog .pd-step { border-top-color: #e4e4e8; font-size: 14.5px; }
+.v2-rsi .rsi-prog .pd-step.done .pd-dot { background: var(--text); }
+.v2-rsi .rsi-prog .pd-step.now .pd-dot { border-color: var(--blue); border-top-color: transparent; }
+.v2-rsi .rsi-prog .pd-step.next .pd-dot { border-color: var(--mid); }
+.v2-rsi .rsi-prog .note { font-size: 13px; color: var(--muted); margin-top: 10px; }
+.v2-rsi .rsi-prog .banner { margin: 12px 0 0; background: #fff; color: var(--text); }
+.v2-rsi .rsi-prog .btn { width: 100%; min-height: 48px; margin-top: 10px; border: 0; border-radius: 16px; background: var(--text); color: #fff; font-size: 15px; font-weight: 700; }
+
+/* the record's buttons at the foot */
+.v2-rsi .acts .btn.main { background: var(--text); color: #fff; }
+.v2-rsi .folds:has(> details) { margin-top: 26px; }
+.v2-rsi .folds:not(:has(> details)) { display: none; }

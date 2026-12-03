@@ -265,6 +265,8 @@ export function scaleReason(f) {
 // A lowering split into where it comes from (cm, positive = lower): shank, thigh, foot, trunk.
 // The two frames a lowering is read between, for the buttons under its row.
 const framed = (r, frames) => (r && frames && r.status !== 'hidden' ? { ...r, frames } : r);
+// pm: the reading's own +- in the row's unit (flight.js lowering), next to the value.
+const withPm = (r, pm) => (r && Number.isFinite(pm) ? { ...r, pm } : r);
 const withParts = (r, parts) => (r && parts && Object.values(parts).every(Number.isFinite) ? { ...r, parts } : r);
 
 // Measurements from flightAnalysis(); withheld when the gravity scale check fails, except the
@@ -297,14 +299,16 @@ export function flightMetrics(f, ev, sex = 'male') {
     const timed = key === 'speedApproach' && (f.approachFrom === 'freelap' || f.approachFrom === 'video');
     // estimated from Freelap and the time in the air when the video has no runway (jump.js flEst)
     const fromFl = f.fromFreelap && (['vyTO', 'peakHeight', 'speedTO', 'estDistance'].includes(key) || (key === 'takeoffAngle' && f.flAngle));
-    const usable = timed || fromFl || !raisedBox && !plankDist && !noRunway && (SCALE_FREE.has(key) || (key === 'takeoffAngle' ? f.angleOk && !(f.fitSeconds < 0.3) : fromApex ? f.apexOk || (!board && f.scaleOk) : f.scaleOk));
+    // from the time in the air and the landing's height when the video has no runway (jump.js vyFrom)
+    const fromTime = f.vyFrom === 'time' && fromApex;
+    const usable = timed || fromFl || fromTime || !raisedBox && !plankDist && !noRunway && (SCALE_FREE.has(key) || (key === 'takeoffAngle' ? f.angleOk && !(f.fitSeconds < 0.3) : fromApex ? f.apexOk || (!board && f.scaleOk) : f.scaleOk));
     const status = !usable ? 'hidden' : value < lo ? 'low' : value > hi ? 'high' : 'ok';
     const arc = board ? { ...f, scaleWhy: f.fitWhy } : f;
     const why = plankDist ? 'z debničky sa dĺžka skoku zatiaľ nemeria dosť presne (±0,2 m); rýchlosť a kroky áno'
       : noRunway ? 'na videu sa nezmerala dráha (doska a čiary), a rýchlosť len z letu by mohla byť mimo až o 15 %'
       : raisedBox ? 'odraz z debničky: ťažisko sa meria od chodidla na debničke, zníženie by vyšlo o výšku debničky väčšie'
       : key === 'takeoffAngle' || fromApex ? (f.angleOk ? 'vrchol letu nie je na videu' : scaleReason(arc)) : scaleReason(f);
-    return { key, label: fromFl ? `${n.label} (z Freelapu a letu)` : n.label, unit: n.unit, value, norm: [lo, hi], status, frame, good: n.good, estimate: true, reason: usable ? null : why, ...(fromFl ? { source: 'freelap' } : {}) };
+    return { key, label: fromFl ? `${n.label} (z Freelapu a letu)` : n.label, unit: n.unit, value, norm: [lo, hi], status, frame, good: n.good, estimate: true, reason: usable ? null : why, ...(fromFl ? { source: 'freelap' } : {}), ...(fromTime ? { from: 'time', pm: key === 'vyTO' ? f.vyPm : f.peakPm } : {}) };
   };
   return [
     row('takeoffAngle', f.takeoffAngle, ev.takeoff.to),
@@ -323,8 +327,8 @@ export function flightMetrics(f, ev, sex = 'male') {
     ...(f.approachFrom === 'freelap' ? [] : [row('speedKeep', f.speedKeep, ev.pen?.td ?? null)]),
     row('speedTO', f.vxTO, ev.takeoff.to),
     row('speedLoss', f.speedLoss, ev.takeoff.to),
-    framed(withParts(row('hipDrop', f.hipDrop, f.hipDropFrame), f.hipDropParts), f.hipDropFrames),
-    framed(withParts(row('comDropBoard', f.comDropBoard, f.comDropBoardFrame), f.comDropBoardParts), f.comDropBoardFrames),
+    withPm(framed(withParts(row('hipDrop', f.hipDrop, f.hipDropFrame), f.hipDropParts), f.hipDropFrames), f.hipDropPm),
+    withPm(framed(withParts(row('comDropBoard', f.comDropBoard, f.comDropBoardFrame), f.comDropBoardParts), f.comDropBoardFrames), f.comDropBoardPm),
     row('speedLossTO', f.speedLossTO, ev.takeoff.to),
     row('peakHeight', f.peakHeight, ev.apex),
     row('landingReach', f.landingReach, ev.landing),

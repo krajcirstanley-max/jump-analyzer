@@ -83,3 +83,167 @@ test('every cue is an image or an outside target, never a joint', () => {
   for (const c of Object.values(SPRINT_CUES)) assert.ok(!/koleno|kolená|členok|bok|nohami|stehno/.test(c.cue), c.cue);
 });
 
+
+// ----- what this run could give: the blue card (2026-12-03, the agreed rule) -----
+import { flyWhatIf, accelWhatIf, whatIfText, whenShown, sidesNote, runSummary, WHATIF } from '../js/analysis/sprint-advice.js';
+const day = (d, h, m) => new Date(2026, 10, d, h, m).getTime();   // November 2026, local time
+const ten = (time, stepLength, freq, steps, at) => ({ time, stepLength, freq, steps, at });
+// Stanley's analysed flying 10s to 29 Nov as the app reads them (tests/real/_work/ls4.json): time, step, rate, steps seen
+const T2240 = day(22, 13, 40), T1316 = day(29, 13, 16), T1324 = day(29, 13, 24), T1336 = day(29, 13, 36), T1344 = day(29, 13, 44);
+const RUN1336 = fly([{ ...leg(1.0, 2.126, 4.703), steps: 14 }, { ...leg(1.06, 2.006, 4.703), steps: 14 }, { ...leg(0.99, 2.148, 4.703), steps: 14 }], { distance: 30 });
+const RUN1344 = fly([{ ...leg(0.98, 2.221, 4.595), steps: 14 }, { ...leg(1.04, 2.093, 4.595), steps: 14 }, { ...leg(1.03, 2.113, 4.595), steps: 14 }], { distance: 30 });
+const TENS = {
+  n22: [ten(0.97, 2.232, 4.619, 4, T2240), ten(1.02, 2.108, 4.651, 5, T2240), ten(1.11, 2.176, 4.141, 4, day(22, 14, 25)), ten(1.12, 2.146, 4.16, 5, day(22, 14, 25)), ten(1.03, 2.102, 4.619, 4, day(22, 13, 32))],
+  r1316: [ten(1.02, 2.088, 4.695, 9, T1316), ten(1.06, 2.009, 4.695, 9, T1316)],
+  r1324: [ten(1.03, 2.169, 4.477, 14, T1324), ten(1.03, 2.169, 4.477, 14, T1324), ten(1.05, 2.127, 4.477, 14, T1324)],
+  r1336: RUN1336.legStats.map(l => ({ ...l, at: T1336 })), r1344: RUN1344.legStats.map(l => ({ ...l, at: T1344 })),
+};
+const PB = { time: 0.97, at: T2240 };
+
+test('his run of 29 Nov 13:36: 2,23 m × 4,70 kr/s = 0,95 s, and 0,95 + 0,99 + 0,99 = 2,93 s', () => {
+  const w = flyWhatIf(RUN1336, { tens: [...TENS.n22, ...TENS.r1316, ...TENS.r1324, ...TENS.r1344], pbTen: PB, pbLap: 3.05 });
+  assert.equal(w.leg, 2, 'the fastest 10 m of the run');
+  assert.equal(w.now, 0.99); assert.equal(w.step, 2.15); assert.equal(w.freq, 4.7);
+  assert.equal(w.bestStep.value, 2.23); assert.equal(w.bestStep.at, T2240); assert.equal(w.bestStep.atPb, true);
+  assert.equal(w.bestFreq.value, 4.7); assert.equal(w.bestFreq.self, true, 'the quickest rate is this run\'s own');
+  assert.equal(w.state, 'target'); assert.equal(w.target, 0.95); assert.equal(w.lever, 'step');
+  assert.equal(w.pb, 0.97); assert.equal(w.lapNow, 3.05); assert.equal(w.lapTarget, 2.93); assert.equal(w.lapPb, 3.05);
+  const t = whatIfText(w, { at: T1336 });
+  assert.deepEqual(t.need, ['Čo treba: krok 2,23 m pri tejto frekvencii.', 'Teraz 2,15 m pri 4,70 kr/s. Krok 2,23 m si mal 22. 11. pri osobáku.']);
+  assert.deepEqual(t.lap, ['Na 30 m:', 'jedna desiatka za 0,95 s a ďalšie dve za 0,99 s, ako tvoja najlepšia v tomto behu.']);
+});
+
+test('the same day\'s 13:44 run is short of both: the rate first, then the step, each with when he had it', () => {
+  const w = flyWhatIf(RUN1344, { tens: [...TENS.n22, ...TENS.r1316, ...TENS.r1324, ...TENS.r1336], pbTen: PB, pbLap: 3.05 });
+  assert.equal(w.leg, 0); assert.equal(w.target, 0.95); assert.equal(w.lever, 'both'); assert.equal(w.first, 'freq');
+  assert.equal(w.lapTarget, 2.91, '0,95 + 0,98 + 0,98');
+  const t = whatIfText(w, { at: T1344 });
+  assert.equal(t.need[0], 'Čo treba: frekvencia 4,70 kr/s a krok 2,23 m.');
+  assert.equal(t.need[1], 'Teraz 2,22 m pri 4,59 kr/s. Frekvenciu 4,70 kr/s si mal v behu o 13:36, krok 2,23 m 22. 11. pri osobáku.');
+});
+
+test('only what he has run is used: the longest step and the quickest rate come from his own 10s', () => {
+  const tens = [...TENS.n22, ...TENS.r1316, ...TENS.r1324, ...TENS.r1344];
+  const w = flyWhatIf(RUN1336, { tens, pbTen: PB });
+  const all = [...tens, ...RUN1336.legStats];
+  assert.ok(all.some(t => Math.round(t.stepLength * 100) / 100 === w.bestStep.value));
+  assert.ok(all.some(t => Math.round(t.freq * 100) / 100 === w.bestFreq.value));
+  assert.equal(w.target, Math.round(1000 / (w.bestStep.value * w.bestFreq.value)) / 100, 'the card adds up from the numbers it prints');
+  // a 10 m with 2 steps seen is no measure of a rate (Miška 22 Nov: 2,03 m at 4,28 kr/s from 2 steps)
+  assert.equal(WHATIF.minSteps, 4);
+  const shaky = flyWhatIf(RUN1336, { tens: [...tens, ten(1.15, 2.03, 5.2, 2, T1316)], pbTen: PB });
+  assert.equal(shaky.bestFreq.value, 4.7); assert.equal(shaky.target, 0.95);
+});
+
+test('the quicker rate alone, when the step is already his longest', () => {
+  const a = fly([{ ...leg(0.97, 2.232, 4.619), steps: 4 }, { ...leg(1.02, 2.108, 4.651), steps: 5 }]);
+  const w = flyWhatIf(a, { tens: [...TENS.r1316, ...TENS.r1336], pbTen: PB, pbLap: 1.99 });
+  assert.equal(w.lever, 'freq'); assert.equal(w.target, 0.95); assert.equal(w.lapTarget, 1.92, '0,95 + 0,97');
+  const t = whatIfText(w, { at: T2240 });
+  assert.deepEqual(t.need, ['Čo treba: frekvencia 4,70 kr/s pri tomto kroku.', 'Teraz 2,23 m pri 4,62 kr/s. Frekvenciu 4,70 kr/s si mal 29. 11.']);
+  assert.deepEqual(t.lap, ['Na 20 m:', 'jedna desiatka za 0,95 s a druhá za 0,97 s, ako tvoja najlepšia v tomto behu.']);
+  // the run's own other 10 m counts as shown: the rate of its 2nd 10 m, with no other run at all
+  const own = flyWhatIf(a, { pbTen: PB });
+  assert.equal(own.bestFreq.value, 4.65); assert.equal(own.bestFreq.self, true); assert.equal(own.target, 0.96);
+  assert.match(whatIfText(own, { at: T2240 }).need[1], /Frekvenciu 4,65 kr\/s si mal v 2\. desiatke tohto behu\.$/);
+});
+
+test('his longest step and quickest rate at once: said so, no target made up', () => {
+  const a = fly([{ ...leg(0.95, 2.24, 4.7), steps: 5 }, { ...leg(1.0, 2.13, 4.7), steps: 5 }]);
+  const w = flyWhatIf(a, { tens: [...TENS.n22, ...TENS.r1336], pbTen: PB, pbLap: 1.99 });
+  assert.equal(w.state, 'top'); assert.equal(w.target, null); assert.equal(w.lever, null);
+  assert.equal(w.pb, 0.95, 'this 10 m is the best now'); assert.equal(w.lapPb, 1.95);
+  assert.equal(w.lapTarget, 1.9, 'both 10s at this run\'s best one: run in this run, not estimated');
+  const t = whatIfText(w, { at: T1336 });
+  assert.equal(t.need[0], 'Najdlhší krok aj najrýchlejšia frekvencia naraz.');
+  assert.match(t.need[1], /^Krok 2,24 m pri 4,70 kr\/s: to je tvoje najlepšie v oboch číslach/);
+  assert.deepEqual(t.lap, ['Na 20 m:', 'obe desiatky za 0,95 s, ako tvoja najlepšia v tomto behu.']);
+});
+
+test('a centimetre from his longest step gives no faster hundredth: no target, said as level with his best', () => {
+  const a = fly([{ ...leg(0.99, 2.14, 4.7), steps: 5 }]);
+  const w = flyWhatIf(a, { tens: [ten(1.0, 2.15, 4.65, 5, T1316)], pbTen: { time: 0.99 } });
+  assert.equal(w.state, 'near'); assert.equal(w.target, null); assert.equal(w.lapTarget, null);
+  assert.match(whatIfText(w).need[1], /Tvoj najdlhší krok je 2,15 m, najrýchlejšia frekvencia 4,70 kr\/s\.$/);
+});
+
+test('too little history: the first measured 10 m says what it is, nothing invented', () => {
+  const lone = flyWhatIf(fly([{ ...leg(1.02, 2.1, 4.67), steps: 5 }]), {});
+  assert.equal(lone.state, 'first'); assert.equal(lone.target, null); assert.equal(lone.pb, null); assert.equal(lone.lapTarget, null);
+  assert.deepEqual(whatIfText(lone).need, ['Prvá desiatka s nameranými krokmi.', 'Krok 2,10 m pri 4,67 kr/s. Od ďalšieho behu tu bude, čo sa dá pridať.']);
+  // an uploaded run has one rate for all its 10s, so its fastest 10 m holds both: still no target from itself
+  const first30 = flyWhatIf(RUN1336, {});
+  assert.equal(first30.state, 'first'); assert.equal(first30.target, null);
+  assert.equal(first30.lapTarget, 2.97, 'three 10s at the 0,99 he ran in this run');
+});
+
+test('a run whose steps were not read: the times, and the target from the steps he has shown elsewhere', () => {
+  const blind = { kind: 'fly', legs: [1.04, 1.02], legStats: [{ time: 1.04, speed: 9.6, stepLength: null }, { time: 1.02, speed: 9.8, stepLength: null }], steps: [], tooFew: true };
+  const w = flyWhatIf(blind, { tens: [...TENS.n22, ...TENS.r1336], pbTen: PB, pbLap: 1.99 });
+  assert.equal(w.now, 1.02); assert.equal(w.step, null); assert.equal(w.target, 0.95); assert.equal(w.lapTarget, 1.97); assert.equal(w.lapPb, 1.99);
+  const t = whatIfText(w, { at: day(22, 13, 22) });
+  assert.equal(t.need[0], 'Čo treba: krok 2,23 m pri frekvencii 4,70 kr/s.');
+  assert.equal(t.need[1], 'Krok 2,23 m si mal v behu o 13:40 pri osobáku, frekvenciu 4,70 kr/s 29. 11.');
+  assert.equal(flyWhatIf(blind, {}).state, 'times');
+  assert.equal(whatIfText(flyWhatIf(blind, {})), null, 'nothing measured to say: no card');
+  assert.equal(flyWhatIf({ kind: 'accel', legStats: [leg(1.8, 1.5, 4)] }), null);
+  assert.equal(flyWhatIf(fly([])), null);
+});
+
+test('Miška: her own history, and "si mala"', () => {
+  const a = fly([{ ...leg(1.15, 2.118, 4.106), steps: 14 }, { ...leg(1.11, 2.194, 4.106), steps: 14 }, { ...leg(1.14, 2.137, 4.106), steps: 14 }]);
+  const w = flyWhatIf(a, { tens: [ten(1.08, 2.226, 4.16, 5, day(22, 13, 19)), ten(1.15, 2.03, 4.283, 2, day(22, 13, 19)), ten(1.09, 2.194, 4.182, 9, day(29, 13, 1))], pbTen: { time: 1.08, at: day(22, 13, 19) }, pbLap: 3.39 });
+  assert.equal(w.target, 1.07, '2,23 m × 4,18 kr/s; the 4,28 from two steps is not used');
+  assert.equal(w.lapTarget, 3.29);
+  assert.equal(whatIfText(w, { at: day(29, 13, 33), female: true }).need[1], 'Teraz 2,19 m pri 4,11 kr/s. Krok 2,23 m si mala 22. 11. pri osobáku, frekvenciu 4,18 kr/s v behu o 13:01.');
+});
+
+test('a standing start: the first 10 m at his best, the rest as run', () => {
+  const bests = [{ time: 1.81, at: day(29, 13, 51) }, { time: 1.18, at: day(29, 13, 59) }, { time: 1.05, at: day(29, 13, 51) }];
+  const acc = { kind: 'accel', legs: [1.87, 1.19, 1.06], steps: [1] };
+  const w = accelWhatIf(acc, { bests, pbLap: 4.08, others: 6 });
+  assert.deepEqual([w.state, w.leg, w.now, w.target, w.lapNow, w.lapTarget, w.lapPb], ['target', 0, 1.87, 1.81, 4.12, 4.06, 4.08]);
+  const t = whatIfText(w, { at: day(22, 13, 51) });
+  assert.deepEqual(t.need, ['Čo treba: prvých 10 m za 1,81 s.', 'Teraz 1,87 s. Čas 1,81 s si mal 29. 11.']);
+  assert.deepEqual(t.lap, ['Na 30 m:', 'prvá desiatka za 1,81 s a ostatné desiatky ako v tomto behu.']);
+  // the first 10 m already his best: the 10 m with the most to take
+  const w2 = accelWhatIf({ kind: 'accel', legs: [1.81, 1.22, 1.05] }, { bests, pbLap: 4.08, others: 6 });
+  assert.deepEqual([w2.leg, w2.zone, w2.target, w2.lapTarget], [1, [10, 20], 1.18, 4.04]);
+  assert.equal(whatIfText(w2, { at: day(29, 13, 51) }).need[0], 'Čo treba: úsek 10–20 m za 1,18 s.');
+  // every 10 m at his best, and a first run: said, no target
+  const top = accelWhatIf({ kind: 'accel', legs: [1.81, 1.18, 1.05] }, { bests, others: 6 });
+  assert.equal(top.state, 'top'); assert.equal(top.target, null); assert.equal(top.lapTarget, null);
+  assert.equal(whatIfText(top).need[0], 'Každá desiatka na úrovni tvojej najlepšej.');
+  assert.equal(accelWhatIf({ kind: 'accel', legs: [1.9, 1.3] }, { bests: [{ time: 1.9 }, { time: 1.3 }], others: 0 }).state, 'first');
+  // the first 10 m not timed: the 10s are counted from where the timing began
+  const late = accelWhatIf({ kind: 'accel', from: 10, legs: [1.21, 1.07] }, { bests: [{ time: 1.81 }, { time: 1.18, at: day(29, 13, 59) }, { time: 1.05 }], others: 3 });
+  assert.deepEqual([late.zone, late.target, late.lapTarget], [[10, 20], 1.18, 2.25]);
+  assert.equal(accelWhatIf(fly([leg(1, 2, 5)]), {}), null);
+});
+
+test('when he showed it, against the run on screen', () => {
+  assert.equal(whenShown({ self: true, leg: 0 }, T1336), 'v 1. desiatke tohto behu');
+  assert.equal(whenShown({ at: T1344 }, T1336), 'v behu o 13:44');
+  assert.equal(whenShown({ at: T2240, atPb: true }, T1336), '22. 11. pri osobáku');
+  assert.equal(whenShown({ at: day(29, 9, 5) }, T2240), '29. 11.');
+});
+
+test('left and right in one sentence, in the bars\' units', () => {
+  const a = fly([leg(1.0, 2.1, 4.7)]);
+  a.sides = { l: { n: 7, contact: 0.107, flight: 0.1, length: 2.03 }, r: { n: 7, contact: 0.101, flight: 0.117, length: 2.17 } };
+  assert.equal(sidesNote(a, { others: [{ lengthLR: 0.12 }, { lengthLR: 0.1 }] }), 'Krok z pravej je o 14 cm dlhší, rovnaký smer ako v tvojich predošlých behoch.');
+  delete a.sides.l.length; delete a.sides.r.length;
+  assert.equal(sidesNote(a, { others: [{ flightLR: 0.019 }] }), 'Po pravej letíš o 17 ms dlhšie, rovnako ako v predošlom behu.');
+  assert.equal(sidesNote(a), 'Po pravej letíš o 17 ms dlhšie. Zatiaľ len v tomto behu.');
+  a.sides.r.flight = 0.104;
+  assert.equal(sidesNote(a), 'Ľavá a pravá rovnako: na zemi aj vo vzduchu do 10 ms.');
+  assert.equal(sidesNote({ sides: { l: { n: 1 }, r: { n: 4 } } }), null);
+  assert.equal(runSummary({ kind: 'fly', sides: { l: { n: 3, flight: 0.1, length: 2.0 }, r: { n: 3, flight: 0.12, length: 2.1 } } }, { at: 5 }).lengthLR.toFixed(2), '0.10');
+});
+
+test('the strong point against the same kind of run on the same day', () => {
+  const a = fly([leg(1.0, 2.13, 4.7), leg(1.06, 2.01, 4.7)], { contact: 0.104, sides: { l: { n: 7, contact: 0.107, flight: 0.1 }, r: { n: 7, contact: 0.101, flight: 0.117 } } });
+  const others = [{ kind: 'fly', at: T1316, contact: 0.108 }, { kind: 'fly', at: T1324, contact: 0.109 }, { kind: 'fly', at: T2240, contact: 0.1 }, { kind: 'accel', at: day(29, 14, 0), contact: 0.09 }];
+  assert.equal(sprintAdvice(a, { others, at: T1336 }).strength, 'Na zemi 0,104 s, ostatné letmé v ten deň 0,108–0,109 s.');
+  assert.doesNotMatch(sprintAdvice(a, { others: others.slice(0, 1), at: T1336 }).strength ?? '', /v ten deň/, 'one other run is no comparison');
+});
