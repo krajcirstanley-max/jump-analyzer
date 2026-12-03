@@ -34,7 +34,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.50.22';
+const APP_VERSION = '0.50.23';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -265,7 +265,7 @@ document.addEventListener('click', e => {
 
 // ---------- Výsledok states ----------
 const els = {
-  feel: $('res-feel'), after: $('res-after'), score: $('res-score'), tiles: $('res-tiles'), chips: $('res-chips'),
+  after: $('res-after'), score: $('res-score'), tiles: $('res-tiles'), chips: $('res-chips'),
   playerCard: $('player-card'), detail: $('res-detail'), speed: $('res-speed'), coach: $('res-coach'), whatif: $('res-whatif'), timeline: $('res-timeline'), all: $('res-all'), take: $('res-take'),
 };
 
@@ -372,7 +372,7 @@ function clearResult() {
   $('player').innerHTML = '';
   current?.input?.dispose?.(); current = null;
   pose = null; jump = null; cloudCoach = null; awaitingCoach = false; resultId = null;
-  for (const id of ['res-progress', 'res-msg', 'res-feel', 'res-after']) $(id).classList.add('hidden');
+  for (const id of ['res-progress', 'res-msg', 'res-after']) $(id).classList.add('hidden');
   playerBackHome();
   $('res-empty').classList.remove('hidden');
 }
@@ -1022,13 +1022,7 @@ function present(feel, noReplayNote) {
   playerBackHome();
   runup = prefillRunup();
   renderResult(els, jump, player, {
-    feel, noReplayNote, awaitingCoach, runup, sex: ATHLETES[resultAthlete ?? athlete].sex, name: ATHLETES[resultAthlete ?? athlete].name, height: ATHLETES[resultAthlete ?? athlete].height,
-    onFeel: async n => {
-      const id = resultId;
-      await saved;
-      await hist.patchAttempt(id, { feel: n });
-      renderLists();
-    },
+    noReplayNote, awaitingCoach, runup, sex: ATHLETES[resultAthlete ?? athlete].sex, name: ATHLETES[resultAthlete ?? athlete].name, height: ATHLETES[resultAthlete ?? athlete].height,
     // a contact frame set by hand (frame) or given back to the analysis (null): saved on the
     // attempt and every number read again with it
     onEdge: async (key, frame) => {

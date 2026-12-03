@@ -159,8 +159,6 @@ export function coachHistory(records) {
   }));
 }
 
-// A new attempt keeps its numbers hidden until the athlete has said how it felt.
-export const needsFeel = r => r.schema >= SCHEMA && r.feel == null;
 
 // ---------- clip + pose storage ----------
 // Safari before 26 has no createWritable, only sync handles inside a Worker.
@@ -379,10 +377,8 @@ export function airLabel(r) {
 // n: the attempt's number in its training day.
 function attemptRow(r, n) {
   const legacy = !(r.schema >= SCHEMA);
-  const waiting = needsFeel(r);
-  const sub = waiting ? 'Čaká na tvoj pocit'
-    : [r.runup ? `${r.runup} ${r.runup <= 4 ? "kroky" : "krokov"}` : null, r.feel ? `Pocit ${r.feel}/5` : null, legacy ? 'starší pokus, bez záznamu' : null, r.cue ? `„${r.cue}“` : null].filter(Boolean).join(' · ');
-  const body = `<b class="att-score">${waiting || r.score == null ? '–' : Math.round(r.score)}</b>
+  const sub = [r.runup ? `${r.runup} ${r.runup <= 4 ? "kroky" : "krokov"}` : null, legacy ? 'starší pokus, bez záznamu' : null, r.cue ? `„${r.cue}“` : null].filter(Boolean).join(' · ');
+  const body = `<b class="att-score">${r.score == null ? '–' : Math.round(r.score)}</b>
     <span class="att-meta"><span>${n}. skok${fmtTime(r.recordedAt) ? ` · ${esc(fmtTime(r.recordedAt))}` : ''}${airLabel(r) ? ` · <b class="att-air">${esc(airLabel(r))}</b>` : ''}</span><small>${esc(sub)}</small></span>`;
   return `<div class="att">
     ${legacy ? `<div class="att-open">${body}</div>` : `<button class="att-open" data-open="${esc(r.id)}">${body}<span class="att-go" aria-hidden="true">›</span></button>`}
@@ -409,7 +405,7 @@ function runupCard(records, pb, name) {
 // One athlete's block on Progres (both are shown, one after the other). id: the athlete's key,
 // for the PB and goal fields.
 export function progressHtml(records, profile, name, id) {
-  const seen = records.filter(r => !needsFeel(r));
+  const seen = records;
   const scored = seen.filter(r => r.score != null);
   const rows = PHASE_LABELS.map(([id, label]) => {
     const vals = seen.map(r => r.phases?.find(p => p.id === id)?.score ?? null);

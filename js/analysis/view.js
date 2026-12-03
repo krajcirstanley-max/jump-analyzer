@@ -1,4 +1,4 @@
-// The Výsledok screen: feel first, then score and phase tiles, replay, speed, coaching and
+// The Výsledok screen: score and phase tiles, replay, speed, coaching and
 // every number. Renders a finished jump into the slots of index.html.
 import { profileHtml, rhythmHtml, wireCharts } from './charts.js';
 import { MAX_YAW } from './metrics.js';
@@ -294,9 +294,9 @@ function scoreParts(sc) {
     : '<span class="score-part">Technika bez hodnotenia: málo zmeraných čísel</span>';
   return res + tec;
 }
-// Score as a ring, the word for it, the feel and the distance estimate beside it.
+// Score as a ring, the word for it and the distance estimate beside it.
 const WORD = s => (s == null ? '' : s >= 85 ? 'výborná' : s >= 70 ? 'dobrá' : s >= 55 ? 'priemerná' : 'slabá');
-function scoreHtml(jump, s, feel) {
+function scoreHtml(jump, s) {
   const r = 44, c = 2 * Math.PI * r, f = s == null ? 0 : Math.max(0, Math.min(1, s / 100));
   const est = (jump.metrics ?? []).find(m => m.key === 'estDistance' && shown(m));
   return `<div class="score">
@@ -305,7 +305,6 @@ function scoreHtml(jump, s, feel) {
       <text x="52" y="58" class="n">${s == null ? '–' : Math.round(s)}</text><text x="52" y="76" class="of">/ 100</text></svg>
     <div class="score-side"><span class="score-l">Skok</span><b>${WORD(s)}</b>
       ${scoreParts(jump.score)}
-      <span class="score-feel" data-feel-shown>${feel ? `Pocit ${feel}/5` : ''}</span>
       ${est ? `<span class="score-est">odhad dĺžky <b>≈ ${num(est.value, 2)} m</b></span>` : ''}</div>
   </div>`;
 }
@@ -386,7 +385,7 @@ const steps = n => `${n > 0 ? '+' : '−'}${Math.abs(n)} ${Math.abs(n) === 1 ? '
 const EDGE_REACH_S = 0.1;
 let editOn = false, editSel = null;   // the phase being edited stays selected after the numbers are read again
 export const stopEdit = () => { editOn = false; editSel = null; };
-export function renderResult(els, jump, player, { feel = null, onFeel, noReplayNote, awaitingCoach = false, runup = null, sex = 'male', name = '', height = null, onEdge = null } = {}) {
+export function renderResult(els, jump, player, { noReplayNote, awaitingCoach = false, runup = null, sex = 'male', name = '', height = null, onEdge = null } = {}) {
   // The what-if pick is the one thing; "Hlavná vec" says the same (Stanley approved, 2026-11-14).
   const wi = whatIf(jump, sex, { height });
   const pickTake = wi?.items?.[0]?.take;
@@ -397,7 +396,7 @@ export function renderResult(els, jump, player, { feel = null, onFeel, noReplayN
   let chipFrame = null;
 
   const s = scoreOf(jump);
-  els.score.innerHTML = scoreHtml(jump, s, feel);
+  els.score.innerHTML = scoreHtml(jump, s);
   if (els.take) els.take.innerHTML = takeHtml(els.pickTake ? { take: els.pickTake } : jump.coach);
   els.tiles.innerHTML = phases.map(tile).join('');
   els.speed.innerHTML = speedHtml(jump.speed, jump.stepCount, runup) + rhythmBars(jump.stepCount, jump.fps) + profileHtml(jump.profile) + rhythmHtml(jump.profile) + stepsHtml(jump.steps, jump.stepsHeightCm, jump.lowering);
@@ -490,30 +489,9 @@ export function renderResult(els, jump, player, { feel = null, onFeel, noReplayN
     if (go && player) { player.pause(); player.show(+go.dataset.frame); }
   };
 
-  const reveal = () => {
-    els.feel.classList.add('hidden');
-    els.after.classList.remove('hidden');
-    select(sel);
-    player?.refresh();
-  };
-
-  // The athlete says how it felt before seeing any numbers (Coaching SOP).
-  if (feel != null) return reveal();
-  els.after.classList.add('hidden');
-  els.feel.classList.remove('hidden');
-  els.feel.innerHTML = `<h2>Ako sa to cítilo?</h2><p class="note">Povedz to skôr, než uvidíš čísla.</p>
-    <div class="feel-row">${[1, 2, 3, 4, 5].map(n => `<button class="feel-b" data-feel="${n}">${n}</button>`).join('')}</div>
-    <div class="feel-ends"><span>zle</span><span>výborne</span></div>
-    <button class="feel-skip" data-feel-skip>Preskočiť</button>`;
-  els.feel.onclick = e => {
-    // Skipped (Stanley, 2026-11-20): stored as 0, so the question doesn't come back; 0 is never shown
-    // or counted as a feeling anywhere (every reader takes only 1-5).
-    if (e.target.closest('[data-feel-skip]')) { jump.feel = 0; reveal(); onFeel?.(0); return; }
-    const b = e.target.closest('[data-feel]');
-    if (!b) return;
-    jump.feel = +b.dataset.feel;
-    els.score.querySelector('[data-feel-shown]').textContent = `Pocit ${jump.feel}/5`;
-    reveal();
-    onFeel?.(jump.feel);
-  };
+  // The numbers at once. The 1-5 "how did it feel" question that stood before them is gone (Stanley,
+  // 2026-12-03: "vymaž ten pocit koľko z 5 to bolo"); old records keep their feel, nothing shows it.
+  els.after.classList.remove('hidden');
+  select(sel);
+  player?.refresh();
 }
