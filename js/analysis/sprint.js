@@ -369,7 +369,7 @@ export function sprintFromMotion({ motion, ts, fps, o = SPRINT }) {
   const contacts = fillGaps(['l', 'r'].flatMap(s => footStances(motion, s, ts, fps, lo ?? {})), motion, ts, fps, lo?.wide ?? STANCE.wide, lo);
   const start = startOf(contacts, o);
   const steps = withMid(stepsOf(contacts, start), motion, ts);
-  if (steps.length < 3) return { error: 'Vo videu som nenašiel dosť krokov. V zábere musia byť celé chodidlá aspoň počas štyroch krokov.' };
+  if (steps.length < 3) return { error: 'Vo videu som našiel menej ako tri kroky s celými chodidlami, na rozbor ich treba aspoň tri.' };
   return { start, steps: [...steps], modeGuess: start ? 'accel' : 'fly', algo: SPRINT_ALGO, ...(steps.sideFit ? { sideFit: steps.sideFit } : {}) };
 }
 

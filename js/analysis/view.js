@@ -281,14 +281,8 @@ function pmText(list) {
   const a = Math.min(...p), b = Math.max(...p);
   return a === b ? `±${num(a, 2)} m` : `±${num(a, 2)}–${num(b, 2)} m`;
 }
-// The profile chart (charts.js) captions each step with the runway's toe-to-toe distance. Where the
-// screen has the step's length from the instants, the caption says the same number as the picture and
-// the table (one step, one length on the screen); the marks stay where the runway put them.
-function syncProfileSteps(root, jump) {
-  const toes = (jump.profile?.toes ?? []).filter(t => Number.isFinite(t.x)), labels = root.querySelectorAll('path.viz-bracket + text.viz-tick');
-  if (labels.length !== toes.length - 1) return;
-  labels.forEach((t, i) => { const l = stepLen(jump, toes[i].id); if (l?.instants) t.textContent = `${l.est ? '≈ ' : ''}${num(l.v, 2)} m`; });
-}
+// The profile chart (charts.js) captions each step with this length (one step, one length on the screen).
+const profileLengths = jump => ({ third: stepLen(jump, 'third'), pen: stepLen(jump, 'pen') });
 const REF_TEXT = { freelap2: 'pri rýchlosti z dvoch úsekov Freelapu', freelap: 'pri rýchlosti z času 1–11 m', body: 'pri rýchlosti z videa', board: 'pri rýchlosti z videa' };
 function stepsHtml(jump) {
   const steps = jump.steps;
@@ -347,6 +341,7 @@ function runStepsHtml(jump) {
     <details class="inote"><summary>Krok 1 je posledný krok na dosku, noha je tá, z ktorej krok vychádza. Ťukni pre viac.</summary><div>
       <p>Dĺžka je dráha tela od chvíle, keď je nad jednou špičkou, po chvíľu nad ďalšou, ${REF_TEXT[R.ref] ?? 'pri rýchlosti rozbehu'}.${pm ? ` Presnosť ${pm}; rozdiel medzi susednými krokmi (ľavá a pravá, dlhý predposledný a krátky posledný) je presný na 1–2 cm.` : ''}${R.est ? ' ≈: rýchlosť je odhad z videa, s časom z Freelapu sa dĺžky spresnia.' : ''}</p>
       ${shownLen.length < S.length ? `<p>Dĺžka je len pri krokoch, kde ju vieme na ±0,15 m alebo lepšie${R.ref === 'freelap' || R.ref === 'freelap2' ? ': v úseku, ktorý meral Freelap' : ': bez Freelapu pri posledných troch'}.${gaps ? ' Kde medzi dvoma dotykmi jeden chýba, dĺžka ani let sa neukazujú.' : ''}</p>` : ''}
+      ${R.footOdd ? '<p>V tomto zázname vyšiel odraz z druhej nohy, než z ktorej skáčeš. Ľavá a pravá sú tu zrejme zamenené, alebo je odraz o jeden dotyk inde: dĺžky ber ako približné.</p>' : ''}
       <p>Zem a let sú v ms. Krok ms je čas od tela nad jednou špičkou po telo nad ďalšou; kr/s je z neho. Ťukni na riadok a video skočí na ten dotyk.</p>
     </div></details>`;
 }
@@ -524,13 +519,14 @@ export const cmText = (g, signed = true) => `${cmRange(g, signed)} cm`;
 
 // In a run-through every lever's own note says "prebeh bez doskoku": the card says it once, under the rows.
 const RT_NOTE = { speed: null, takeoff: 'v prebehu sa nehodnotí', landing: 'bez doskoku' };
-function leverRow(L, tag, freelap = null, rt = false) {
+function leverRow(L, tag, rt = false) {
   const asTime = L.id === 'speed' && L.time && L.label === 'Rozbeh 1–11 m';
   const now = asTime ? L.time.now : L.now, target = asTime ? L.time.target : L.target, unit = asTime ? 's' : L.unit;
   const dp = DP[unit] ?? 1, n = v => num(v, dp), u = unit === '°' ? '°' : `<small>${unit}</small>`;
   const moves = now != null && target != null && n(now) !== n(target);
   const nt = now == null ? '–' : moves ? `${n(now)} → ${n(target)}${u}` : `${n(now)}${u}`;
-  const what = asTime ? `1–11 m ${freelap ?? L.time.typed ? 'z Freelapu' : 'z videa'}` : lower(L.label ?? '');
+  // whatif.js time.typed: the 1-11 m time is Freelap's (typed or paired), not the video's
+  const what = asTime ? `1–11 m ${L.time.typed ? 'z Freelapu' : 'z videa'}` : lower(L.label ?? '');
   const angle = L.with?.find(x => x.unit === '°');
   const why = moves && L.total ? [what, L.markText, angle ? `uhol ${num(angle.now, 1)}° → ${num(angle.target, 1)}°` : null]
     : rt ? [what, moves ? L.markText : null, RT_NOTE[L.id]]
@@ -555,7 +551,7 @@ function needText(wi) {
   const goal = it.numText ? '' : it.target != null ? `, ${lower(it.label)} ${withU(it.target, it.unit)}` : '';
   return [`${lower(it.title)}${goal}.`, it.numText ?? (it.now != null ? `Teraz ${withU(it.now, it.unit)}.` : '')];
 }
-function cardHtml(wi, jump, { coach = null, freelap = null } = {}) {
+function cardHtml(wi, jump, { coach = null } = {}) {
   if (!wi) return coach?.take ? `<div class="info"><span>i</span><div>${esc(coach.take)}</div></div>` : '';
   const pick = wi.levers.find(l => l.pick), rows = [pick, ...wi.levers.filter(l => l !== pick)].filter(Boolean);
   const rt = isRunThrough(jump), need = needText(wi)?.map(t => (rt ? (t ?? '').replace(/\s*Prebeh bez doskoku[^.]*\./, '').trim() : t));
@@ -563,7 +559,7 @@ function cardHtml(wi, jump, { coach = null, freelap = null } = {}) {
   const w = need ? `<p class="w"><b>Čo treba: ${esc(need[0])}</b>${need[1] ? ` ${esc(need[1])}` : ''}</p>`
     : coach?.take ? `<p class="w">${esc(coach.take)}</p>` : '';
   return `<section class="cue"><div class="l">${rt ? 'Čo sa dá z tohto prebehu' : 'Čo sa dá z tohto skoku'}</div>
-    <div class="lvs">${rows.map(L => leverRow(L, L === pick, freelap, rt)).join('')}</div>
+    <div class="lvs">${rows.map(L => leverRow(L, L === pick, rt)).join('')}</div>
     ${w}${once ? `<p class="w${w ? ' w2' : ''}">${esc(once)}</p>` : ''}</section>`;
 }
 
@@ -571,7 +567,7 @@ function cardHtml(wi, jump, { coach = null, freelap = null } = {}) {
 // One soft card per change, ranked by its centimetres (the first is the one thing to work on now): what
 // changes and to what, then what moves with it as diverging bars (black adds, grey takes away, all cards
 // on one scale), what is already inside the number, and the cue. Different changes are never summed.
-export function whatIfHtml(w, { name = '', freelap = null, rt = false } = {}) {
+export function whatIfHtml(w, { name = '', rt = false } = {}) {
   if (!w) return '';
   // a run-through: every note says so; it is said once, on top, and the cards keep only their own line
   const RT = /\s*Prebeh bez doskoku[^.]*\./g, own = t => (rt ? (t ?? '').replace(RT, '').trim() : t ?? '');
@@ -593,7 +589,7 @@ export function whatIfHtml(w, { name = '', freelap = null, rt = false } = {}) {
   const BASIS_NOTE = { fyzika: 'Prepočet z tvojho odrazu.', 'štúdie': 'Z meraní v štúdiách pri rovnakej rýchlosti, štatisticky neisté.', odhad: 'Odhad z fyziky otáčania v lete, nie z merania.' };
   const card = (x, i) => {
     const L = (w.levers ?? []).find(l => l.item === x.id);
-    const nm = x.freelap ? `${freelap ?? x.freelap.typed ? 'Freelap 1–11 m' : '1–11 m z videa'}: ${num(x.freelap.now, 2)} → ${num(x.freelap.target, 2)} s`
+    const nm = x.freelap ? `${x.freelap.typed ? 'Freelap 1–11 m' : '1–11 m z videa'}: ${num(x.freelap.now, 2)} → ${num(x.freelap.target, 2)} s`
       : x.numText ? x.numText : x.target != null ? `${x.label}: ${withU(x.now, x.unit)} → ${withU(x.target, x.unit)}` : `${x.label}: ${withU(x.now, x.unit)}`;
     const along = L?.with?.length ? L.with.map(q => `${lower(q.label)} ${num(q.now, DP[q.unit] ?? 1)} → ${withU(q.target, q.unit)}`).join(' · ') : '';
     // one source line: where the centimetres come from, or (a run-through, a change with no number) why there are none
@@ -675,7 +671,7 @@ export function showCoach(els, coach) {
   els.coach.innerHTML = coachHtml(coach);
   setFold(els.coach, 'Rada trénera', coach?.fixes?.[0]?.title ?? '', !!coach);
   if (els.strong) els.strong.innerHTML = strongHtml(coach, false);
-  if (els.card && els.take) els.take.innerHTML = cardHtml(els.card.wi, els.card.jump, { coach, freelap: els.card.freelap });
+  if (els.card && els.take) els.take.innerHTML = cardHtml(els.card.wi, els.card.jump, { coach });
   if (anchor) { const d = anchor.getBoundingClientRect().top - top0; if (d) scrollBy(0, d); }
 }
 
@@ -697,11 +693,7 @@ export function renderResult(els, jump, player, { noReplayNote, awaitingCoach = 
   const wi = whatIf(jump, sex, { height, topTen });
   const pickTake = wi?.items?.[0]?.take;
   els.pickTake = pickTake && name ? `${name}, ${pickTake}.` : null;
-  // the 1-11 m time is Freelap's when one is paired or typed over the video's (the what-if's own flag
-  // also says so for any clip without a runway, where the time is the video's)
-  const split0 = runup?.split ?? jump.split ?? null;
-  const byFreelap = jump.speed?.freelap > 0 || (split0 != null && !same(split0, jump.speed?.split1to11 ?? null));
-  els.card = { wi, jump, freelap: byFreelap };
+  els.card = { wi, jump };
   const phases = jump.phases ?? [];
   const firstFix = jump.coach?.fixes?.[0]?.phase;
   let sel = (editOn && phases.find(p => p.id === editSel)?.id) || (phases.find(p => p.id === firstFix)?.id ?? phases.find(p => p.id === 'plant')?.id ?? phases[0]?.id);
@@ -713,7 +705,7 @@ export function renderResult(els, jump, player, { noReplayNote, awaitingCoach = 
   els.score.innerHTML = headHtml(jump, s, runup);
   if (els.pic) els.pic.innerHTML = pictureSvg(jump, runup);
   els.tiles.innerHTML = tilesHtml(phases);
-  if (els.take) els.take.innerHTML = cardHtml(wi, jump, { coach: jump.coach, freelap: byFreelap });
+  if (els.take) els.take.innerHTML = cardHtml(wi, jump, { coach: jump.coach });
   if (els.strong) els.strong.innerHTML = strongHtml(jump.coach, awaitingCoach);
   if (els.confirm) els.confirm.innerHTML = runupHtml(jump.stepCount, runup, { open: !!els.confirm.querySelector('details')?.open });
   if (els.steps) els.steps.innerHTML = stepsHtml(jump);
@@ -726,8 +718,8 @@ export function renderResult(els, jump, player, { noReplayNote, awaitingCoach = 
   if (els.rhythm) els.rhythm.innerHTML = rhythm;
   if (els.timeline) { els.timeline.innerHTML = timelineHtml(jump); els.timeline.classList.toggle('hidden', !jump.timeline?.rows?.length); }
   setFold(els.rhythm ?? els.timeline, 'Rytmus rozbehu', jump.timeline?.rows?.length ? `${jump.timeline.rows.length} dotykov` : '', !!rhythm || !!jump.timeline?.rows?.length);
-  if (els.profile) { els.profile.innerHTML = profileHtml(jump.profile); syncProfileSteps(els.profile, jump); wireCharts(els.profile); setFold(els.profile, 'Profil ťažiska', '', !!els.profile.innerHTML); }
-  if (els.whatif) { els.whatif.innerHTML = whatIfHtml(wi, { name, freelap: byFreelap, rt }); setFold(els.whatif, 'O koľko ďalej', '', !!wi); }
+  if (els.profile) { els.profile.innerHTML = profileHtml(jump.profile, { lengths: profileLengths(jump) }); wireCharts(els.profile); setFold(els.profile, 'Profil ťažiska', '', !!els.profile.innerHTML); }
+  if (els.whatif) { els.whatif.innerHTML = whatIfHtml(wi, { name, rt }); setFold(els.whatif, 'O koľko ďalej', '', !!wi); }
   els.coach.innerHTML = awaitingCoach ? COACH_WAIT : coachHtml(jump.coach);
   setFold(els.coach, 'Rada trénera', awaitingCoach ? 'píše sa…' : jump.coach?.fixes?.[0]?.title ?? '', awaitingCoach || !!jump.coach);
   els.all.innerHTML = allNumbers(jump);

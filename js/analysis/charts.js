@@ -8,7 +8,12 @@ const G = 9.81;
 // toe-off, then the flight from the take-off speeds (dashed, a model), the planted toes on the
 // ground, the take-off line and the sand. Heights are to scale against the y axis; the ground
 // strip under the plot is the runway itself (the y axis does not start at zero).
-export function profileHtml(p) {
+// Each step under the strip carries its length: the screen's own length of that step when it has one
+// from the instants the body is over each toe (lengths, from view.js stepLen: the same number as the
+// step tables, so one step has one length on the screen, "≈" when its speed is the video's estimate),
+// else the runway's toe-to-toe distance between the marks. The marks stay where the runway put them.
+//   lengths: { third?, pen?: { v, est, instants } | null }, keyed by the id of the step's first toe.
+export function profileHtml(p, { lengths = null } = {}) {
   if (!p?.series?.length) return '';
   const W = 340, H = 228, L = 34, R = 10, T = 18, PH = 120, GY = T + PH + 10; // GY: ground strip top
   const model = [];
@@ -29,6 +34,7 @@ export function profileHtml(p) {
   const lbl = { third: '3.', pen: 'P', take: 'O' };
   const toes = p.toes.filter(t => Number.isFinite(t.x));
   const stepLen = toes.slice(0, -1).map((t, k) => ({ a: t, b: toes[k + 1], d: t.x - toes[k + 1].x }));
+  const caption = s => { const l = lengths?.[s.a.id]; return l?.instants ? `${l.est ? '≈ ' : ''}${num(l.v, 2)} m` : `${num(s.d, 2)} m`; };
   const to = p.series.at(-1);
   const svg = `<svg class="viz-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Profil ťažiska v posledných krokoch a v lete">
     ${grid.map(h => `<line class="viz-grid" x1="${L}" x2="${W - R}" y1="${sy(h).toFixed(1)}" y2="${sy(h).toFixed(1)}"/><text class="viz-tick" x="${L - 6}" y="${(sy(h) + 4).toFixed(1)}" text-anchor="end">${Math.round(h * 100)}</text>`).join('')}
@@ -43,7 +49,7 @@ export function profileHtml(p) {
     ${toes.map(t => t.com ? `<circle class="viz-dot" cx="${sx(t.com.x).toFixed(1)}" cy="${sy(t.com.h).toFixed(1)}" r="4"/>` : '').join('')}
     <circle class="viz-dot" cx="${sx(to.x).toFixed(1)}" cy="${sy(to.h).toFixed(1)}" r="4"/>
     ${toes.map(t => `<rect class="viz-foot" x="${(sx(t.x) - 7).toFixed(1)}" y="${GY + 1}" width="10" height="6" rx="3"/><text class="viz-label" x="${(sx(t.x) - 2).toFixed(1)}" y="${GY + 20}" text-anchor="middle">${lbl[t.id]}</text>`).join('')}
-    ${stepLen.map(s => `<path class="viz-bracket" d="M${(sx(s.a.x) - 2).toFixed(1)},${GY + 26}V${GY + 29}H${(sx(s.b.x) - 2).toFixed(1)}V${GY + 26}"/><text class="viz-tick" x="${((sx(s.a.x) + sx(s.b.x)) / 2 - 2).toFixed(1)}" y="${GY + 41}" text-anchor="middle">${num(s.d, 2)} m</text>`).join('')}
+    ${stepLen.map(s => `<path class="viz-bracket" d="M${(sx(s.a.x) - 2).toFixed(1)},${GY + 26}V${GY + 29}H${(sx(s.b.x) - 2).toFixed(1)}V${GY + 26}"/><text class="viz-tick" x="${((sx(s.a.x) + sx(s.b.x)) / 2 - 2).toFixed(1)}" y="${GY + 41}" text-anchor="middle">${caption(s)}</text>`).join('')}
     ${Number.isFinite(p.landX) && Number.isFinite(p.toeTO) ? (() => { const a = sx(p.toeTO), b = sx(p.landX); return `<rect class="viz-foot" x="${(b - 5).toFixed(1)}" y="${GY + 1}" width="10" height="6" rx="3"/>
       <path class="viz-bracket" d="M${(a - 2).toFixed(1)},${GY + 50}V${GY + 53}H${b.toFixed(1)}V${GY + 50}"/>
       <text class="viz-value" x="${((a + b) / 2).toFixed(1)}" y="${GY + 66}" text-anchor="middle">${num(p.jump, 2)} m od špičky po dopad</text>`; })() : ''}

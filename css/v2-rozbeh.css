@@ -1,0 +1,62 @@
+/* The run-up screen (js/rozbeh-view.js screenHtml) and the day's video sheet (js/recap-view.js) in the
+   0.51.0 look. Only what css/v2.css does not have; every selector sits under .v2. The run-up screen is
+   .v2.v2-rozbeh, the sheet's card .v2.v2-recap. */
+
+/* the state while it is on its way, and the video box before the player is in it */
+.v2-rozbeh .rb-state { margin-top: 18px; background: var(--soft); border-radius: 18px; padding: 12px 16px; }
+.v2-rozbeh .vid .sp-vbox.player:not(:has(.stage)):not(:has(video)) { border-radius: 26px; background: #111; min-height: 120px; display: grid; }
+.v2-rozbeh .vid .sp-vbox.player > .note { color: rgba(255, 255, 255, .7); font-size: 13px; place-self: center; padding: 40px 16px; margin: 0; }
+.v2-rozbeh header + .lane { margin-top: 14px; }
+.v2-rozbeh .lane svg text { font-family: inherit; font-variant-numeric: tabular-nums; }
+.v2-rozbeh .lane + .cue, .v2-rozbeh .lane + .fill { margin-top: 18px; }
+
+/* the blue card: two times side by side, a size down from the sprint's */
+.v2-rozbeh .cue .two .tg { font-size: 46px; letter-spacing: -1.8px; }
+
+/* the tiles: a degree sign sits close to its number */
+.v2-rozbeh .t b small { margin-left: 2px; }
+
+/* every step in pairs: seven columns at 375 px */
+.v2-rozbeh .gt.rb-pairs td { font-size: 14px; }
+.v2-rozbeh .gt.rb-pairs td.k { font-size: 15px; }
+.v2-rozbeh .gt.rb-pairs td:first-child, .v2-rozbeh .gt.rb-pairs th:first-child { width: 30px; }
+
+/* the stretches: eight columns, a size down; the 1-11 m line as a sum */
+.v2-rozbeh .gt.rb-st th { font-size: 10.5px; }
+.v2-rozbeh .gt.rb-st td { font-size: 13px; padding: 8px 0; }
+.v2-rozbeh .gt.rb-st td.k { font-size: 14.5px; }
+.v2-rozbeh .gt.rb-st td.gap, .v2-rozbeh .gt.rb-st th.gap { width: 10px; }
+.v2-rozbeh .gt.rb-st td:not(:first-child):not(.gap), .v2-rozbeh .gt.rb-st th:not(:first-child):not(.gap):not(.g) { padding-left: 7px; }
+.v2-rozbeh .gt.rb-st tr.rb-total td { border-top: 1.5px solid var(--text); color: var(--text); font-weight: 700; }
+
+/* the target: now against target, a label column */
+.v2-rozbeh .gt.rb-tg { margin-top: 14px; }
+.v2-rozbeh .gt.rb-tg td:first-child { color: var(--text); font-size: 14px; }
+.v2-rozbeh .gt.rb-tg td:first-child small { color: var(--muted); font-size: 11.5px; margin-left: 4px; }
+.v2-rozbeh .gt.rb-tg td.k { color: var(--blue); }
+.v2-rozbeh .fold-in .cap { margin-top: 2px; }
+.v2-rozbeh .fold-in .say { margin-top: 10px; }
+.v2-rozbeh .fold-in .seg { margin-bottom: 4px; }
+
+/* Claude's comment */
+.v2-rozbeh .rb-coach { margin: 0 0 8px; font-size: 14.5px; line-height: 1.45; }
+
+/* the Freelap times as typed */
+.v2-rozbeh .rb-legs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.v2-rozbeh .rb-legs .lbl { display: block; margin: 0 0 6px; }
+.v2-rozbeh .rb-in { width: 100%; box-sizing: border-box; border: 0; border-radius: 12px; background: var(--soft); padding: 10px 12px; font: inherit; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); }
+.v2-rozbeh .fill .rb-in { background: #fff; }
+.v2-rozbeh .rb-form .note { font-size: 13px; color: var(--muted); margin: 8px 0 10px; }
+.v2-rozbeh .rb-form .btn { width: 100%; min-height: 46px; border: 0; border-radius: 14px; background: var(--text); color: #fff; font-size: 15px; font-weight: 700; }
+.v2-rozbeh .fill .rb-form { margin-top: 12px; }
+
+/* ---- the day's video (recap-view.js) ---- */
+.v2.v2-recap { padding-top: 18px; }
+.v2-recap header .kick { margin-top: 0; }
+.v2-recap .recap-stage { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; margin: 18px 0 0; background: var(--soft); border-radius: 18px; padding: 14px 16px; }
+.v2-recap .recap-stage .spin { border-color: var(--line); border-top-color: var(--blue); }
+.v2-recap .vid { margin-top: 16px; }
+.v2-recap .recap-video { border-radius: 26px; margin: 0; max-height: 64vh; }
+.v2-recap .info { margin-top: 18px; }
+.v2-recap .acts { margin-top: 16px; }
+.v2-recap .acts .btn.primary { background: var(--blue); color: #fff; }

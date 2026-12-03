@@ -24,7 +24,9 @@ const ACCEL = { shinAhead: 3, trunkUp: 25 };
 export const SPRINT_CUES = {
   push: { phase: 'accel', cue: 'tlač zem dozadu', why: 'V akcelerácii rozhoduje smer sily: kto ju dá do zeme viac dozadu, ten zrýchľuje (Morin). Holeň naklonená dopredu a chodidlo pod telom alebo za ním to umožní, chodidlo pred kolenom brzdí. Platí len pre rozbeh z miesta, nie pre maximálnu rýchlosť.' },
   plane: { phase: 'transition', cue: 'ako lietadlo pri vzlete', why: 'Z predklonu sa telo dvíha postupne, krok po kroku, a vzpriamené je až okolo 20–30 m. Kto sa vzpriami hneď, prestane tlačiť dozadu skôr, ako dosiahne rýchlosť. Lietadlo nestúpa kolmo, ale stále rovnomerne.' },
-  bag: { phase: 'maxv', cue: 'udri zem ako ťažké vrece', why: 'Pri maximálnej rýchlosti ide sila do zeme takmer celá zvislo, 4–5-násobok telesnej hmotnosti za 0,08–0,10 s (Weyand 2000; doc 48). Dlhší krok príde z väčšieho úderu dole, nie z naťahovania nohy dopredu, a frekvencia z neho vyplynie sama. Ťažké vrece nikto neudiera mäkkým členkom (McMillan); počuť to na zvuku dopadu.' },
+  // the image is his own (2026-11-14: „ťažká taška“ rejected, „tvrdá pružina“ instead); „udri zem ako ťažké
+  // vrece“ was the same kind of heavy image and went on 2026-12-03. The key stays `bag` for the callers.
+  bag: { phase: 'maxv', cue: 'tvrdá pružina', why: 'Pri maximálnej rýchlosti ide sila do zeme takmer celá zvislo, 4–5-násobok telesnej hmotnosti za 0,08–0,10 s (Weyand 2000; doc 48). Dlhší krok príde z väčšieho tlaku dole pod telo a frekvencia z neho vyplynie sama. Tvrdá pružina sa pri dopade stlačí len málo a hneď vystrelí; počuť to na krátkom, ostrom zvuku dopadu.' },
   hot: { phase: 'maxv', cue: 'bež po horúcom piesku', why: 'Kratší dotyk pri tej istej sile je rýchlejší krok: tuhá noha vráti energiu, mäkká ju stratí. Obraz horúceho piesku skráti dotyk bez toho, aby si myslel na členok.' },
   under: { phase: 'maxv', cue: 'stlač zem pod seba', why: 'Chodidlo ďaleko pred bokmi brzdí každý krok. Pri vzpriamenom behu ide tlak dole, pod telo; dopad bližšie pod bokmi znamená menej brzdenia a kratší kontakt.' },
   spring: { phase: 'maxv', cue: 'tvrdá pružina', why: 'Tuhá noha pri dopade skráti kontakt a vráti viac energie do ďalšieho kroku. Pružina je obraz pre celé telo, nie pre jeden kĺb.' },
@@ -72,13 +74,13 @@ export function sprintAdvice(a, { others = [], bestFirst10 = null, at = null } =
     if (S.time - F.time >= 0.02) {
       const foot = lS?.aheadCm != null && lF?.aheadCm != null && lS.aheadCm - lF.aheadCm >= 5 ? `, chodidlo dopadá ${cm(lS.aheadCm)} pred bokmi (v ${ord(fast)} desiatke ${cm(lF.aheadCm)})` : '';
       if (S.stepLength < F.stepLength - 0.04 && S.freq > F.freq) {
-        fix = { ...SPRINT_CUES.bag, title: `Rovnako silný úder do zeme aj v ${ord(slow)} desiatke`,
+        fix = { ...SPRINT_CUES.bag, title: `Rovnako silný tlak do zeme aj v ${ord(slow)} desiatke`,
           looks: `V ${ord(slow)} desiatke nohy točia rýchlejšie (${n2(S.freq)} kroku/s) a krok je kratší (${n2(S.stepLength)} m)${foot}.`,
-          should: `Ako v ${ord(fast)} desiatke: krok ${n2(F.stepLength)} m z úderu dole do zeme${foot ? ' pod bokmi' : ''}, nie z naťahovania nohy dopredu. Nohy pôsobia pokojnejšie a rýchlosť je vyššia.` };
+          should: `Ako v ${ord(fast)} desiatke: krok ${n2(F.stepLength)} m z pružného tlaku dole do zeme${foot ? ' pod bokmi' : ''}. Nohy pôsobia pokojnejšie a rýchlosť je vyššia.` };
       } else if (cS != null && cF != null && cS - cF >= 0.008) {
         fix = { ...SPRINT_CUES.hot, title: `Kratší dotyk aj v ${ord(slow)} desiatke`,
           looks: `V ${ord(slow)} desiatke je chodidlo na zemi dlhšie: ${n3(cS)} s oproti ${n3(cF)} s${foot}.`,
-          should: `Krátky, tuhý dotyk ako v ${ord(fast)} desiatke: zem len odraziť, nie na nej stáť.` };
+          should: `Krátky, tuhý dotyk ako v ${ord(fast)} desiatke: zem len pružne odraziť.` };
       } else if (foot) {
         fix = { ...SPRINT_CUES.under, title: `Dopad bližšie pod boky aj v ${ord(slow)} desiatke`,
           looks: `V ${ord(slow)} desiatke ${foot.slice(2)}.`,
@@ -86,7 +88,7 @@ export function sprintAdvice(a, { others = [], bestFirst10 = null, at = null } =
       } else if (S.stepLength < F.stepLength - 0.04) {
         fix = { ...SPRINT_CUES.bag, title: `Dlhý krok aj v ${ord(slow)} desiatke`,
           looks: `V ${ord(slow)} desiatke je krok kratší (${n2(S.stepLength)} m oproti ${n2(F.stepLength)} m) pri podobnej frekvencii.`,
-          should: `Krok ${n2(F.stepLength)} m ako v ${ord(fast)} desiatke: každý dotyk udrie zem naplno dole, krok sa predĺži sám.` };
+          should: `Krok ${n2(F.stepLength)} m ako v ${ord(fast)} desiatke: každý dotyk tlačí zem naplno dole, krok sa predĺži sám.` };
       }
     }
   }
@@ -183,6 +185,11 @@ const r2 = x => +Number(x).toFixed(2);
 // a sentence's end: a date already ends in a full stop ("22. 11.")
 const dot = t => (t.endsWith('.') ? t : `${t}.`);
 export const WHATIF = { minSteps: 4, gain: 0.01 };
+
+// What a run's card may draw on: his runs up to and including the run on screen (2026-12-03: a run of
+// 15 Nov cited "2,23 m from 22 Nov"). at: the run on screen's time (none: everything, as for the jump's
+// top-speed ten); timeOf: an item's time. An item with no time stays in: it cannot be placed.
+export const upTo = (items, at, timeOf = x => x?.at) => (Number.isFinite(at) ? items.filter(x => { const t = timeOf(x); return !Number.isFinite(t) || t <= at; }) : items);
 
 // a: this run. tens: [{ time, stepLength, freq, steps, at }] his OTHER analysed 10s of the same kind;
 // pbTen: { time, at } his fastest Freelap 10 m of that kind, pbLap: his best over the same metres (both

@@ -15,10 +15,8 @@
 // - the speed target is HIS top speed (the caller's `topTen`, his top-speed ten in seconds) times the
 //   share a run-up of that many steps reaches (runup.js, Béres 2014), not the finalists' norm and
 //   not his acceleration splits; never a "from a full run-up" figure;
-// - no ceiling: a value inside a finalists' band is not "nothing left". Each lever aims at the next
-//   mark of the finalists' band above his value (weak edge, middle, strong edge; COEF.marks), and a
-//   mark nearer than the reading error counts as reached (COEF.reach). Only past the strong edge
-//   does a lever have nothing to add;
+// - no ceiling: a value inside a finalists' band is not "nothing left", and neither is one past it
+//   (the target rule below, COEF.step);
 // - a step count the video could not confirm (start out of view) is used as counted, as the working
 //   assumption, and the card says so (runup.js workingSteps).
 // Coefficients and their sources: vault "Jump Video Analyzer - speed and distance research",
@@ -61,15 +59,53 @@ export const COEF = {
   toHeightLo: 0.62,
   // a higher CoM from extending at the same lean also starts 1.0-1.9 cm further forward
   comForward: [0, 0.019],
-  // The marks of a finalists' band a lever aims at, as shares of the band from its weak edge: the
-  // weak edge, the middle, the strong edge. The bands are the finalists' min-max (metrics.js), so
-  // the middle is derived from the two published edges, not a figure of its own.
-  marks: [[0, 'edge'], [0.5, 'mid'], [1, 'top']],
-  // A mark nearer than the reading error counts as reached, so a lever never aims at a gap the video
-  // cannot see. Vertical speed 0.1 m/s (jump.js withGround: the flight time is good to a frame or
-  // two and 0.1 m of landing height is about 1 degree, 0.14 m/s); landing reach 0.05 m and approach
-  // speed 0.1 m/s (coach.js: the margins under which those two are no fault).
-  reach: { vy: 0.1, landing: 0.05, speed: 0.1 },
+  // THE TARGET RULE, all three levers (2026-12-03, second pass). Until then a lever aimed at the
+  // next mark of the finalists' band (weak edge, middle, strong edge) unless that mark was nearer
+  // than the reading error, so a hair's difference in the reading moved the gain several-fold:
+  // vertical speed 2.99 -> 3.10 m/s was about +7 cm, 3.05 -> 3.65 (the edge "reached", so the
+  // middle) about +50 cm; landing reach 0.49 -> 0.55 m +6 cm, 0.51 -> 0.65 m +14 cm.
+  //
+  //   target = max(anchor, value + step)
+  //
+  //   anchor: the weak edge of the finalists' band (metrics.js NORMS; for the run-up speed moved to
+  //     the run-up's step count), or for the speed his own top speed scaled to the run-up (topTen,
+  //     runup.js speedFraction) when the caller has it;
+  //   step: one standard deviation of the finalists, for that sex (below, with its source).
+  //
+  // So a jumper below the anchor by more than a step aims at the anchor, everyone else at his own
+  // value plus one finalists' spread. Why this holds the four conditions:
+  //   (a) the gain is continuous in the reading: it is max(anchor - value, step) in the lever's units,
+  //       so a reading that moves by d changes it by at most d, and since every step is at least the
+  //       reading's own scatter (COEF.scatter) a change within that scatter at most doubles it, and
+  //       only right at the anchor; everywhere else the change is far smaller;
+  //   (b) never a trivial gain: at least one finalists' spread (on IMG_4677: speed +6-8 cm, take-off
+  //       upward +15-20, landing +9), never the +1 cm he read as underrating;
+  //   (c) every target is a sourced number (a finalists' edge or his own top speed) or his own
+  //       reading plus a sourced spread; nothing in it is a figure of ours;
+  //   (d) no ceiling: past the strong edge, or past his own top speed, the next step is still there.
+  // The finalists' spread, not their band width or a share of it: a band's edges are its two most
+  // extreme jumpers, the spread is how far apart finalists typically are.
+  step: {
+    // vertical take-off speed, every finalist with a published value (pooled, sample SD):
+    // men n = 34, WA 2017 Table 7 (n = 11, 3.51-4.13), WA 2018 Table 6 (n = 15, 3.22-4.20), Berlin
+    // 2009 p. 3 (n = 8, 3.14-4.23): mean 3.67, SD 0.29. Women n = 30, WA 2017 (n = 11, 2.51-3.46),
+    // WA 2018 (n = 11, 2.31-3.68), Berlin 2009 p. 12 (n = 8, 2.64-3.42): mean 3.13, SD 0.32.
+    vy: { m: 0.29, f: 0.32 },
+    // landing reach, heel ahead of the centre of mass at first sand contact: WA 2018 Fig. 8 / Fig. 10
+    // per finalist, men n = 14: 0.674 ± 0.091 m, women n = 13: 0.589 ± 0.085 m (the reports' own
+    // means 0.67 and 0.59). Rounded to 0.09 both.
+    landing: { m: 0.09, f: 0.09 },
+    // run-up speed, Berlin 2009 last stride (the source of the speedApproach band, metrics.js): men
+    // n = 8, 10.40 ± 0.18 m/s; women n = 8, 9.33 ± 0.19. Times the run-up's share (speedFraction),
+    // as the band is.
+    speed: { m: 0.18, f: 0.19 },
+  },
+  // The reading's own scatter: the range between server readings of one clip (stored replays, audit
+  // 2026-12-03, tests/real/_work/wi2/scatter.mjs): vertical speed 33 clips, median 0.02, 75th
+  // percentile 0.07, 90th 0.29 m/s (the 90th is clips whose contacts were read wrong); landing reach
+  // 13 clips, median 0.00, 90th 0.04, max 0.085 m; run-up speed 35 clips, median 0.02, 75th 0.05,
+  // 90th 0.12 m/s. Every step above is at least these (the guard in the tests).
+  scatter: { vy: 0.1, landing: 0.05, speed: 0.1 },
   // a flying ten in seconds a person can run (a guard on the caller's value, not a norm)
   topTen: [0.8, 1.6],
   // TAKE-OFF UPWARD. The target is a finalist's vertical speed, at the price finalists pay for it in
@@ -127,12 +163,12 @@ const mid = b => (b ? (b[0] + b[1]) / 2 : -Infinity);
 const fx = (n, d) => Number(n).toFixed(d).replace('.', ',').replace('-', '−');
 const sgn = (n, d) => `${n > 0 ? '+' : ''}${fx(n, d)}`;
 
-// The next mark of a finalists' band above a value (COEF.marks, COEF.reach); null past the strong edge.
-function nextMark(v, [lo, hi], reach) {
-  for (const [p, id] of COEF.marks) { const x = lo + p * (hi - lo); if (x - v > reach) return { id, value: x }; }
-  return null;
+// The target of a lever (the rule at COEF.step): the anchor when it is more than a step above the
+// value, else the value plus one finalists' spread. id: the anchor's own id, or 'step'.
+function aim(v, anchor, step, anchorId = 'edge') {
+  return Number.isFinite(anchor) && anchor - v >= step ? { id: anchorId, value: anchor } : { id: 'step', value: v + step };
 }
-const MARK = { edge: 'dolný okraj finalistov', mid: 'stred finalistov', top: 'horný okraj finalistov' };
+const MARK = { edge: 'dolný okraj finalistov', step: 'o toľko viac, o koľko sa medzi sebou líšia finalisti' };
 // Each lever's fault in coach.js (its title, take and picture) and its cue when this jump has no
 // fault of that kind to take the cue from: the same three, on the approved list (coach.js FAULTS).
 const LEVER = {
@@ -150,7 +186,7 @@ const LEVER = {
 //   be put in cm.
 // levers: always three, in this order: speed, takeoff, landing:
 //   { id, title, label, now, target, unit, time?: { now, target, typed }, total: [lo, hi] | null,
-//     mark?: 'own' | 'edge' | 'mid' | 'top', markText?, with?: [{ label, now, target, unit }],
+//     mark?: 'own' | 'edge' | 'step' (COEF.step), markText?, with?: [{ label, now, target, unit }],
 //     note?, item: the id of its entry in items | null, pick: boolean }
 //   now / target null when not measured / nothing to aim at; total in metres.
 // together: always null since 2026-12-03 (no single "what is possible" figure); the field stays for
@@ -195,27 +231,29 @@ export function whatIf(jump, sex = 'male', { height = null, topTen = null } = {}
     // the 1-11 m speed when there is one, else the last stride (Berlin 2009: the two agree to 0.2 %)
     const m = seen('speedApproach') ?? seen('speedLast');
     if (!m || m.unit !== 'm/s' || !(m.value > 0)) return { lever: { ...L, note: 'Rýchlosť rozbehu sa z tohto videa nezmerala.' } };
-    // Shown as the Freelap 1-11 m time (Stanley): the speed is 10 / that time. Only a typed time is
-    // Freelap; the cones in the video read IMG_4677 at 1.07 s where the chip said 1.10.
-    const typed = fl.ground ? fl.ground.approachFrom === 'freelap' : Number.isFinite(fl.approach);
+    // Shown as the Freelap 1-11 m time (Stanley): the speed is 10 / that time. `typed` says the time
+    // is Freelap's (typed, or paired from the chip), not the video's: jump.js sets approachFrom
+    // 'freelap' exactly when analyzeJump got a Freelap split, with or without a runway in the clip
+    // (app.js hands it only a time that differs from the video's own). Until 2026-12-03 a clip
+    // without a runway counted any video time as Freelap's, and view.js worked around it.
+    const typed = fl.approachFrom === 'freelap';
     L.now = m.value; L.label = m.key === 'speedApproach' ? 'Rozbeh 1–11 m' : m.label; L.time = { now: 10 / m.value, target: null, typed };
     if (!ws.steps) return { lever: { ...L, note: 'Potvrď počet krokov rozbehu, cieľ rýchlosti sa počíta z neho.' } };
     const own = topTen > COEF.topTen[0] && topTen < COEF.topTen[1], share = speedFraction(ws.steps);
-    let target, mark;
-    if (own) { target = (10 / topTen) * share; mark = 'own'; }
-    else {
-      // no top speed from the caller: the finalists' band for this run-up (already moved to the steps)
-      const nm = nextMark(m.value, m.norm, COEF.reach.speed);
-      if (!nm) return { lever: { ...L, mark: 'top', note: `Rýchlosť na hornom okraji finalistov z ${ws.steps} krokov.` } };
-      target = nm.value; mark = nm.id;
-    }
-    const markText = own ? `tvoja top rýchlosť z ${ws.steps} krokov` : `${MARK[mark]} z ${ws.steps} krokov`;
+    // the anchor: his top speed for this run-up, else the finalists' weak edge for it (already moved
+    // to the steps); the step: the finalists' spread at this run-up's share (COEF.step)
+    const step = COEF.step.speed[g2] * share;
+    const nm = aim(m.value, own ? (10 / topTen) * share : m.norm?.[0], step, own ? 'own' : 'edge');
+    const target = nm.value, mark = nm.id;
+    const markText = mark === 'own' ? `tvoja top rýchlosť z ${ws.steps} krokov` : mark === 'edge' ? `${MARK.edge} z ${ws.steps} krokov` : MARK.step;
     Object.assign(L, { target, mark, markText }); L.time.target = 10 / target;
     const miss = target - m.value;
-    if (!(miss > 0.005)) return { lever: { ...L, note: `Z ${ws.steps} krokov už bežíš na úrovni svojej top rýchlosti.` } };
     const it = blank('speedLow', m, { target, cue: cueOf('speedLow') ?? LEVER.speed.cue }), E = effOf(it);
     it.freelap = { now: 10 / m.value, target: 10 / target, typed };
-    it.note = [own ? `Cieľ: tvoja top rýchlosť (desiatka ≈ ${fx(topTen, 2)} s) a ${fx(share * 100, 1)} % z nej, čo dá rozbeh z ${ws.steps} krokov.` : `Cieľ: ${markText}.`, stepNote, jumped ? null : noJump].filter(Boolean).join(' ');
+    const why = mark === 'own' ? `Cieľ: tvoja top rýchlosť (desiatka ≈ ${fx(topTen, 2)} s) a ${fx(share * 100, 1)} % z nej, čo dá rozbeh z ${ws.steps} krokov.`
+      : mark === 'edge' ? `Cieľ: ${markText}.`
+      : `${own ? `Z ${ws.steps} krokov už bežíš na úrovni svojej top rýchlosti (desiatka ≈ ${fx(topTen, 2)} s). ` : ''}Cieľ: +${fx(step, 2)} m/s, o toľko sa medzi sebou líšia finalisti.`;
+    it.note = [why, stepNote, jumped ? null : noJump].filter(Boolean).join(' ');
     if (physics) {
       const dvx = band(t => t * miss, COEF.transfer);
       E('Vodorovná rýchlosť pri odraze', `${sgn(mid(dvx), 2)} m/s`, dvx.map(v => v * T));
@@ -249,8 +287,7 @@ export function whatIf(jump, sex = 'male', { height = null, topTen = null } = {}
     if (!m) return { lever: { ...L, note: 'Zvislá rýchlosť sa z tohto videa nezmerala.' } };
     L.now = m.value;
     if (!jumped) return { lever: { ...L, note: 'Prebeh bez doskoku: odraz nahor sa tu nehodnotí.' } };
-    const nm = nextMark(m.value, m.norm, COEF.reach.vy);
-    if (!nm) return { lever: { ...L, mark: 'top', note: 'Zvislá rýchlosť na hornom okraji finalistov.' } };
+    const step = COEF.step.vy[g2], nm = aim(m.value, m.norm?.[0], step);
     Object.assign(L, { target: nm.value, mark: nm.id, markText: MARK[nm.id] });
     if (!physics) return { lever: { ...L, note: 'Centimetre sa z tohto videa nedajú vyčísliť.' } };
     // the price in horizontal speed (COEF.vxPerVy), at this run-up's share
@@ -269,7 +306,7 @@ export function whatIf(jump, sex = 'male', { height = null, topTen = null } = {}
     it.basis = 'fyzika';
     // what the same take-off at a steeper angle alone would give (Linthorne's curve, see above)
     const alone = bestAngle(vx, vy, drop, h), aloneCm = alone ? Math.round(alone.gain * 100) : 0;
-    it.note = `Cieľ: ${MARK[nm.id]}, ${fx(vy1, 2)} m/s. Vodorovná rýchlosť klesne o toľko, koľko za zvislú platia finalisti. `
+    it.note = `Cieľ: ${nm.id === 'step' ? `+${fx(step, 2)} m/s (o toľko sa medzi sebou líšia finalisti),` : `${MARK.edge},`} ${fx(vy1, 2)} m/s. Vodorovná rýchlosť klesne o toľko, koľko za zvislú platia finalisti. `
       + (aloneCm >= 1 ? `Samotný strmší uhol z toho istého odrazu dá +${aloneCm} cm, zisk je vo zvislej rýchlosti.` : 'Samotný strmší uhol z toho istého odrazu nepridá nič, zisk je vo zvislej rýchlosti.');
     close(it);
     // his loss on the board, shown when measured: now and with the price paid
@@ -289,17 +326,26 @@ export function whatIf(jump, sex = 'male', { height = null, topTen = null } = {}
   // Distance = take-off distance + vx x flight + landing reach, so a centimetre of reach is a
   // centimetre of distance with the flight as it was. Reaching further also meets the sand a little
   // later and lower, which adds; that is not counted.
+  // Which source (checked 2026-12-03 in the two reports): the app's reach (ground.js, flight.js) is
+  // the horizontal distance from the centre of mass forward to the heel (or ankle, the nearer one) on
+  // the sand at the first sand contact. WA 2018 defines its "landing distance" as exactly that ("the
+  // distance from the athlete's heel to the centre of mass at the first contact in the pit"), men
+  // 0.44-0.79 (0.674 ± 0.091, n = 14), women 0.46-0.72 (0.589 ± 0.085, n = 13); the band in metrics.js
+  // (men 0.55-0.75, women 0.50-0.70) is built on it. Berlin 2009 lists a "landing distance" too (men
+  // 0.36-0.70, mean 0.52; women 0.44-0.53) but never defines it, and it sits about 0.15 m lower than
+  // WA 2018 for the same kind of jumper (Mokoena 0.55 in 2009, 0.72 in 2018) with a "loss by landing"
+  // of 0.00 for every man, so it cannot be shown to be the same quantity and is not used. The band
+  // and the step stay WA 2018's.
   const landing = (() => {
     const L = { id: 'landing', title: FAULT_INFO.landing?.title ?? 'Dlhší doskok', label: NORMS.landingReach.label, now: null, target: null, unit: 'm', total: null, item: null };
     const m = seen('landingReach');
     if (!m) return { lever: { ...L, note: jumped ? 'Dosah pri dopade sa z tohto videa nezmeral.' : 'Prebeh bez doskoku.' } };
     L.now = m.value;
-    const nm = nextMark(m.value, m.norm, COEF.reach.landing);
-    if (!nm) return { lever: { ...L, mark: 'top', note: 'Dosah pri dopade na hornom okraji finalistov.' } };
+    const step = COEF.step.landing[g2], nm = aim(m.value, m.norm?.[0], step);
     const miss = nm.value - m.value;
     const it = blank('landing', m, { target: nm.value, cue: cueOf('landing') ?? LEVER.landing.cue });
     effOf(it)('Dosah nôh pri doskoku', `+${fx(miss * 100, 0)} cm`, [miss, miss]);
-    it.basis = 'fyzika'; it.note = `Cieľ: ${MARK[nm.id]}.`;
+    it.basis = 'fyzika'; it.note = nm.id === 'step' ? `Cieľ: +${fx(step * 100, 0)} cm, o toľko sa medzi sebou líšia finalisti (MS 2018: ${g2 === 'f' ? '0,59' : '0,67'} ± 0,09 m).` : `Cieľ: ${MARK.edge}.`;
     close(it);
     return { item: it, lever: { ...L, target: nm.value, mark: nm.id, markText: MARK[nm.id], total: it.total, item: it.id } };
   })();

@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { fromWire } from '../js/cloud.js';
-import { rozbehNumbers, fiveFromMarks, targetPlan, targetOptions, targetCard } from '../js/rozbeh-view.js';
+import { rozbehNumbers, fiveFromMarks, targetPlan, targetOptions, targetCard, initRozbeh, splitsOf } from '../js/rozbeh-view.js';
 
 const R = new URL('./real/rb21/', import.meta.url);
 const WHO = { 5151: 'stanley', 5152: 'miska', 5153: 'stanley', 5154: 'miska', 5155: 'stanley', 5156: 'miska', 5157: 'stanley', 5158: 'miska' };
@@ -122,4 +122,57 @@ test('board contact of the run-ups across the hall within 1.5 frames of the hand
   const err = Object.keys(HAND_BOARD).map(id => nums(id).take.contact - HAND_BOARD[id]);
   assert.ok(err.every(e => Math.abs(e) <= 0.014), err.map(e => Math.round(e * 1000)).join(' '));
   assert.ok(err.reduce((a, e) => a + Math.abs(e), 0) / err.length <= 0.01);
+});
+
+// The run-up's steps measured the sprint's way (steplen.js through rozbehNumbers, 0.51.x): with the two
+// Freelap stretches every step in them has a length, their mean speed is Freelap's, the rest of the
+// reading does not move, and left against right (steps named from the right take-off back, the last two
+// left out) reads Miška's small difference. Measured 3 Dec: Miška −12.7 / −4.4 / −5.2 / −9.3 cm;
+// Stanley −12.6 (5153), −22.4 (5157) and +21.8 cm on 5155, the one clip whose pose names the board foot left.
+const gatesOf = id => ({ legs: [{ from: 21, to: 11, s: FL[id][0] }, { from: 11, to: 1, s: FL[id][1] }], sideLam: WHO[id] === 'miska' ? 0.2 : 0.45 });
+test('run-up step lengths on the Freelap stretches across the hall', { skip: !have }, () => {
+  const lr = {};
+  for (const id of Object.keys(FL)) {
+    const r = fromWire(JSON.parse(readFileSync(new URL(`IMG_${id}.json`, R))).result), m = WHO[id] === 'miska';
+    const a = rozbehNumbers(r, m ? 'female' : 'male', m ? 171 : 186), b = rozbehNumbers(r, m ? 'female' : 'male', m ? 171 : 186, gatesOf(id));
+    assert.deepEqual([b.frames, b.take, b.steps.length], [a.frames, a.take, a.steps.length], `${id} reading moved`);
+    assert.equal(b.runup.ref, 'freelap2', `${id} ref`);
+    const S = b.runup.steps.filter(s => s.len != null);
+    assert.ok(S.length >= 7, `${id} ${S.length} lengths`);
+    assert.ok(S.every(s => s.len > 1.85 && s.len < 2.6 || s.n === 1), `${id} lengths ${S.map(s => s.len)}`);
+    const v = S.reduce((x, s) => x + s.v, 0) / S.length, fl = 20 / (FL[id][0] + FL[id][1]);
+    assert.ok(Math.abs(v - fl) < 0.05, `${id} mean speed ${v} against Freelap ${fl}`);
+    const T = S.filter(s => s.n >= 3 && s.by === 'mid'), side = f => { const q = T.filter(s => (s.n % 2 ? 'l' : 'r') === f).map(s => s.len); return q.reduce((x, y) => x + y, 0) / q.length; };
+    lr[id] = side('l') - side('r');
+  }
+  for (const id of ['5154', '5156']) assert.ok(lr[id] < 0 && lr[id] > -0.08, `Miška ${id} ${lr[id]}`);
+  for (const id of ['5153', '5157']) assert.ok(lr[id] < -0.08, `Stanley ${id} ${lr[id]}`);
+});
+
+// The screen itself (initRozbeh, 0.51.x look) on IMG_5155 with its Freelap run: drawn without a browser
+// (a stand-in root and storage); the step lengths come in once the view has read the stored pose again.
+test('run-up screen: head, lane, target, tiles, sides, every step in pairs, folds; lengths after the re-read', { skip: !have }, async () => {
+  const mem = new Map(), was = globalThis.localStorage;
+  globalThis.localStorage = { getItem: k => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k) };
+  try {
+    const pose = fromWire(JSON.parse(readFileSync(new URL('IMG_5155.json', R))).result), n = rozbehNumbers(pose, 'male', 186);
+    const run = { key: 'fl:5155', who: 'stanley', type: 'rozbeh', legs: FL[5155], steps: 18, at: 1 };
+    mem.set('jump.rozbeh', JSON.stringify([{ id: 'rb5155', at: 1, recordedAt: 1, who: 'stanley', pending: false, error: null, hasClip: false, hasPose: true, algo: 11, runKey: run.key, ...n }]));
+    const root = { innerHTML: '', addEventListener() {}, querySelector: () => null, isConnected: true };
+    const split = r => splitsOf(r.legs)?.s1_11;
+    const view = initRozbeh({ root, athletes: { stanley: { name: 'Stanley', sex: 'male', height: 186, sideLam: 0.45 }, miska: { name: 'Miška', sex: 'female', height: 171, sideLam: 0.2 } },
+      freelap: { runs: () => [run] }, getAthlete: () => ({ id: 'stanley' }), loadPose: async () => pose, loadClip: async () => null,
+      legsOf: r => ({ legs: [{ from: 21, to: 11, s: r.legs[0] }, { from: 11, to: 1, s: split(r) }], split: split(r) }) });
+    view.open('rb5155');
+    const before = root.innerHTML;
+    assert.match(before, /class="v2 v2-rozbeh"/); assert.match(before, /1,05<small>s<\/small>/); assert.match(before, /Cieľ z tohto rozbehu/);
+    assert.match(before, /Každý krok/); assert.match(before, /class="gt rb-pairs"/); assert.match(before, /Ľavá a pravá/); assert.match(before, /data-fold="rb-target"/);
+    assert.match(before, /≈2,/);   // before the re-read: the stretch speed x step time, marked
+    for (let i = 0; i < 50 && !JSON.parse(mem.get('jump.rozbeh'))[0].runupSig; i++) await new Promise(r => setTimeout(r, 20));
+    const rec = JSON.parse(mem.get('jump.rozbeh'))[0];
+    assert.equal(rec.runup?.ref, 'freelap2');
+    assert.match(root.innerHTML, /aria-label="Posledných 21 m: úseky Freelapu a kroky"/);
+    assert.match(root.innerHTML, /<td class="k">2,05<\/td>/);   // a measured length, no "≈"
+    assert.match(root.innerHTML, /krok ±4 cm/);
+  } finally { globalThis.localStorage = was; }
 });

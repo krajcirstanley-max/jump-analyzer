@@ -15,7 +15,7 @@ test('shorter steps at a quicker rate in the slower 10 at top speed: hit down, n
   assert.equal(SPRINT_CUES.bag.phase, 'maxv');
   assert.ok(!/dozadu/.test(adv.fix.should), 'no push-back at top speed: the force there is vertical');
   assert.match(adv.fix.looks, /2\. desiatke nohy točia rýchlejšie \(4,62 kroku\/s\) a krok je kratší \(2,08 m\), chodidlo dopadá 39 cm pred bokmi \(v 1\. desiatke 31 cm\)/);
-  assert.match(adv.fix.should, /Ako v 1\. desiatke: krok 2,25 m z úderu dole do zeme pod bokmi/);
+  assert.match(adv.fix.should, /Ako v 1\. desiatke: krok 2,25 m z pružného tlaku dole do zeme pod bokmi\./);
   assert.match(adv.take, /Letmých 20 m za 2,05 s/);
   assert.ok(!/vysoké koleno|toč nohami/.test(JSON.stringify(adv)), 'no joint cues');
 });
@@ -246,4 +246,46 @@ test('the strong point against the same kind of run on the same day', () => {
   const others = [{ kind: 'fly', at: T1316, contact: 0.108 }, { kind: 'fly', at: T1324, contact: 0.109 }, { kind: 'fly', at: T2240, contact: 0.1 }, { kind: 'accel', at: day(29, 14, 0), contact: 0.09 }];
   assert.equal(sprintAdvice(a, { others, at: T1336 }).strength, 'Na zemi 0,104 s, ostatné letmé v ten deň 0,108–0,109 s.');
   assert.doesNotMatch(sprintAdvice(a, { others: others.slice(0, 1), at: T1336 }).strength ?? '', /v ten deň/, 'one other run is no comparison');
+});
+
+test('cues stay positive: no heavy-bag image (2026-12-03), never "float", the top-speed hit is the hard spring', () => {
+  for (const c of Object.values(SPRINT_CUES)) {
+    assert.doesNotMatch(c.cue + c.why, /vrece|taška|float/i, c.cue);
+    assert.ok(c.cue.split(' ').length <= 5, `short: ${c.cue}`);
+  }
+  assert.equal(SPRINT_CUES.bag.cue, 'tvrdá pružina');
+  const a = fly([leg(1.01, 2.25, 4.39), leg(1.04, 2.08, 4.62)]);
+  assert.doesNotMatch(JSON.stringify(sprintAdvice(a).fix), /vrece|nie z naťahovania|nie na nej stáť/);
+});
+
+// ----- the card's pool: only runs up to the one on screen (2026-12-03) -----
+import { upTo } from '../js/analysis/sprint-advice.js';
+test('an old run\'s card never cites a later date; the newest run\'s card is unchanged', () => {
+  const all = [...TENS.n22, ...TENS.r1316, ...TENS.r1324, ...TENS.r1344];
+  // the 13:36 run: the 13:44 run (later) drops out, and the card is the same as with it (it gave nothing)
+  const now = flyWhatIf(RUN1336, { tens: upTo(all, T1336), pbTen: PB, pbLap: 3.05 }), was = flyWhatIf(RUN1336, { tens: all, pbTen: PB, pbLap: 3.05 });
+  assert.equal(upTo(all, T1336).length, all.length - TENS.r1344.length);
+  assert.deepEqual([now.target, now.lapTarget, now.bestStep.value, now.bestFreq.value], [0.95, 2.93, 2.23, 4.7]);
+  assert.deepEqual(now, was);
+  // the 13:44 run (newest) sees everything, as before
+  assert.equal(upTo([...all, ...TENS.r1336], T1344).length, all.length + TENS.r1336.length);
+  // a run of 22 Nov 14:25 may not use the 4,70 kr/s of 29 Nov
+  const old = fly([leg(1.11, 2.176, 4.141), leg(1.12, 2.146, 4.16)]);
+  const w = flyWhatIf(old, { tens: upTo([...all, ...TENS.r1336], day(22, 14, 25)), pbTen: PB });
+  assert.ok(w.bestFreq.at <= day(22, 14, 25) && w.bestStep.at <= day(22, 14, 25), 'nothing from later');
+  assert.equal(w.bestFreq.value, 4.65);
+  assert.doesNotMatch(whatIfText(w, { at: day(22, 14, 25) }).need.join(' '), /29\. 11\./);
+  // no time for the run on screen (the jump's top-speed ten): everything; an item with no time stays in
+  assert.equal(upTo(all, null).length, all.length);
+  assert.equal(upTo([{ at: null }, { at: T1344 }], T1336).length, 1);
+});
+
+// ----- an analysis read before the toe-to-toe step lengths -----
+test('older step reading: no mid and no sideFit on the stored steps', async () => {
+  const { olderSteps } = await import('../js/sprint-view.js');
+  const st = [{ foot: 'r', td: 1, to: 1.1, step: 0.22, contact: 0.1, flight: 0.12, frames: [120, 132] }];
+  assert.equal(olderSteps({ steps: st }), true);
+  assert.equal(olderSteps({ steps: [{ ...st[0], mid: 1.05, midC: 0.01 }] }), false);
+  assert.equal(olderSteps({ steps: st, sideFit: { v: 2, n: 4, sxx: 1e-3, sxy: 4e-4 } }), false);
+  assert.equal(olderSteps({ steps: [] }), false);
 });

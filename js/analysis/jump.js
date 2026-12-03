@@ -327,7 +327,7 @@ export function poseContacts(result) {
 // to (frames), contactMs, flightMs, tdStepMs, stepMs (ms), length (m), pm (m, +- of the length: 0.04
 // with two Freelap stretches, 0.07 with one, 0.09 on the body's scale, 0.13 on the board's), lengthBy
 // ('mid' | 'board' | 'td'), speed (m/s), gap (true: a contact was missed there, no length).
-function stepLengths(smooth, times, contacts, ev, flight, fps, { sex, height, legs, split, sideLam }) {
+function stepLengths(smooth, times, contacts, ev, flight, fps, { sex, height, legs, split, sideLam, takeoffFoot = null }) {
   if (!ev?.takeoff || !flight || flight.error) return null;
   const seq = runupContacts(contacts, { ...ev.takeoff, foot: ev.takeoffFoot ?? ev.takeoff.foot }, ev.pen, ev.third, fps);
   if (seq.length < 2) return null;
@@ -340,7 +340,11 @@ function stepLengths(smooth, times, contacts, ev, flight, fps, { sex, height, le
   const by = Object.fromEntries(R.steps.map(st => [st.n, st]));
   // seen from behind, the board toe's reach ahead of the body shrinks and the last step reads short: no change then
   const change = by[1]?.length > 0 && by[2]?.length > 0 && by[2].lengthBy === 'mid' && by[1].lengthBy === 'board' && !(R.behind < 0.93) ? +(((by[1].length - by[2].length) / by[2].length) * 100).toFixed(1) : null;
-  return { ref: R.ref, est: R.est, lam: R.lam, speed: R.edge != null ? +R.edge.toFixed(3) : null, speedOff: R.speedOff, side: R.side, behind: R.behind, change, steps: R.steps };
+  // footOdd: the picture read the take-off from the other foot than the athlete's own (profile). Either
+  // the feet are named the wrong way round in this clip, or the take-off is a contact off: five of
+  // the 24 + 30 Nov readings, one of them a run-through (3 Dec). The lengths stay, with a note.
+  const footOdd = !!takeoffFoot && seq.at(-1).foot != null && seq.at(-1).foot !== takeoffFoot;
+  return { ref: R.ref, est: R.est, lam: R.lam, speed: R.edge != null ? +R.edge.toFixed(3) : null, speedOff: R.speedOff, side: R.side, behind: R.behind, change, footOdd, steps: R.steps };
 }
 
 // preGround: the server's pass before the runway is measured; the horizontal-speed floor waits for it.
@@ -572,7 +576,7 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   // works with, so the coach card and the what-if cannot disagree). runupJudged stays the judged one.
   const ws = workingSteps(steps, stepCount);
   // Every visible run-up step by the sprint's method (stepLengths above): metres, each with its +-.
-  const runupLens = stepLengths(smooth, times, ev.contacts ?? contacts, ev, flight, fps, { sex, height, legs, split, sideLam });
+  const runupLens = stepLengths(smooth, times, ev.contacts ?? contacts, ev, flight, fps, { sex, height, legs, split, sideLam, takeoffFoot });
   const metrics = adjustForRunup([...base, ...derivedMetrics(base, ev, flight, fps, sex, height, runupLens)], ws.steps, { pb })
     .filter(m => !(runThrough && NO_LANDING.has(m.key))).map(m => finish(m, sex === 'female' ? 'f' : 'm'));
   // the Freelap + flight-time estimates are shown, not graded: the score stays on what the video measured

@@ -16,12 +16,23 @@ export function recapButtons(items, day) {
 }
 const nameOf = (items, who) => (items.find(it => it.who === who)?.title ?? '').split(' · ')[0];
 
-export function initRecap({ hist, athletes, profiles }) {
+// The sheet's three states in the 0.51.0 look (css/v2.css + css/v2-rozbeh.css .v2-recap): the blue
+// kicker with who and which day, then the stage while the server cuts, the video, or what went wrong.
+const headOf = (a, day) => `<header><div class="kick">Video z tréningu</div><div class="meta">${esc(a?.name ?? '')} · ${esc(new Date(day).toLocaleDateString('sk-SK', { weekday: 'long', day: 'numeric', month: 'numeric' }))}</div></header>`;
+export const recapStageHtml = (a, day, text) => `${headOf(a, day)}<p class="recap-stage"><span class="spin"></span>${esc(text)}…</p><div class="acts"><button class="btn" data-recap-close>Zrušiť</button></div>`;
+export const recapVideoHtml = (a, day, src, n) => `${headOf(a, day)}<section class="vid"><video class="recap-video" src="${esc(src)}" controls playsinline autoplay></video></section>
+  <p class="cap">Z ${n} ${n === 1 ? 'skoku' : 'skokov'} tohto dňa.</p>
+  <div class="acts"><button class="btn primary" data-recap-save>Uložiť do Fotiek</button><button class="btn danger" data-recap-close>Zavrieť</button></div>`;
+export const recapErrorHtml = (a, day, msg) => `${headOf(a, day)}<p class="info"><span>i</span>${esc(msg)}</p><div class="acts"><button class="btn" data-recap-close>Zavrieť</button></div>`;
+
+// legsOf(attempt): the Freelap stretches of the run the jump is paired with (app.js pairedLegs), for the
+// run-up's step lengths the way the jump screen reads them (analysis/steplen.js); null without a run.
+export function initRecap({ hist, athletes, profiles, legsOf = () => null }) {
   let busy = null;
   const sheet = document.createElement('div');
   sheet.className = 'recap-sheet hidden';
   document.body.appendChild(sheet);
-  const show = html => { sheet.innerHTML = `<div class="recap-card">${html}</div>`; sheet.classList.remove('hidden'); };
+  const show = html => { sheet.innerHTML = `<div class="recap-card v2 v2-recap">${html}</div>`; sheet.classList.remove('hidden'); };
   const close = () => { busy?.abort(); busy = null; const v = sheet.querySelector('video'); if (v?.src) URL.revokeObjectURL(v.src); sheet.classList.add('hidden'); sheet.innerHTML = ''; };
   let last = null;
 
@@ -44,7 +55,7 @@ export function initRecap({ hist, athletes, profiles }) {
     if (!cloudReady()) { alert('Najprv ulož prístupový kľúč v nastaveniach.'); return; }
     const who = b.dataset.recap, day = b.dataset.day, a = athletes[who];
     busy = new AbortController();
-    const stage = t => !busy || busy.signal.aborted ? null : show(`<h2>Video z tréningu</h2><p class="recap-stage"><span class="spin"></span>${esc(t)}…</p><p class="note">${esc(a?.name ?? '')} · ${esc(new Date(day).toLocaleDateString('sk-SK', { weekday: 'long', day: 'numeric', month: 'numeric' }))}</p><button class="btn" data-recap-close>Zrušiť</button>`);
+    const stage = t => !busy || busy.signal.aborted ? null : show(recapStageHtml(a, day, t));
     try {
       stage('Pripravujem video');
       const recs = (await hist.listAttempts(who)).filter(r => dayKey(Date.parse(r.recordedAt || r.analysedAt)) === day)
@@ -55,7 +66,8 @@ export function initRecap({ hist, athletes, profiles }) {
         if (!m?.clip || !m?.pose) continue;
         // read again with today's code and the athlete's corrections (tape, Freelap, hand-set frames)
         const split = r.split != null ? r.split : null;
-        const j = analyzeJump(m.pose, a.sex, m.pose.ts ?? null, { height: a.height, takeoffFoot: a.takeoffFoot, pb: profiles[who]?.pb ?? null, runup: r.runup ?? null, tape: r.measured ?? null, tapeFrom: r.tapeFrom ?? null, split, edges: cleanEdges(r.edges) });
+        const j = analyzeJump(m.pose, a.sex, m.pose.ts ?? null, { height: a.height, takeoffFoot: a.takeoffFoot, pb: profiles[who]?.pb ?? null, runup: r.runup ?? null, tape: r.measured ?? null, tapeFrom: r.tapeFrom ?? null, split, edges: cleanEdges(r.edges),
+          legs: legsOf(r) ?? null, sideLam: a.sideLam ?? null });
         if (j.error) continue;
         Object.assign(j, { coach: r.jump?.coach ?? j.coach, split, runup: r.runup ?? null });
         jumps.push({ jump: j, pose: m.pose, at: Date.parse(r.recordedAt || r.analysedAt) });
@@ -68,13 +80,12 @@ export function initRecap({ hist, athletes, profiles }) {
       const out = await recapInCloud(clips, s, { onStage: stage, signal: busy.signal });
       last = { ...out, day };
       const src = URL.createObjectURL(out.blob);
-      show(`<h2>Video z tréningu</h2><video class="recap-video" src="${src}" controls playsinline autoplay></video>
-        <div class="row recap-actions"><button class="btn primary" data-recap-save>Uložiť do Fotiek</button><button class="btn" data-recap-close>Zavrieť</button></div>`);
+      show(recapVideoHtml(a, day, src, jumps.length));
       busy = null;
     } catch (err) {
       if (err?.name === 'AbortError') return;
       busy = null;
-      show(`<h2>Video z tréningu</h2><p class="banner bad">${esc(err?.message ?? String(err))}</p><button class="btn" data-recap-close>Zavrieť</button>`);
+      show(recapErrorHtml(a, day, err?.message ?? String(err)));
     }
   });
   return { close };

@@ -59,7 +59,7 @@ const median = a => { const s = a.filter(Number.isFinite).sort((x, y) => x - y);
 // 4676 by the board's scale ran 8.5-9.3 m/s against the stretch's 9.1), the body's scale 4 % (rms
 // 3.0 % against Freelap on six side-on jumps, plus the same unseen shape), the board's scale 6 %
 // (five clips against Freelap: +4.9, +3.0, -2.4, +3.3, +10.6 %). base: the instants and the view term.
-export const STEPLEN = { minPts: 5, half: 0.042, rms: 0.1, lam0: 0.35, ridge: 0.03, near: 0.4, even: 0.3, lamRange: [-0.2, 0.9], tdFrames: [0, 1, 2], step: [0.15, 0.45],
+export const STEPLEN = { minPts: 5, half: 0.042, rms: 0.1, lam0: 0.35, ridge: 0.03, near: 0.4, even: 0.3, lamRange: [-0.2, 0.9], tdFrames: [0, 1, 2], tdSlope: [-1, 0, 1, 2, 3], tdJitter: 1.5, tdNear: 3, tdNearPm: 0.3, tdFar: 2, step: [0.15, 0.45],
   sideBack: 5, sideOn: 0.9, sideRel: 0.02, off: 0.08,
   noGates: 3, rel: { freelap2: 0.015, freelap: 0.03, body: 0.04, board: 0.06, video: 0.06 }, base: 0.02 };
 // torso + hip-knee-ankle as a share of standing height (Drillis & Contini 1966; flight.js lastStepByBody)
@@ -262,27 +262,44 @@ export function runupSteps(track, seq, ts, { gates = null, speed = null, toeToLi
     if (timed && (byMid || tdOk)) { st.length = X(ta + dt) - X(ta); st.lengthBy = byMid ? 'mid' : 'td'; st.speed = st.length / dt; st.ref = ref; }
     // the last step: to the board touchdown at the run's speed, then the board toe ahead of the body there
     if (timed && n === 1 && t1 != null && height > 100) {
-      const ls = [];
-      for (const d of o.tdFrames) {
-        const f = nx.td + d, k = track[f]; if (f > nx.to - 2 || !k || !has(k, 'lhip', 'rhip', nx.foot + 'bigtoe')) continue;
+      // The board toe's place by the run's speed, at one frame after the touchdown. Around the touchdown
+      // this reading still moves 1-3 cm a frame (the toe travels on before the foot is planted, then the
+      // reading creeps by what the body has slowed), and the touchdown frame itself moves by up to 2-3
+      // frames between two server readings. So the last step carries its own slope as error: 1.5 frames
+      // of it. A reading that falls from frame to frame is not a planted foot (the toe point is off):
+      // there the error is the whole fall. Reading it at "the stillest three frames" instead repeated
+      // better (0.6-1.0 cm rms against 1.8 on 29-34 pairs) but moved every last step 3-6 cm longer,
+      // by an amount that followed the search range, so it was not taken (24 + 30 Nov, 3 Dec).
+      const at1 = d => {
+        const f = nx.td + d, k = track[f]; if (f > nx.to - 2 || !k || !has(k, 'lhip', 'rhip', nx.foot + 'bigtoe')) return NaN;
         const px = median([-3, -2, -1, 0, 1, 2, 3].map(q => bodyPx(track[f + q]))) / (BODY_OF_HEIGHT * height / 100);
         const hx = hipsX(k), x = bodyX(k, sex), ahead = ((P(k, nx.foot + 'bigtoe')[0] - x) - lam * (P(k, nx.foot + 'hip')[0] - hx)) * dir;
-        if (px > 0 && ahead > 0 && Number.isFinite(ahead)) ls.push(X(ts[f]) - X(t1) + ahead / px);
-      }
+        return px > 0 && ahead > 0 && Number.isFinite(ahead) ? X(ts[f]) - X(t1) + ahead / px : NaN;
+      };
+      const ls = o.tdFrames.map(at1).filter(Number.isFinite);
+      const G = o.tdSlope.map(at1), inc = G.slice(1).map((v, q) => v - G[q]).filter(Number.isFinite);
+      const fall = ls.length > 1 ? ls[0] - ls.at(-1) : 0;
+      const tdPm = fall > 0.02 ? Math.max(...ls) - Math.min(...ls) : inc.length ? o.tdJitter * median(inc.map(Math.abs)) : 0.05;
       if (ls.length) {
         if (st.lengthBy === 'mid') st.lengthByTime = +st.length.toFixed(3);
-        st.length = median(ls); st.lengthBy = 'board'; st.speed = (X(ts[nx.td]) - X(t1)) / (ts[nx.td] - t1); st.ref = ref;
+        st.length = median(ls); st.lengthBy = 'board'; st.tdPm = +tdPm.toFixed(3); st.speed = (X(ts[nx.td]) - X(t1)) / (ts[nx.td] - t1); st.ref = ref;
         if (st.mid == null) st.mid = +t1.toFixed(5);
       }
     }
     if (st.length != null) {
-      // touchdowns instead of instants: one frame at either end on top (5.6 cm between two server readings)
+      // Touchdowns instead of instants. Over the last three steps the foot lands at another place
+      // against the body from contact to contact (long penultimate, short last), so touchdown to
+      // touchdown is not toe to toe there: against the instants' reading of the same clip it was
+      // 22 / 25 / 28 / 40 cm off (four steps, Miška 24 Nov, 3 Dec) and such a length is not shown
+      // (the screen hides any length worse than 0.15 m). Further out the feet land alike and the
+      // error is the touchdown frames': two frames of run between two server readings.
+      const tdM = st.lengthBy !== 'td' ? 0 : n <= o.tdNear ? o.tdNearPm : o.tdFar * (ts[c.td + 1] - ts[c.td]) * st.speed;
       // seen from behind the board toe's reach ahead of the body (about 0.5 m) shrinks like the torso did
       const reach = st.lengthBy === 'board' && behind < 1 ? (1 - behind) * 0.5 : 0;
       // the two lines' own misfit as metres of run, and the board touchdown frame for the last step
       // (read at the frames 0 / 0-2 / 1-3 after the touchdown it moves 2.5 cm rms on 47 jumps)
       const fitM = st.lengthBy === 'td' ? 0 : Math.hypot(...[inst[i], st.lengthBy === 'mid' ? inst[i + 1] : null].map(q => (q ? (q.rms / q.k) * st.speed : 0)));
-      st.pm = +Math.hypot(rel * st.length, o.base, st.lengthBy === 'td' ? 0.06 : 0, reach, fitM, st.lengthBy === 'board' ? 0.025 : 0).toFixed(3);
+      st.pm = +Math.hypot(rel * st.length, o.base, tdM, reach, fitM, st.lengthBy === 'board' ? Math.max(0.025, st.tdPm ?? 0) : 0).toFixed(3);
       st.length = +st.length.toFixed(3); st.speed = +st.speed.toFixed(3);
     }
     steps.push(st);

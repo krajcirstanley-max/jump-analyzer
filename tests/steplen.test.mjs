@@ -211,3 +211,26 @@ test('stanceInstant: no instant from a contact with too few frames', () => {
   assert.equal(stanceInstant(out, { ...contacts[1], to: contacts[1].td + 2 }, ts), null);
   assert.ok(stanceInstant(out, contacts[1], ts));
 });
+
+// ---- 3 Dec 2026, the check on the 24 + 30 Nov jumps (two server readings each) ----
+test('touchdowns instead of instants: the last three steps carry an error that keeps them off the screen', () => {
+  const lens = [2.1, 2.2, 2.1, 2.2, 2.1, 2.2, 2.0], v = 9;
+  const { out, ts, contacts } = runner({ v, toes: toesOf(lens) });
+  // no instant is read anywhere: every step falls back to its touchdowns
+  const R = runupSteps(out, runupContacts(contacts.slice(0, -1), contacts.at(-1)), ts, { gates: [{ from: 11, to: 1, s: 10 / v }], o: { ...STEPLEN, minPts: 999 } });
+  const td = R.steps.filter(s => s.lengthBy === 'td');
+  assert.ok(td.length >= 5, `steps by touchdowns: ${td.length}`);
+  for (const s of td) if (s.n <= 3) assert.ok(s.pm >= 0.3, `step ${s.n}: ±${s.pm}`); else assert.ok(s.pm >= 0.14 && s.pm <= 0.2, `step ${s.n}: ±${s.pm} (two frames of run)`);
+});
+
+test('the last step carries the slope of its own reading, and a take-off from the other foot is flagged', { skip: !have('r4677.json') }, () => {
+  const r = wire('r4677.json'), j = analyzeJump(r, 'male', r.ts, { height: 186, split: 1.10, takeoffFoot: 'r' }), s1 = byN(j)[1];
+  assert.equal(s1.lengthBy, 'board');
+  assert.ok(s1.tdPm > 0 && s1.tdPm < 0.06, `tdPm ${s1.tdPm}`);
+  assert.ok(s1.pm >= Math.max(0.025, s1.tdPm), `±${s1.pm} holds the touchdown's share ${s1.tdPm}`);
+  assert.equal(j.runupSteps.footOdd, false);
+  // the profile says the other leg: the picture's own reading stands, and the steps say so
+  const k = analyzeJump(r, 'male', r.ts, { height: 186, split: 1.10, takeoffFoot: 'l' });
+  assert.equal(k.runupSteps.footOdd, true);
+  close(byN(k)[1].length, s1.length, 0.001, 'the lengths stay');
+});

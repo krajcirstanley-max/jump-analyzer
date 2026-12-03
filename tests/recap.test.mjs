@@ -29,9 +29,10 @@ test('two jumps: whole jump first, phases with values, same-measure improvement,
   assert.deepEqual(p.improved, { key: 'legTD', from: '63°', to: '61°', a: 1, b: 2 });
   assert.deepEqual(p.bestOf, ['pen:2', 'plant:2', 'toeoff:1']);   // knee at toe-off graded again for men (2026-11-25)
   assert.equal(p.together, null, 'no "spolu" without a confirmed full run-up');
-  // the next thing is the what-if pick with its OWN target (2026-12-03): the take-off upward, 2,85 → a
-  // finalist's 3,10 m/s, the same pair the result screen's card shows, not the finalists' whole band
-  assert.equal(p.next.value, '2,85 m/s'); assert.equal(p.next.target, '3,10 m/s'); assert.equal(p.next.cue, 'ODRAZ AKO NA SCHOD');
+  // the next thing is the what-if pick with its OWN target (2026-12-03): the take-off upward, 2,85 → his
+  // value plus one finalists' spread, 3,14 m/s (whatif.js COEF.step), the same pair the result screen's
+  // card shows, not the finalists' whole band
+  assert.equal(p.next.value, '2,85 m/s'); assert.equal(p.next.target, '3,14 m/s'); assert.equal(p.next.cue, 'ODRAZ AKO NA SCHOD');
   // no scores anywhere on screen; only measured words
   const words = s.frames.flatMap(f => (f.w ?? []).map(w => w.t));
   assert.ok(!words.some(t => /^\d{2,3}$/.test(t)), 'a bare score shows up');
@@ -59,4 +60,17 @@ test('one jump: no comparison shots', { skip: !have }, () => {
   const s = story([mk('4676', 1.09, null)], { athlete: { name: 'Stanley' }, height: 186 });
   assert.equal(s.plan.improved, null); assert.equal(s.plan.bestOf, null);
   assert.ok(!s.frames.some(f => f.panes));
+});
+
+// The day's video sheet (recap-view.js) in the 0.51.x look: who and which day under the blue kicker,
+// then the stage, the video or what went wrong, each with its buttons.
+test('the day video sheet: head, stage, video, error', async () => {
+  const { recapStageHtml, recapVideoHtml, recapErrorHtml, recapButtons } = await import('../js/recap-view.js');
+  const a = { name: 'Stanley' }, day = '2026-12-03';
+  assert.match(recapStageHtml(a, day, 'Pripravujem video'), /class="kick">Video z tréningu<.*Stanley · .*3\. 12\..*Pripravujem video….*data-recap-close/s);
+  const v = recapVideoHtml(a, day, 'blob:x', 1);
+  assert.match(v, /<video class="recap-video" src="blob:x"/); assert.match(v, /Z 1 skoku tohto dňa/); assert.match(v, /data-recap-save/);
+  assert.match(recapVideoHtml(a, day, 'blob:x', 4), /Z 4 skokov/);
+  assert.match(recapErrorHtml(a, day, 'K tomuto dňu <nič>'), /class="info"><span>i<\/span>K tomuto dňu &lt;nič&gt;/);
+  assert.match(recapButtons([{ kind: 'skok', who: 'stanley', at: Date.parse('2026-12-03T12:00:00'), title: 'Stanley · skok' }], '2026-12-03'), /data-recap="stanley".*1 skok/);
 });

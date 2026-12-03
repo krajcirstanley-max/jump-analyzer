@@ -32,6 +32,11 @@
    .ask                    the "ask Claude" row button
    .acts                   the run's own buttons at the foot (.btn, .btn.danger)
    .lbl                    small grey label over a control
+   .prog                   an analysis on its way (the sprint's pending screen, .v2-pending): .l label,
+                           .pbar with <u> the stage's percentage, then progress-steps.js's steps
+                           (.pd-step done/now/next, .note, .banner.bad, the retry .btn); .prog.err failed
+   .t.ghost                a tile whose number is still to come ("–")
+   .stale                  one grey line with a small button, at a table read the older way
    Old helpers that still come inside a .v2 screen (legsFormHtml's .fl-edit, .banner, .sp-row,
    .sp-lb, .note, .filt, the player) are restyled at the end of this file. */
 
@@ -203,3 +208,29 @@
 .v2 .sp-bands .sp-row { display: flex; align-items: baseline; gap: 6px; }
 .v2 .sp-bands .sp-i { flex: 0 0 52px; width: auto; min-width: 0; white-space: nowrap; }
 .v2 .sp-bands .sp-n { flex: 1 1 0; width: auto; min-width: 0; text-align: right; white-space: nowrap; }
+
+/* an analysis on its way (sprint-view.js pendingHtml) */
+.v2 .prog { margin: 22px 0 0; background: var(--soft); border-radius: 26px; padding: 18px 20px 14px; }
+.v2 .prog > .l { font-size: 11.5px; font-weight: 800; letter-spacing: 1.3px; color: var(--blue); text-transform: uppercase; }
+.v2 .prog.err > .l { color: var(--text); }
+.v2 .prog h2 { display: none; }
+.v2 .prog .pbar { height: 6px; border-radius: 3px; background: #fff; margin: 12px 0 4px; overflow: hidden; }
+.v2 .prog .pbar u { display: block; height: 100%; background: var(--blue); border-radius: 3px; text-decoration: none; transition: width .4s; }
+.v2 .prog .pd-step { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 11px 0; border-top: 1px solid #e4e4e8; font-size: 15px; font-weight: 600; color: var(--text); }
+.v2 .prog h2 + .pd-step { border-top: 0; }
+.v2 .prog .pd-dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 800; color: #fff; flex: none; box-sizing: border-box; }
+.v2 .prog .pd-step.done .pd-dot { background: var(--text); }
+.v2 .prog .pd-step.now .pd-dot { border: 2.5px solid var(--blue); border-top-color: transparent; animation: spin .8s linear infinite; }
+.v2 .prog .pd-step.next { color: var(--muted); font-weight: 500; }
+.v2 .prog .pd-step.next .pd-dot { border: 2px solid var(--mid); }
+.v2 .prog .pd-step small { margin-left: auto; font-size: 12.5px; color: var(--muted); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.v2 .prog .note { font-size: 13px; color: var(--muted); margin: 6px 0 2px; }
+.v2 .prog .banner.bad { background: #fff; color: var(--text); border-radius: 14px; padding: 11px 14px; font-size: 14px; line-height: 1.4; margin: 8px 0 0; }
+.v2 .prog .btn { display: block; width: 100%; min-height: 48px; margin: 10px 0 4px; border: 0; border-radius: 16px; background: var(--text); color: #fff; font-size: 15px; font-weight: 700; }
+.v2 .t.ghost b { color: var(--mid); }
+.v2-pending .tiles { margin-top: 0; }
+
+/* a steps table read the older way: one grey line and the re-analyse button */
+.v2 .stale { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--muted); margin: -2px 0 10px; }
+.v2 .stale button { flex: none; width: auto; min-height: 0; min-width: 0; border: 0; border-radius: 10px; background: var(--soft); color: var(--text); font: inherit; font-size: 12.5px; font-weight: 700; padding: 6px 10px; box-shadow: none; cursor: pointer; touch-action: manipulation; }
+.v2 .stale button:disabled { color: var(--muted); }

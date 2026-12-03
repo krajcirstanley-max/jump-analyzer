@@ -15,7 +15,7 @@ import { cleanLegs } from './freelap/frame.js';
 import { legsFormHtml, parseLegs, fieldVals } from './freelap-view.js';
 import { sprintTimeline, hudOverlay } from './hud.js';
 import { burnAndSave } from './burn.js';
-import { sprintAdvice, runSummary, flyWhatIf, accelWhatIf, whatIfText, sidesNote } from './analysis/sprint-advice.js';
+import { sprintAdvice, runSummary, flyWhatIf, accelWhatIf, whatIfText, sidesNote, upTo } from './analysis/sprint-advice.js';
 import { analyzeInCloud, cloudReady, CloudError, warmCloud } from './cloud.js';
 import { analyzeSprint, pairRun, modeOfRun, isFlyRun, runMetres, cleanSteps, guessKind, SPRINT_ALGO } from './analysis/sprint.js';
 import { stepChartV2Html, stepRows, pairSteps } from './step-curve.js';
@@ -86,9 +86,10 @@ const bestFirst10Of = (a, run, runs) => (a.kind === 'accel' && run && !a.from ? 
 
 // His Freelap bests for the card, this run's own times among them: the fastest 10 m and the best time
 // over the same metres of the same kind of run; for a standing start the best of each 10 m from the line.
-function freelapBests(a, run, runs) {
+// Only runs up to this one (upTo): an old run's card says what was his best then.
+function freelapBests(a, run, runs, at = null) {
   const kind = a.mode ?? a.kind, n = a.legs.length, from = a.from ?? 0;
-  const mine = runs.filter(r => r && r.who === a.who).map(cleanLegs).filter(r => runMetres(r) && r.key !== run?.key
+  const mine = upTo(runs, at).filter(r => r && r.who === a.who).map(cleanLegs).filter(r => runMetres(r) && r.key !== run?.key
     && (kind === 'fly' ? isFlyRun(r) : modeOfRun(r) === kind));
   const lapOf = r => r.legs.reduce((x, y) => x + y, 0);
   const same = mine.filter(r => r.legs.length === n && (r.from ?? 0) === from);
@@ -215,6 +216,15 @@ function pairTable(a, cols, { groups = true } = {}) {
   return `<table class="gt">${out}</table>`;
 }
 
+// An analysis made before the step lengths were read toe to toe by the hips (0.50.21, 2026-12-03): the
+// server's steps then carried no mid / sideFit. Its lengths cannot be redone in the phone (that needs the
+// hips and toes of every frame, which a record does not keep), so the steps table says so in one grey
+// line with "Znovu analyzovať" beside it; nothing re-runs by itself. The 10 m step lengths the blue card
+// uses do not depend on it (Freelap speed over the 10 m's step rate): on the 16 clips with a saved server
+// dump the two readings differ there by -0,1 cm on average (sd 1,3 cm, n 35 tens), each step by +0,5 cm
+// (sd 4,7 cm, n 164: the new one shows the left/right difference), so such runs stay in the card's pool.
+export const olderSteps = v => !!v?.steps?.length && !v.sideFit && !v.steps.some(s => s.mid != null);
+
 // opts: vals = the split fields as typed; others, tens, best, bestAccel = the athlete's other runs
 // (sprintHistory below); canAsk = the chat is there.
 export function resultHtml(rec, a, run, runs, athletes, { vals = null, others = [], canAsk = false, bestAccel = null, tens = [], best = null } = {}) {
@@ -232,7 +242,9 @@ export function resultHtml(rec, a, run, runs, athletes, { vals = null, others = 
   const lane = run ? laneSvg(a, hi) : null;
   const laneCap = lane ? [lane.prints ? '▭ ľavá &nbsp;▬ pravá' : '', lane.labels ? 'čísla sú dĺžka kroku v metroch' : '', lane.tint ? 'modrá desiatka je najrýchlejšia' : '', up && a.preSteps ? `${a.preSteps} ${a.preSteps < 5 ? 'kroky' : 'krokov'} pred Freelapom je v tabuľke` : ''].filter(Boolean).join(' · ') : '';
   // ----- the blue card and the strong point -----
-  const pbs = run && a.legs.length ? freelapBests(a, run, runs) : null;
+  // the Freelap runs up to this one: its own Freelap time (heard a few seconds after the clip began), else the clip's
+  const until = Math.max(...[rec.at, run?.at].filter(Number.isFinite));
+  const pbs = run && a.legs.length ? freelapBests(a, run, runs, Number.isFinite(until) ? until : null) : null;
   const w = !pbs ? null : fly ? flyWhatIf(a, { tens, pbTen: pbs.pbTen, pbLap: pbs.pbLap }) : accelWhatIf(a, pbs);
   const cue = cueHtml(w, whatIfText(w, { at: rec.at, female }), a);
   const adv = sprintAdvice(a, { others, bestFirst10: Number.isFinite(firstBest) ? firstBest : null, at: rec.at });
@@ -288,6 +300,7 @@ export function resultHtml(rec, a, run, runs, athletes, { vals = null, others = 
   const zem = s => (s.estContact ? '–' : ms(s.contact)), let_ = s => (s.flight != null && !s.estFlight ? ms(s.flight) : '–');
   const table = nSteps ? pairTable(a, [metres ? ['krok m', s => (s.length != null ? n2(s.length) : '–')] : ['kr/s', s => (s.freq != null ? n2(s.freq) : '–')], ['zem', zem], ['let', let_]]) : '';
   const byMid = steps.some(s => s.lengthBy === 'mid'), few = !a.tooFew && nSteps < 5;
+  const older = metres && olderSteps(rec.video) ? `<p class="stale"><span>Dĺžky zo staršieho merania.</span>${rec.hasClip ? `<button type="button" data-sp-again="${esc(rec.id)}">Znovu analyzovať</button>` : ''}</p>` : '';
   const acc = [metres ? (byMid ? 'krok ±2–3 cm' : 'krok ±5 %') : 'frekvencia ±5 %', 'zem a let ±10 ms'].join(', ');
   const inote = nSteps ? `<details class="inote"><summary>Presnosť: ${acc}. Ťukni pre viac.</summary><div>
       ${zoneNote ? `<p>${zoneNote}</p>` : ''}${outside ? `<p>${outside}</p>` : ''}
@@ -341,7 +354,7 @@ export function resultHtml(rec, a, run, runs, athletes, { vals = null, others = 
     ${tiles}
     ${nSteps ? sidesHtml(a, sidesNote(a, { others })) : ''}
     ${chart ? `<h2 class="h">Kroky <small>${stepsCap}</small></h2>${chart}` : ''}
-    ${table ? `<h2 class="h">Každý krok <small>${chart ? 'zem a let v ms' : `${stepsCap} · zem a let v ms`}</small></h2>${table}` : ''}
+    ${table ? `<h2 class="h">Každý krok <small>${chart ? 'zem a let v ms' : `${stepsCap} · zem a let v ms`}</small></h2>${older}${table}` : ''}
     ${inote}${ask}${folds}
   </div>`;
 }
@@ -373,30 +386,52 @@ export function sprintHistory(rec, who, a, run, { list, runs, athletes }) {
     .sort((x, y) => lapOf(x.run) - lapOf(y.run))[0] ?? null : null;
   return {
     others: mine.slice(0, 12).map(x => runSummary(x.a, { at: x.r.at })).filter(Boolean),
-    tens: same.filter(x => x.a.kind === 'fly').flatMap(x => (x.a.legStats ?? []).map(l => ({ time: l.time, stepLength: l.stepLength, freq: l.freq, steps: l.steps, at: x.r.at }))),
+    // the blue card's pool: only his runs up to this one (upTo), so an old run never cites a later date
+    tens: upTo(same, rec.at, x => x.r.at).filter(x => x.a.kind === 'fly').flatMap(x => (x.a.legStats ?? []).map(l => ({ time: l.time, stepLength: l.stepLength, freq: l.freq, steps: l.steps, at: x.r.at }))),
     best: best ? { a: best.a, run: best.run, at: best.r.at } : null,
     bestAccel: best && a.kind === 'accel' && lapOf(best.run) < lapOf(run) ? best.a : null,
   };
 }
 
 // The video first, the numbers when they come (Stanley, 2026-11-14: "video si viem pozrieť hneď po
-// behu bez overlay"). Shown from the moment the clip is saved until the analysis lands.
+// behu bez overlay"). Shown from the moment the clip is saved until the analysis lands, in the result
+// screen's look (2026-12-03, css/v2.css): the head with what is known already (who, when, the kind of run,
+// the Freelap time and its 10s when the run was heard), the analysis on its way in the blue card's place,
+// the video, and what the screen will show once the numbers are in. Its functions as before: the video
+// plays at once (attachClip moves the same player into the result), the steps redraw in place on every
+// tick (data-pd-prog, upload's onProgress), a waiting clip says so, a failed one says why and gets
+// "Skúsiť znova" (data-sp-retry), and "Zmazať beh" sits under it (delHtml). The record's own stage is
+// shown here; the user's progress line (say / onProgress) and busy stay apart as they were.
 function pendingHtml(rec, athletes) {
   const who = athletes[rec.run?.who ?? rec.who]?.name ?? '';
-  return `<section class="card sp-card no-fold">
-      <h2>Šprint${who ? ` · ${esc(who)}` : ''} · ${esc(when(rec.at))}</h2>
-      <div class="sp-video pd-video">
-        <div class="sp-vbox" data-clip="${esc(rec.id)}"><p class="note">Načítavam video…</p></div>
-        <span class="pd-chip">${rec.error ? '⚠ analýza zlyhala' : '◌ analýza beží'}</span>
-      </div>
-      <div class="filt sp-rate"><button data-rate="1" class="on">1×</button><button data-rate="0.5">½×</button><button data-rate="0.25">¼×</button><button data-rate="0.1">⅒×</button></div>
-    </section>
-    ${rec.run ? `<section class="card"><div class="pd-fl"><div><span>Freelap</span><b>${n2(rec.run.lap)} s</b></div><span>${cleanLegs(rec.run).legs.map(n2).join(' + ')}</span></div></section>` : ''}
-    <section class="card" data-pd-prog="${esc(rec.id)}">${pendingSteps(rec)}</section>`;
+  const run = rec.run ? cleanLegs(rec.run) : null, kind = rec.mode ?? (run ? modeOfRun(run) : null), m = runMetres(run);
+  const kick = kind === 'rozbeh' ? `Rozbeh${run?.steps ? ` ${run.steps} krokov` : ''}` : kind === 'fly' ? (m ? `Letmých ${m} m` : 'Letmý beh')
+    : kind === 'accel' ? (m ? `Akcelerácia ${run.from ? `${run.from}–${run.from + m}` : m} m` : 'Akcelerácia') : 'Šprint';
+  const meta = [esc(who), rec.at ? esc(whenV2(rec.at)) : ''].filter(Boolean).join(' · ');
+  const big = run?.lap ? `<div class="big">${n2(run.lap)}<small>s</small></div>` : '';
+  // the Freelap 10s as the result's lane, without the steps yet (the fastest 10 m of a fly tinted)
+  const L = run?.legs?.length ? run.legs.map(t => ({ time: t, speed: 10 / t })) : [];
+  const lane = L.length ? laneSvg({ legStats: L, kind: kind === 'accel' ? 'accel' : 'fly', from: run.from ?? 0, steps: [] }, kind !== 'accel' && L.length > 1 ? L.reduce((b, l, i) => (l.time < L[b].time ? i : b), 0) : -1) : null;
+  const state = rec.error ? 'Analýza sa nedokončila' : /čaká/i.test(rec.stage ?? '') ? 'Analýza čaká v poradí' : 'Analýza beží';
+  // what comes with the numbers: the result's tiles, empty for now (the step length only with Freelap times)
+  const ghost = (label, unit) => `<div class="t ghost"><i>${label}</i><b>–<small>${unit}</small></b></div>`;
+  const soon = `<h2 class="h">Pribudne <small>po rozbore</small></h2><div class="tiles">${ghost('Frekvencia', 'kr/s')}${run ? ghost('Krok', 'm') : ghost('Čas kroku', 's')}${ghost('Na zemi', 's')}${ghost('Let', 's')}</div>
+    <p class="say">${run ? 'Každý krok s dĺžkou, ľavá a pravá, desiatky s krokom a frekvenciou a čo sa dá z tohto behu.' : 'Každý krok, ľavá a pravá. S časmi z Freelapu pribudne aj dĺžka kroku a rýchlosť.'}</p>`;
+  return `<div class="v2 v2-sprint v2-pending">
+    <header><div class="kick">${kick}</div><div class="meta">${meta}</div>${big}</header>
+    ${lane ? `<div class="lane">${lane.svg}${lane.tint ? '<div class="cap">modrá desiatka je najrýchlejšia</div>' : ''}</div>` : ''}
+    <section class="prog${rec.error ? ' err' : ''}"><div class="l">${state}</div><div data-pd-prog="${esc(rec.id)}">${pendingSteps(rec)}</div></section>
+    <section class="vid"><div class="sp-vbox" data-clip="${esc(rec.id)}"><p class="note">${rec.hasClip ? 'Načítavam video…' : 'Ukladám video…'}</p></div>
+      <div class="filt sp-rate"><button data-rate="1" class="on">1×</button><button data-rate="0.5">½×</button><button data-rate="0.25">¼×</button><button data-rate="0.1">⅒×</button></div></section>
+    ${rec.error ? '' : soon}
+  </div>`;
 }
-// The analysis steps alone, redrawn in place on every progress tick so the video keeps playing.
+// The analysis steps alone, redrawn in place on every progress tick so the video keeps playing; the
+// stage's percentage as a bar over them.
 function pendingSteps(rec) {
-  return analysisSteps({ hasClip: rec.hasClip, stage: rec.stage, error: rec.error, find: 'Hľadám kroky a postavu', result: 'Zem, vzduch, rýchlosť',
+  const pct = rec.error ? null : Number(/(\d+(?:[.,]\d+)?)\s*%/.exec(rec.stage ?? '')?.[1]?.replace(',', '.'));
+  const bar = Number.isFinite(pct) ? `<div class="pbar" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100"><u style="width:${Math.max(2, Math.min(100, pct)).toFixed(0)}%"></u></div>` : '';
+  return bar + analysisSteps({ hasClip: rec.hasClip, stage: rec.stage, error: rec.error, find: 'Hľadám kroky a postavu', result: 'Zem, vzduch, rýchlosť',
     retry: `data-sp-retry="${esc(rec.id)}"`, note: 'Môžeš ísť na ďalší beh. Výsledok sa doplní sám.' });
 }
 

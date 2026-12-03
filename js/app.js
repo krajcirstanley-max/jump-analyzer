@@ -36,7 +36,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.51.0';
+const APP_VERSION = '0.52.0';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -169,10 +169,13 @@ const rozbehView = initRozbeh({
   loadClip: hist.loadClip, loadOriginal: hist.loadOriginal, dropClip: hist.deleteMedia, storePose: hist.storePose, loadPose: id => hist.loadMedia(id).then(m => m.pose),
   makePlayer: clipPlayer,
   onAsk: id => openFocusChat('rozbeh', id),
+  // the run-up's step lengths on the same Freelap stretches as a jump's (runLegs, runSplit below)
+  legsOf: run => ({ legs: runLegs(run), split: runSplit(run) }),
 });
 // Two jumps side by side: each its own player with its skeleton and angles, lined up on the jump.
 // the day's video reads the same speed target as the jump's card: each athlete with his top-speed ten
-initRecap({ hist, athletes: Object.fromEntries(Object.keys(ATHLETES).map(a => [a, { ...ATHLETES[a], get topTen() { return topTenOf(a); } }])), profiles });
+initRecap({ hist, athletes: Object.fromEntries(Object.keys(ATHLETES).map(a => [a, { ...ATHLETES[a], get topTen() { return topTenOf(a); } }])), profiles,
+  legsOf: r => pairedLegs({ runKey: r.runKey ?? null }, r.split ?? null) });
 compareView = initCompare({
   root: document.getElementById('compare'), athletes: ATHLETES,
   listAll: async () => (await Promise.all(Object.keys(ATHLETES).map(a => hist.listAttempts(a)))).flat(),
