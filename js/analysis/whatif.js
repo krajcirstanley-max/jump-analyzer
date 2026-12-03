@@ -331,7 +331,7 @@ export function whatIf(jump, sex = 'male', { height = null, topTen = null } = {}
   // the sand at the first sand contact. WA 2018 defines its "landing distance" as exactly that ("the
   // distance from the athlete's heel to the centre of mass at the first contact in the pit"), men
   // 0.44-0.79 (0.674 ± 0.091, n = 14), women 0.46-0.72 (0.589 ± 0.085, n = 13); the band in metrics.js
-  // (men 0.55-0.75, women 0.50-0.70) is built on it. Berlin 2009 lists a "landing distance" too (men
+  // (men 0.58-0.77, women 0.50-0.67: mean ± 1 SD) is built on it. Berlin 2009 lists a "landing distance" too (men
   // 0.36-0.70, mean 0.52; women 0.44-0.53) but never defines it, and it sits about 0.15 m lower than
   // WA 2018 for the same kind of jumper (Mokoena 0.55 in 2009, 0.72 in 2018) with a "loss by landing"
   // of 0.00 for every man, so it cannot be shown to be the same quantity and is not used. The band

@@ -153,8 +153,12 @@ export const NORMS = {
   // v²/2g of the finalists' vertical take-off speed (WA18 men 3.22-4.20, women 2.31-3.68 m/s).
   peakHeight: { label: 'Výška letu', unit: 'cm', m: [53, 90], f: [27, 69], good: 'high', ref: 'Odvodené zo zvislej rýchlosti finalistov' },
   // Heel ahead of the centre of mass at first sand contact, WA18 Table 9 (the only report with
-  // landing data): men 0.67 ± 0.09, women 0.59 ± 0.09 m.
-  landingReach: { label: 'Dosah pri dopade', unit: 'm', m: [0.55, 0.75], f: [0.50, 0.70], good: 'high' },
+  // landing data; defined there as "the distance from the athlete's heel to the centre of mass at the first
+  // contact in the pit"; WA 2018 Fig. 8 / Fig. 10 per finalist): men n = 14, 0.674 ± 0.091 m (0.44-0.79),
+  // women n = 13, 0.589 ± 0.085 m (0.46-0.72). Band = finalists' mean ± 1 SD, the same rule as its WA18
+  // siblings kneeLand (131 ± 12 → 119-143): men 0.583-0.765, women 0.504-0.674 (2026-12-04; was a rounded
+  // 0.55-0.75 / 0.50-0.70 built on no stated rule). whatif.js takes its step (0.09 m) from the same figures.
+  landingReach: { label: 'Dosah pri dopade', unit: 'm', m: [0.58, 0.77], f: [0.50, 0.67], good: 'high' },
   // An outcome, not technique; no source for a band. Finalists' effective distances WA17/18: men 7.54-8.65, women 6.13-7.24.
   estDistance: { label: 'Odhad dĺžky od odrazu', unit: 'm', m: [7.54, 8.65], f: [6.13, 7.24], good: 'high', info: true, ref: 'Efektívne dĺžky finalistov MS 2017/2018', why: 'je to výsledok, nie technika' },
   // WA18 at first sand contact: knee men 131 ± 12, women 134 ± 15; hip men 95 ± 18 (IQR 83-108),

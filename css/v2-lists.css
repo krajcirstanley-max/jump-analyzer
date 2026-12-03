@@ -1,0 +1,165 @@
+/* Progres, História and the Tréning feed in the 0.52 look (js/train-view.js, js/history.js render
+   inside <div class="v2 v2-lists">; app.js puts .v2 .v2-lists .v2-hist on the História card).
+   Shared components come from css/v2.css (.seg .tiles .t .h .info .inote .gt .fold .cap .say).
+   EVERY selector sits under .v2.v2-lists (or .v2.v2-hist). The old .feed-item / .day-best / .tr-* /
+   .att rules of css/app.css are set again here where they would fight the new look.
+
+   .feed-head .lh .sort-go   a list's heading line and the newest/best switch
+   .feed-day                 a day's heading (day left, count right)
+   .feed-item                a calm row: .feed-t (bold what + grey when · numbers), .feed-v the bold number
+   .wd                       the athlete's small dot (stanley blue, miska rose)
+   .who-bar .wseg .sel-go    whose rows + Vybrať
+   .tiles.lt.nN              the day's tiles (N = 2, 3, 4)
+   .lp-top .lp-h .tr-who .tr-groups   Progres head
+   .tb                       one trend: .tb-l label, .tb-n (.tb-v the newest, <em> the best), .tb-m, .tb-chart, .tb-days fold
+   .ath                      the jump's own progress: .trend-read/.trend-chart, .pbx, .trends, .sess/.att */
+
+.v2.v2-lists { --who-s: #2b59ff; --who-m: #c2255c; }
+
+/* ---- athlete dot ---- */
+.v2.v2-lists .wd { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--mid); margin: 0 6px 1px 0; vertical-align: middle; flex: none; }
+.v2.v2-lists .wd.who-stanley { background: var(--who-s); }
+.v2.v2-lists .wd.who-miska { background: var(--who-m); }
+
+/* ---- list heading and days ---- */
+.v2.v2-lists .feed-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 2px; }
+.v2.v2-lists .lh { font-size: 17px; font-weight: 800; letter-spacing: -.3px; color: var(--text); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v2.v2-lists .lh.s { font-size: 12px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted); }
+.v2.v2-lists .sort-go { flex: none; border: 0; background: none; color: var(--blue); font: inherit; font-size: 13px; font-weight: 700; padding: 6px 0; min-height: 36px; min-width: 0; box-shadow: none; cursor: pointer; touch-action: manipulation; }
+.v2.v2-lists .feed-day { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 26px 0 2px; font-size: 15px; font-weight: 800; letter-spacing: -.2px; text-transform: none; color: var(--text); }
+.v2.v2-lists .feed-day span::first-letter { text-transform: uppercase; }
+.v2.v2-lists .feed-day small { font-size: 12.5px; font-weight: 500; color: var(--muted); }
+.v2.v2-lists .feed-head + .feed-day { margin-top: 10px; }
+.v2.v2-lists .lnote { font-size: 14px; color: var(--muted); margin: 12px 0 4px; }
+.v2.v2-lists .day-acts { margin: 6px 0 4px; }
+.v2.v2-lists .day-act { background: var(--tint); font-size: 13px; font-weight: 700; }
+
+/* ---- a row ---- */
+.v2.v2-lists .swipe-row { border-top: 1px solid var(--line); }
+.v2.v2-lists .swipe-row .feed-item { background: #fff; }
+.v2.v2-lists .feed-del { top: 0; border-radius: 0; background: var(--bad, #e5484d); font-size: 15px; font-weight: 700; }
+.v2.v2-lists .feed-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 11px 0; border: 0; box-shadow: none; background: #fff; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+.v2.v2-lists > .feed-item, .v2.v2-lists .rows > .feed-item { border-top: 1px solid var(--line); }
+.v2.v2-lists .feed-t { flex: 1; min-width: 0; }
+.v2.v2-lists .feed-t > b { display: block; font-size: 15.5px; font-weight: 700; letter-spacing: -.1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v2.v2-lists .feed-item .who-n { color: var(--muted); font-weight: 600; margin-right: 2px; }
+.v2.v2-lists .feed-t small { display: block; margin-top: 1px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v2.v2-lists .feed-t small b.feed-air { color: var(--text); font-weight: 700; }
+.v2.v2-lists .feed-v { flex: none; text-align: right; font-size: 24px; font-weight: 800; letter-spacing: -.8px; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.v2.v2-lists .feed-v small { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 600; letter-spacing: 0; color: var(--muted); }
+.v2.v2-lists .feed-item.run .feed-v { color: var(--mid); }
+.v2.v2-lists .feed-rank { flex: none; width: 18px; font-size: 13px; font-weight: 800; color: var(--blue); font-variant-numeric: tabular-nums; }
+/* picking several rows (app.js selDraw): room for the round tick */
+body.sel-mode .v2.v2-lists .feed-item { padding-left: 34px; }
+body.sel-mode .v2.v2-lists .feed-item.picked { background: var(--tint); }
+
+/* ---- whose rows ---- */
+.v2.v2-lists .who-bar { display: flex; align-items: center; gap: 12px; margin: 14px 0 6px; }
+.v2.v2-lists .who-bar .wseg { flex: 1; margin: 0; }
+.v2.v2-lists .wseg button { display: inline-flex; align-items: center; justify-content: center; }
+.v2.v2-lists .sel-go { flex: none; border: 0; background: none; color: var(--blue); font: inherit; font-size: 14px; font-weight: 700; padding: 6px 2px; min-height: 36px; min-width: 0; box-shadow: none; }
+
+/* ---- the day's tiles ---- */
+.v2.v2-lists .tiles.lt { margin: 12px 0 4px; }
+.v2.v2-lists .tiles.lt.n3 { grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.v2.v2-lists .tiles.lt .t { display: block; width: auto; min-height: 0; margin: 0; border: 0; border-radius: 20px; background: var(--soft); padding: 12px 14px 11px; font: inherit; color: var(--text); text-align: left; box-shadow: none; }
+.v2.v2-lists .tiles.lt button.t { cursor: pointer; touch-action: manipulation; }
+.v2.v2-lists .tiles.lt button.t::after { right: 12px; top: 9px; color: var(--mid); }
+.v2.v2-lists .tiles.lt .t > i { display: block; padding-right: 12px; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: none; letter-spacing: 0; color: var(--muted); }
+.v2.v2-lists .tiles.lt .t b { font-size: 32px; letter-spacing: -1.2px; margin-top: 2px; color: var(--text); }
+.v2.v2-lists .tiles.lt .t b small { display: inline; font-size: 14px; }
+.v2.v2-lists .tiles.lt.n3 .t { padding: 11px 11px 10px; border-radius: 18px; }
+.v2.v2-lists .tiles.lt.n3 .t b { font-size: 25px; letter-spacing: -.8px; }
+.v2.v2-lists .tiles.lt .t em { line-height: 1.3; margin-top: 2px; color: var(--muted); }
+.v2.v2-lists .tiles.lt .t em.up { color: var(--blue); font-weight: 700; }
+
+/* ---- História card: heading and kinds ---- */
+.v2.v2-hist.card > h2 { margin-bottom: 12px; }
+.v2.v2-hist #hist-filter { gap: 6px; }
+.v2.v2-hist #hist-filter button { background: var(--soft); color: #55555a; font-weight: 600; border-radius: 999px; padding: 8px 14px; font-size: 14px; }
+.v2.v2-hist #hist-filter button.on { background: var(--text); color: #fff; }
+
+/* ---- Progres head ---- */
+.v2.v2-lists .lp-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0 14px; }
+.v2.v2-lists .lp-h { margin: 0; font-size: 34px; font-weight: 800; letter-spacing: -1.2px; line-height: 1.1; }
+.v2.v2-lists .seg.tr-who { margin: 0; flex: none; }
+.v2.v2-lists .seg.tr-who button { display: inline-flex; align-items: center; padding: 7px 12px; color: #55555a; min-height: 0; }
+.v2.v2-lists .seg.tr-who button.on { color: var(--text); }
+.v2.v2-lists .seg.tr-who button:not(.on) .wd { background: var(--mid); }
+.v2.v2-lists .seg.tr-groups { margin: 0 0 4px; }
+
+/* ---- one trend ---- */
+.v2.v2-lists .tb { padding: 22px 0 4px; border-top: 1px solid var(--line); }
+.v2.v2-lists .tbs > .tb:first-child { border-top: 0; padding-top: 18px; }
+.v2.v2-lists .tb-l { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 17px; font-weight: 800; letter-spacing: -.3px; }
+.v2.v2-lists .tb-l small { font-size: 12.5px; font-weight: 500; color: var(--muted); letter-spacing: 0; white-space: nowrap; }
+.v2.v2-lists .tb-n { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 2px; }
+.v2.v2-lists .tb-v { font-size: 56px; font-weight: 800; letter-spacing: -2.4px; line-height: 1.02; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.v2.v2-lists .tb-v small { font-size: 20px; letter-spacing: 0; color: var(--muted); font-weight: 700; margin-left: 5px; }
+.v2.v2-lists .tb-n em { font-style: normal; font-size: 13.5px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.v2.v2-lists .tb-n em b { color: var(--text); font-weight: 800; }
+.v2.v2-lists .tb-n em.up { color: var(--blue); font-weight: 800; }
+.v2.v2-lists .tb-m { font-size: 13px; color: var(--muted); margin-top: 1px; font-variant-numeric: tabular-nums; }
+.v2.v2-lists .tb-m::first-letter { text-transform: uppercase; }
+.v2.v2-lists .tb-one { font-size: 13px; color: var(--muted); margin-top: 10px; }
+.v2.v2-lists .tb-chart { display: block; width: 100%; height: auto; margin-top: 12px; overflow: visible; }
+.v2.v2-lists .tb-chart polyline { fill: none; stroke: var(--blue); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.v2.v2-lists .tb-chart circle { fill: var(--blue); }
+.v2.v2-lists .tb-chart circle.last { stroke: #fff; stroke-width: 2.5; }
+.v2.v2-lists .tb-chart .best { stroke: var(--mid); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.v2.v2-lists .tb-chart .ax { stroke: var(--line); stroke-width: 1; }
+.v2.v2-lists .tb-chart text { fill: var(--muted); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.v2.v2-lists details.tb-days { margin-top: 10px; border-top: 0; }
+.v2.v2-lists details.tb-days > summary { overflow: hidden; padding: 8px 0; font-size: 14.5px; font-weight: 700; }
+.v2.v2-lists details.tb-days > summary::after { font-size: 20px; }
+.v2.v2-lists .tb-days .gt td:first-child { color: #55555a; }
+
+/* ---- the jump's own progress (history.js progressHtml) ---- */
+.v2.v2-lists.ath { gap: 0; margin-top: 4px; }
+.v2.v2-lists.ath > .h:first-child { margin-top: 26px; }
+.v2.v2-lists .trend-read { display: flex; align-items: baseline; gap: 10px; min-height: 0; font-variant-numeric: tabular-nums; }
+.v2.v2-lists .trend-read b { font-size: 56px; font-weight: 800; letter-spacing: -2.4px; line-height: 1.02; color: var(--text); }
+.v2.v2-lists .trend-read span { font-size: 13.5px; color: var(--muted); }
+.v2.v2-lists .trend-chart { margin-top: 10px; }
+.v2.v2-lists .trend-chart .grid { stroke: var(--line); }
+.v2.v2-lists .trend-chart .axis { fill: var(--muted); font-size: 11px; font-weight: 600; }
+.v2.v2-lists .trend-chart .ln { stroke: var(--blue); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.v2.v2-lists .trend-chart .guide { stroke: var(--mid); stroke-dasharray: 3 3; }
+.v2.v2-lists .trend-chart .pick { fill: var(--blue); stroke: #fff; stroke-width: 2.5; }
+.v2.v2-lists .cap { margin-top: 4px; }
+
+.v2.v2-lists .pbx { background: var(--soft); border-radius: 22px; padding: 14px 16px; }
+.v2.v2-lists .pb-fields { gap: 10px; margin-bottom: 14px; }
+.v2.v2-lists .pb-fields span { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.v2.v2-lists .pb-fields input[type=text] { border: 0; border-radius: 14px; background: #fff; min-height: 52px; font-size: 26px; font-weight: 800; letter-spacing: -.6px; padding: 0 14px; }
+.v2.v2-lists .pb-fields input::placeholder { color: var(--mid); font-weight: 600; font-size: 18px; letter-spacing: 0; }
+.v2.v2-lists .pb-track { height: 12px; border-radius: 6px; background: #fff; }
+.v2.v2-lists .pb-track > div { background: var(--blue); border-radius: 6px; }
+.v2.v2-lists .pb-ends { font-size: 12px; color: var(--muted); margin-top: 5px; }
+.v2.v2-lists .pb-note { font-size: 14.5px; margin-top: 6px; }
+
+.v2.v2-lists .gt + .say { margin-top: 14px; }
+
+.v2.v2-lists .trends { display: block; }
+.v2.v2-lists .trend { display: grid; grid-template-columns: 104px minmax(0, 1fr) 40px; align-items: center; gap: 12px; min-height: 0; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14.5px; color: #55555a; }
+.v2.v2-lists .trend:first-child { border-top: 0; }
+.v2.v2-lists .trend b { font-size: 20px; font-weight: 800; letter-spacing: -.5px; color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
+.v2.v2-lists .trend .spark { color: var(--blue); height: 28px; }
+.v2.v2-lists .trend .spark circle { stroke: #fff; }
+.v2.v2-lists .trend .spark-none { font-size: 12.5px; color: var(--muted); }
+
+.v2.v2-lists .atts .sess { display: flex; justify-content: space-between; align-items: baseline; padding: 18px 0 2px; font-size: 15px; }
+.v2.v2-lists .atts .sess:first-child { padding-top: 0; }
+.v2.v2-lists .atts .sess b { font-weight: 800; }
+.v2.v2-lists .atts .sess span { font-size: 12.5px; color: var(--muted); }
+.v2.v2-lists .att { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--line); }
+.v2.v2-lists .sess + .att { border-top: 1px solid var(--line); }
+.v2.v2-lists .att-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 62px; padding: 9px 0; border: 0; background: none; font: inherit; color: var(--text); text-align: left; }
+.v2.v2-lists .att-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 15px; font-weight: 700; }
+.v2.v2-lists .att-meta small { font-size: 13px; font-weight: 400; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v2.v2-lists .att-meta .att-air { color: var(--text); }
+.v2.v2-lists .att-score { flex: none; text-align: right; font-size: 24px; font-weight: 800; letter-spacing: -.8px; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.v2.v2-lists .att-score small { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 600; letter-spacing: 0; color: var(--muted); }
+.v2.v2-lists .att-go { color: var(--mid); font-size: 20px; margin-left: -2px; }
+.v2.v2-lists .att-del { flex: none; min-width: 0; min-height: 40px; padding: 0 0 0 10px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 600; box-shadow: none; }
+.v2.v2-lists .att-del.armed { color: var(--bad, #e5484d); background: none; }

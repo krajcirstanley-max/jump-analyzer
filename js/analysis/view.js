@@ -8,6 +8,7 @@ import { profileHtml, rhythmHtml, wireCharts } from './charts.js';
 import { MAX_YAW } from './metrics.js';
 import { whatIf } from './whatif.js';
 import { workingSteps } from './runup.js';
+import { coaching, coachShowable } from './coach.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const num = (x, dp) => Number(x).toFixed(dp).replace('.', ',').replace(/^-/, '−');
@@ -381,6 +382,13 @@ function coachHtml(c) {
     ${fixes.length > 1 ? `<h3 class="sub-h">Potom</h3>${fixes.slice(1).map(f => fixHtml(f, false)).join('')}` : ''}`;
 }
 const COACH_WAIT = '<p class="note">Koučing sa ešte píše…</p>';
+// A stored text is shown only while it still fits the screen (coach.js coachShowable): a fix built on a
+// metric the app no longer shows, or a title that names the fault (2026-12-04: „Predposledný ide príliš
+// hlboko"), gives way to the template coach from today's numbers. The stored text itself is left as it is.
+export function coachFor(coach, jump, sex = 'male', name = '') {
+  if (!coach || coachShowable(coach, jump?.metrics ?? [])) return coach;
+  return coaching(jump?.metrics ?? [], sex, { name: name || undefined });
+}
 // The strong point under the blue card; while the server still writes, the row says so.
 function strongHtml(coach, awaiting) {
   if (awaiting) return '<div class="info"><span>i</span><div>Koučing sa ešte píše…</div></div>';
@@ -664,7 +672,8 @@ const KF_SHORT = { td3: '3. od konca', penTD: 'Predposl. dotyk', penTO: 'Predpos
 // Coaching can land while the athlete reads further down: only its slots change (the strong point, the
 // coach's fold, the card's sentence), and the page is shifted by what they grew, so nothing moves under
 // the part he is looking at.
-export function showCoach(els, coach) {
+export function showCoach(els, coach0) {
+  const coach = els.card?.jump ? coachFor(coach0, els.card.jump, els.card.sex, els.card.name) : coach0;
   const kids = [...els.after.children].filter(k => k.offsetParent !== null);
   const anchor = kids.find(k => k.getBoundingClientRect().bottom > 0) ?? null;
   const top0 = anchor?.getBoundingClientRect().top ?? 0;
@@ -693,9 +702,10 @@ export function renderResult(els, jump, player, { noReplayNote, awaitingCoach = 
   const wi = whatIf(jump, sex, { height, topTen });
   const pickTake = wi?.items?.[0]?.take;
   els.pickTake = pickTake && name ? `${name}, ${pickTake}.` : null;
-  els.card = { wi, jump };
+  els.card = { wi, jump, sex, name };
+  const coach = coachFor(jump.coach, jump, sex, name);
   const phases = jump.phases ?? [];
-  const firstFix = jump.coach?.fixes?.[0]?.phase;
+  const firstFix = coach?.fixes?.[0]?.phase;
   let sel = (editOn && phases.find(p => p.id === editSel)?.id) || (phases.find(p => p.id === firstFix)?.id ?? phases.find(p => p.id === 'plant')?.id ?? phases[0]?.id);
   let chipFrame = null;
   const rt = isRunThrough(jump);
@@ -705,8 +715,8 @@ export function renderResult(els, jump, player, { noReplayNote, awaitingCoach = 
   els.score.innerHTML = headHtml(jump, s, runup);
   if (els.pic) els.pic.innerHTML = pictureSvg(jump, runup);
   els.tiles.innerHTML = tilesHtml(phases);
-  if (els.take) els.take.innerHTML = cardHtml(wi, jump, { coach: jump.coach });
-  if (els.strong) els.strong.innerHTML = strongHtml(jump.coach, awaitingCoach);
+  if (els.take) els.take.innerHTML = cardHtml(wi, jump, { coach });
+  if (els.strong) els.strong.innerHTML = strongHtml(coach, awaitingCoach);
   if (els.confirm) els.confirm.innerHTML = runupHtml(jump.stepCount, runup, { open: !!els.confirm.querySelector('details')?.open });
   if (els.steps) els.steps.innerHTML = stepsHtml(jump);
   if (els.runsteps) { els.runsteps.innerHTML = runStepsHtml(jump); setFold(els.runsteps, 'Kroky rozbehu', `${kroky(runStepsCount(jump))} na videu`, !!els.runsteps.innerHTML); }
@@ -720,8 +730,8 @@ export function renderResult(els, jump, player, { noReplayNote, awaitingCoach = 
   setFold(els.rhythm ?? els.timeline, 'Rytmus rozbehu', jump.timeline?.rows?.length ? `${jump.timeline.rows.length} dotykov` : '', !!rhythm || !!jump.timeline?.rows?.length);
   if (els.profile) { els.profile.innerHTML = profileHtml(jump.profile, { lengths: profileLengths(jump) }); wireCharts(els.profile); setFold(els.profile, 'Profil ťažiska', '', !!els.profile.innerHTML); }
   if (els.whatif) { els.whatif.innerHTML = whatIfHtml(wi, { name, rt }); setFold(els.whatif, 'O koľko ďalej', '', !!wi); }
-  els.coach.innerHTML = awaitingCoach ? COACH_WAIT : coachHtml(jump.coach);
-  setFold(els.coach, 'Rada trénera', awaitingCoach ? 'píše sa…' : jump.coach?.fixes?.[0]?.title ?? '', awaitingCoach || !!jump.coach);
+  els.coach.innerHTML = awaitingCoach ? COACH_WAIT : coachHtml(coach);
+  setFold(els.coach, 'Rada trénera', awaitingCoach ? 'píše sa…' : coach?.fixes?.[0]?.title ?? '', awaitingCoach || !!coach);
   els.all.innerHTML = allNumbers(jump);
   setFold(els.all, 'Všetky čísla', `${countNumbers(jump)} čísel`);
   if (els.foot) els.foot.innerHTML = footNote(jump);
@@ -821,7 +831,13 @@ export function renderResult(els, jump, player, { noReplayNote, awaitingCoach = 
     const chip = e.target.closest('.kf[data-kf-phase]');
     if (chip && chip.dataset.kfPhase !== sel) return select(chip.dataset.kfPhase, { frame: +chip.dataset.frame });
     const go = e.target.closest('[data-frame]');
-    if (go && player) { player.pause(); player.show(+go.dataset.frame); }
+    if (go && player) {
+      // a run-up step before the replay's first frame: the player's range opens to it (2026-12-04: every
+      // such row landed on the range's first frame)
+      const f = +go.dataset.frame, rg = player.range;
+      if (rg && Number.isFinite(f) && (f < rg.from || f > rg.to)) player.setRange(Math.min(f, rg.from), Math.max(f, rg.to));
+      player.pause(); player.show(f);
+    }
   };
 
   // The numbers at once. The 1-5 "how did it feel" question that stood before them is gone (Stanley,

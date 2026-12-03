@@ -157,7 +157,8 @@ export function fiveMeters(legs, fiveM) {
 export function rhythmOf(steps, ts, who) {
   const L = steps?.length ?? 0;
   if (L < 6 || !ts?.length) return null;
-  const rows = steps.map((st, i) => ({ i, foot: footOf(i, L, who), step: i < L - 1 && !st.missing && !steps[i + 1].missing ? ts[i + 1] - ts[i] : null,
+  const take = takeoffOf(steps, who).foot;
+  const rows = steps.map((st, i) => ({ i, foot: footOf(i, L, who, take), step: i < L - 1 && !st.missing && !steps[i + 1].missing ? ts[i + 1] - ts[i] : null,
     contact: st.missing ? null : st.contact, air: st.missing || i === L - 1 ? null : st.air, fromBoard: L - 1 - i }));
   const side = f => { const r = rows.filter(x => x.foot === f && x.fromBoard > 3 && x.step != null); const av = k => { const v = r.map(x => x[k]).filter(Number.isFinite); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; }; return { n: r.length, step: av('step'), contact: av('contact'), air: av('air') }; };
   const R = side('r'), Lf = side('l');
@@ -357,7 +358,22 @@ export function rhythmVerdict(R) {
 // Both athletes take off from the right foot (Stanley 2026-11-19: "odraz je z pravej"); the pose
 // swaps left and right in a side view, so the feet are named from the take-off back, alternating.
 export const TAKEOFF_FOOT = { stanley: 'r', miska: 'r' };
-export const footOf = (i, len, who) => { const t = TAKEOFF_FOOT[who] ?? 'r'; return (len - 1 - i) % 2 === 0 ? t : (t === 'r' ? 'l' : 'r'); };
+// take: the take-off foot to count back from (takeoffOf below), else the profile's.
+export const footOf = (i, len, who, take = null) => { const t = take ?? TAKEOFF_FOOT[who] ?? 'r'; return (len - 1 - i) % 2 === 0 ? t : (t === 'r' ? 'l' : 'r'); };
+// The take-off foot the picture shows (the board contact's foot in the pose) and whether it is the
+// other one than the athlete's own (odd). The feet are counted back from the picture's take-off, as
+// the jump screen keeps its reading since 0.52.0 (jump.js footOdd), with a note when it is odd.
+// Checked 4 Dec 2026 on the eight run-ups across the hall (rb21): the pose's feet alternate on every
+// contact and the toe on the ground at each touchdown is the named one; only IMG_5155 shows the take-off
+// on the left. Named from the profile's right foot its left step read 14 cm longer, against Stanley's
+// confirmed shorter left step (12 cm in 32 sprint clips, 13-15 cm in his other two timed run-ups here);
+// named from the picture it reads 14 cm shorter. Its board cone is passed 17 frames before that contact
+// (2-9 in the other seven), so the take-off there is most likely a contact past the board, not a swap.
+export function takeoffOf(steps, who) {
+  const own = TAKEOFF_FOOT[who] ?? 'r', seen = steps?.at?.(-1)?.foot;
+  const foot = seen === 'l' || seen === 'r' ? seen : own;
+  return { foot, odd: foot !== own };
+}
 
 // The board contact of a run-up (2026-11-22, the eight across the hall against blind reads): the
 // pose's touchdown came 1-3 frames late and the contact 0.02 s short (0.083-0.142 against 0.104-0.146 s);
@@ -444,6 +460,67 @@ export function splitsWithVideo(legs, video) {
     return { ...splitsOf([L[0], F * (1 - r), F * r]), from6: 'video' };
   }
   return splitsOf(L);
+}
+
+// The steps of one stretch [a, b] of the video clock: their rate, how many fit its time, and their
+// length (the measured ones' mean, else the stretch's speed over the rate, "≈").
+export function stretchSteps(L, a, b, v) {
+  if (!L || !Number.isFinite(a) || !Number.isFinite(b)) return null;
+  const S = L.rows.filter(r => r.rate != null && !r.missing && !r.takeoff && Number.isFinite(r.t1) && (r.t + r.t1) / 2 > a && (r.t + r.t1) / 2 < b);
+  if (!S.length) return null;
+  const rate = S.length / S.reduce((x, r) => x + 1 / r.rate, 0), lens = S.filter(r => r.measured).map(r => r.length);
+  const seen = L.rows[0].t <= a + 0.05;
+  const cts = S.map(r => r.contact).filter(x => x > 0);
+  return { rate, steps: seen ? Math.round(rate * (b - a)) : null, seen, length: lens.length >= 2 ? lens.reduce((x, y) => x + y, 0) / lens.length : v ? v / rate : null, approx: lens.length < 2, contact: cts.length ? cts.reduce((x, y) => x + y, 0) / cts.length : null };
+}
+// The steps of one Freelap stretch by the gates' own clock (the rows' zone: '21' = 21-11 m, '11' and
+// '6' the two halves of 11-1 m). The cone times read in the picture run about 8 % long across the
+// hall, so a window cut by them took in steps from before the stretch: IMG_5155, 21-11 m read
+// 4.11 kr/s with the two steps before the gate in it, 4.32 by the gates (3 Dec 2026).
+// v: the stretch's speed, secs: its time. → the same fields as stretchSteps, or null under two steps.
+export function zoneRows(L, zones, v = null, secs = null) {
+  const S = (L?.rows ?? []).filter(r => zones.includes(r.zone) && r.rate != null && !r.missing && !r.takeoff);
+  if (S.length < 2) return null;
+  const rate = S.length / S.reduce((x, r) => x + 1 / r.rate, 0), lens = S.filter(r => r.measured).map(r => r.length), cts = S.map(r => r.contact).filter(x => x > 0);
+  const seen = L.rows.some(r => !r.missing && r.t < S[0].t - 1e-6);
+  return { rate, steps: seen && secs > 0 ? Math.round(rate * secs) : null, seen, length: lens.length >= 2 ? lens.reduce((x, y) => x + y, 0) / lens.length : v ? v / rate : null, approx: lens.length < 2,
+    contact: cts.length ? cts.reduce((x, y) => x + y, 0) / cts.length : null };
+}
+export const zonesOf = (to, from, L) => (to === 21 && from === 11 ? ['21'] : to === 11 && from === 6 ? ['11'] : to === 6 && from === 1 ? ['6'] : to === 11 && from === 1 ? ['11', '6'] : null);
+export const PICTURE_CUT = 'Úseky sú podľa kužeľov v obraze, približne.';
+// The rows of the stretch table (Freelap time, speed, change and the steps in each). The steps go into a
+// stretch by the Freelap gates' clock wherever the record has gate times (L.sp: the rows' zones), with
+// or without 5 m pieces (4 Dec 2026: the table without pieces still cut by the picture's cone marks,
+// about 8 % long across the hall). Only without gate times are they cut by the cones in the picture:
+// byPicture then, and the table says so (PICTURE_CUT).
+// L: lastSteps (rows with zone, t, t1, rate), s: splitsWithVideo, five: fivePieces, steps / ts: the record's.
+export function stretchRows(L, s, five, marks0, steps, ts) {
+  const parts = five?.parts ?? [], marks = marks0 ?? {};
+  let byPicture = false;
+  // the pieces' ends on the gates' clock: back from the 1 m instant (L.t1) by the pieces' Freelap times
+  const T = { 1: L?.t1 };
+  for (const p of [...parts].reverse()) if (Number.isFinite(T[p.from]) && p.s > 0) T[p.to] = T[p.from] - p.s;
+  // the rows' zones where they are the piece itself ('11' is 11-6 only when the gates' 11-1 m is split at 6 m)
+  const halves = L?.sp?.s11_6 != null;
+  const zoneOk = (to, from) => zonesOf(to, from) && (halves || !((to === 11 && from === 6) || (to === 6 && from === 1)));
+  const clock = (to, from, v, secs) => {
+    if (!L?.sp) return null;
+    const z = zoneOk(to, from) ? zoneRows(L, zonesOf(to, from), v, secs) : null;
+    if (z) return z;
+    return Number.isFinite(T[to]) && Number.isFinite(T[from]) ? stretchSteps(L, T[to], T[from], v) : null;
+  };
+  const picture = (a, b, v) => { const st = stretchSteps(L, a, b, v); if (st) byPicture = true; return st; };
+  let rows = parts.map((p, i) => ({ label: `${p.to}–${p.from}`, s: p.s, v: p.v, chg: i ? (p.v / parts[i - 1].v - 1) * 100 : null,
+    st: clock(p.to, p.from, p.v, p.s) ?? (five.src === 'marks' || Number.isFinite(marks[p.to]) ? picture(marks[p.to], marks[p.from], p.v) : null) }));
+  if (!rows.length && s && steps?.length) {
+    const fromMarks = Number.isFinite(marks[21]) && Number.isFinite(marks[11]);   // splitSteps cut by the cones read in the picture
+    rows = (splitSteps(steps.map((x, i) => ({ ...x, td: i })), ts ?? [], s, marks0) ?? []).map(z => {
+      const secs = z.label === '21–11 m' ? s.s21_11 : z.label === '11–6 m' ? s.s11_6 : z.label === '6–1 m' ? s.s6_1 : s.s1_11;
+      const [to, from] = z.label.replace(' m', '').split('–').map(Number), v = secs > 0 ? (to - from) / secs : null;
+      return { label: z.label.replace(' m', ''), s: secs, v, chg: null, st: clock(to, from, v, secs) ?? (fromMarks ? picture(z.a, z.b, v) : stretchSteps(L, z.a, z.b, v)) };
+    });
+  }
+  return { rows, byPicture };
 }
 
 export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspect, onProgress = () => {}, onChange = () => {}, onDeleted = () => {}, saveClip, loadClip, loadOriginal, dropClip, storePose, loadPose, makePlayer, onAsk = null, legsOf = () => null }) {
@@ -621,6 +698,7 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
       return t6 != null && ts[i] >= t6 ? '6' : '11';
     };
     const speedAt = z => (z === 'pre' ? null : z === 'pen' ? (sp ? sp.v6_1 ?? sp.v1_11 : rec.speeds?.pen ?? null) : z === '21' ? sp.v21_11 : z === '11' ? (t6 != null ? sp.v11_6 : sp.v1_11) ?? sp.v1_11 : sp.v6_1 ?? sp.v1_11);
+    const tk = takeoffOf(steps, rec.who);
     const R = runupNow(rec), mine = td => (R && Number.isFinite(td) ? R.steps.find(s => !s.gap && s.len != null && Math.abs(s.td - td) <= 3) : null);
     const rows = steps.map((st, i) => {
       const last = i === steps.length - 1, z = zoneOf(i);
@@ -629,11 +707,11 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
       const nu = !last && !st.missing && (z !== 'pre' || !sp) ? mine(st.td) : null;
       const old = period && v ? v * period : null;
       const length = nu ? nu.len : old;
-      return { n: total - (steps.length - 1 - i), foot: footOf(i, steps.length, rec.who), contact: ok ? st.contact : null, air: !last && ok ? st.air : null,
+      return { n: total - (steps.length - 1 - i), foot: footOf(i, steps.length, rec.who, tk.foot), contact: ok ? st.contact : null, air: !last && ok ? st.air : null,
         rate: period ? 1 / period : null, length, approx: length != null && (!nu || R.est), measured: !!nu && !R.est, pm: nu?.pm ?? null,
-        speed: nu?.v ?? (length != null && period ? length / period : null), takeoff: last, pen: i === steps.length - 2, zone: z, t: ts[i], t1: last ? null : ts[i + 1], missing: !!st.missing };
+        speed: nu?.v ?? (length != null && period ? length / period : null), takeoff: last, pen: i === steps.length - 2, zone: z, t: ts[i], t1: last ? null : ts[i + 1], missing: !!st.missing, td: Number.isInteger(st.td) ? st.td : null };
     });
-    return { total, rows, sp, R };
+    return { total, rows, sp, R, take: tk.foot, footOdd: tk.odd, t1 };
   }
   const SEG = sp => ({
     pre: sp ? ['Pred Freelapom', 'bez dĺžky kroku'] : null,
@@ -648,14 +726,16 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
     const steps = L.rows.filter(r => !r.missing);
     if (!steps.length) return '';
     const { first, rows } = pairSteps(steps), name = { r: 'Z pravej', l: 'Z ľavej' }, other = first === 'r' ? 'l' : 'r', seg = SEG(L.sp);
-    const cells = s => cols.map(([, f], k) => `<td${k ? '' : ' class="k"'}>${s ? f(s) : ''}</td>`).join('');
+    // a tap on a step's cells shows that touchdown in the video (data-rb-seek: its frame)
+    const sk = s => (L.seek && s?.td != null ? ` data-rb-seek="${s.td}"` : '');
+    const cells = s => cols.map(([, f], k) => `<td${k ? '' : ' class="k"'}${sk(s)}>${s ? f(s) : ''}</td>`).join('');
     let at = null, out = `<tr><th></th><th class="g" colspan="${cols.length}">${name[first]}</th><th class="gap"></th><th class="g" colspan="${cols.length}">${name[other]}</th></tr>
       <tr><th>krok</th>${cols.map(c => `<th>${c[0]}</th>`).join('')}<th class="gap"></th>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr>`;
     for (const r of rows) {
       const s = r.a ?? r.b, here = s.zone;
       if (groups && here !== at && seg[here]) out += `<tr class="grp"><td colspan="${2 * cols.length + 2}">${seg[here][0]}${seg[here][1] ? `<small>${seg[here][1]}</small>` : ''}</td></tr>`;
       at = here;
-      out += `<tr><td>${s.n}</td>${cells(r.a)}<td class="gap"></td>${cells(r.b)}</tr>`;
+      out += `<tr><td${sk(s)}>${s.n}</td>${cells(r.a)}<td class="gap"></td>${cells(r.b)}</tr>`;
     }
     return `<table class="gt rb-pairs">${out}</table>`;
   }
@@ -676,7 +756,7 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
     const W = 358, y0 = 22, D = 22, X = d => 8 + ((D - d) * (W - 16)) / D;   // d = metres before the board
     const top = Math.max(...pieces.map(p => p.v)), hi = pieces.length > 1 ? pieces.findIndex(p => p.v === top) : -1;
     // the footprints: the board contact at 0, each measured step back from it
-    const P = [{ d: 0, foot: 'r' }];
+    const P = [{ d: 0, foot: L?.take ?? 'r' }];
     const back = (L?.rows ?? []).filter(r => !r.takeoff).reverse();
     for (const r of back) { if (!r.measured || r.length == null) break; const d = P.at(-1).d + r.length; if (d > D - 0.3) break; P.push({ d, foot: r.foot, len: r.length }); }
     const prints = P.length >= 3, h = prints ? 106 : 60;
@@ -718,46 +798,17 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
     }
     return { svg: `<svg viewBox="0 0 ${W} ${y0 + h + (sh ? 54 : 22)}" role="img" aria-label="Posledných 21 m: úseky Freelapu a kroky">${o}</svg>`, prints, tint: hi >= 0, n: P.length - 1, shape: sh };
   }
-  // The steps of one stretch [a, b] of the video clock: their rate, how many fit its time, and their
-  // length (the measured ones' mean, else the stretch's speed over the rate, "≈").
-  function stretchSteps(L, a, b, v) {
-    if (!L || !Number.isFinite(a) || !Number.isFinite(b)) return null;
-    const S = L.rows.filter(r => r.rate != null && !r.missing && !r.takeoff && Number.isFinite(r.t1) && (r.t + r.t1) / 2 > a && (r.t + r.t1) / 2 < b);
-    if (!S.length) return null;
-    const rate = S.length / S.reduce((x, r) => x + 1 / r.rate, 0), lens = S.filter(r => r.measured).map(r => r.length);
-    const seen = L.rows[0].t <= a + 0.05;
-    const cts = S.map(r => r.contact).filter(x => x > 0);
-    return { rate, steps: seen ? Math.round(rate * (b - a)) : null, seen, length: lens.length >= 2 ? lens.reduce((x, y) => x + y, 0) / lens.length : v ? v / rate : null, approx: lens.length < 2, contact: cts.length ? cts.reduce((x, y) => x + y, 0) / cts.length : null };
-  }
-  // The steps of one Freelap stretch by the gates' own clock (the rows' zone: '21' = 21-11 m, '11' and
-  // '6' the two halves of 11-1 m). The cone times read in the picture run about 8 % long across the
-  // hall, so a window cut by them took in steps from before the stretch: IMG_5155, 21-11 m read
-  // 4.11 kr/s with the two steps before the gate in it, 4.32 by the gates (3 Dec 2026).
-  // v: the stretch's speed, secs: its time. → the same fields as stretchSteps, or null under two steps.
-  function zoneRows(L, zones, v = null, secs = null) {
-    const S = (L?.rows ?? []).filter(r => zones.includes(r.zone) && r.rate != null && !r.missing && !r.takeoff);
-    if (S.length < 2) return null;
-    const rate = S.length / S.reduce((x, r) => x + 1 / r.rate, 0), lens = S.filter(r => r.measured).map(r => r.length), cts = S.map(r => r.contact).filter(x => x > 0);
-    const seen = L.rows.some(r => !r.missing && r.t < S[0].t - 1e-6);
-    return { rate, steps: seen && secs > 0 ? Math.round(rate * secs) : null, seen, length: lens.length >= 2 ? lens.reduce((x, y) => x + y, 0) / lens.length : v ? v / rate : null, approx: lens.length < 2,
-      contact: cts.length ? cts.reduce((x, y) => x + y, 0) / cts.length : null };
-  }
-  const zonesOf = (to, from, L) => (to === 21 && from === 11 ? ['21'] : to === 11 && from === 6 ? ['11'] : to === 6 && from === 1 ? ['6'] : to === 11 && from === 1 ? ['11', '6'] : null);
   // The pieces as the sprint's "Desiatky" table: Freelap (time, speed, change) and the steps in each.
   function stretchTable(rec, L, s, five) {
-    const parts = five.parts, marks = rec.marks ?? {};
-    if (!parts.length && !s) return '';
-    let rows = parts.map((p, i) => ({ label: `${p.to}–${p.from}`, s: p.s, v: p.v, chg: i ? (p.v / parts[i - 1].v - 1) * 100 : null,
-      st: (L?.sp && zonesOf(p.to, p.from) ? zoneRows(L, zonesOf(p.to, p.from), p.v, p.s) : null) ?? (five.src === 'marks' || Number.isFinite(marks[p.to]) ? stretchSteps(L, marks[p.to], marks[p.from], p.v) : null) }));
-    if (!rows.length && s) rows = (splitSteps(rec.steps.map((x, i) => ({ ...x, td: i })), rec.ts ?? [], s, rec.marks) ?? []).map(z => ({ label: z.label, s: z.label === '21–11 m' ? s.s21_11 : z.label === '11–6 m' ? s.s11_6 : z.label === '6–1 m' ? s.s6_1 : s.s1_11, v: null, chg: null, st: stretchSteps(L, z.a, z.b, null) }))
-      .map(r => ({ ...r, v: r.s > 0 ? (r.label === '21–11 m' || r.label === '11–1 m' ? 10 : 5) / r.s : null, label: r.label.replace(' m', '') }));
+    if (!five.parts.length && !s) return '';
+    const { rows, byPicture } = stretchRows(L, s, five, rec.marks, rec.steps, rec.ts);
     if (!rows.length) return '';
     if (s?.s1_11 != null && rows.length > 2) rows.push({ label: '1–11', s: s.s1_11, v: s.v1_11, chg: Number.isFinite(s.keep) ? s.keep * 100 : null, st: null, sum: true });
     const chg = d => (d == null ? '' : `${d >= 0 ? '+' : '−'}${n1(Math.abs(d))}`);
     const anySt = rows.some(r => r.st);
     const body = rows.map(r => `<tr${r.sum ? ' class="rb-total"' : ''}><td>${r.label}</td><td class="k">${n2(r.s)}</td><td>${n2(r.v)}</td><td>${chg(r.chg)}</td>${anySt ? `<td class="gap"></td><td class="k">${r.st?.length != null ? `${r.st.approx ? '≈' : ''}${n2(r.st.length)}` : ''}</td><td>${r.st ? n2(r.st.rate) : ''}</td><td>${r.st?.steps ? `≈${r.st.steps}` : r.st && !r.st.seen ? 'mimo' : ''}</td>` : ''}</tr>`).join('');
     return `<table class="gt wide1 rb-st"><tr><th></th><th class="g" colspan="3">${five.src === 'cones' && !parts.some(p => p.src === 'freelap') ? 'Video' : 'Freelap'}</th>${anySt ? '<th class="gap"></th><th class="g" colspan="3">Kroky</th>' : ''}</tr>
-      <tr><th>m</th><th>čas s</th><th>m/s</th><th>zmena %</th>${anySt ? '<th class="gap"></th><th>krok m</th><th>kr/s</th><th>počet</th>' : ''}</tr>${body}</table>`;
+      <tr><th>m</th><th>čas s</th><th>m/s</th><th>zmena %</th>${anySt ? '<th class="gap"></th><th>krok m</th><th>kr/s</th><th>počet</th>' : ''}</tr>${body}</table>${anySt && byPicture ? `<p class="note">${PICTURE_CUT}</p>` : ''}`;
   }
   // The Freelap times as typed: the fields of the old card (21-11 and 11-1 m), at the top when the
   // run-up has no time, in "Upraviť rozbeh" when it has.
@@ -833,15 +884,16 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
     const shown = L ? L.rows.filter(r => !r.missing).length : 0;
     const stepsCap = `${shown < total ? `posledných ${shown} z ${total}` : `${total}`} ${kr(shown < total ? total : shown)}`;
     const lenCell = r => (r.takeoff ? 'odraz' : r.length != null ? `${r.approx ? '≈' : ''}${n2(r.length)}` : '–');
-    const table = L ? pairTable(L, [['krok m', lenCell], ['zem', r => ms(r.contact)], ['let', r => (r.takeoff ? '' : ms(r.air))]]) : '';
-    const rateTab = L ? pairTable(L, [['kr/s', r => (r.takeoff ? 'odraz' : r.rate ? n2(r.rate) : '–')], ['krok ms', r => (r.rate ? String(Math.round(1000 / r.rate)) : '')], ['m/s', r => (r.speed != null ? `${r.approx ? '≈' : ''}${n1(r.speed)}` : '')]], { groups: false }) : '';
+    const table = L ? pairTable({ ...L, seek: !!rec.hasClip }, [['krok m', lenCell], ['zem', r => ms(r.contact)], ['let', r => (r.takeoff ? '' : ms(r.air))]]) : '';
+    const rateTab = L ? pairTable({ ...L, seek: !!rec.hasClip }, [['kr/s', r => (r.takeoff ? 'odraz' : r.rate ? n2(r.rate) : '–')], ['krok ms', r => (r.rate ? String(Math.round(1000 / r.rate)) : '')], ['m/s', r => (r.speed != null ? `${r.approx ? '≈' : ''}${n1(r.speed)}` : '')]], { groups: false }) : '';
     const RU = L?.R, pm = RU && !RU.est ? (RU.ref === 'freelap2' ? '±4 cm' : '±7 cm') : null;
     const acc = [anyMeasured ? `krok ${pm}` : (L?.rows ?? []).some(r => r.length != null) ? 'krok ≈ ±5 %' : '', 'zem a let ±10 ms'].filter(Boolean).join(', ');
     const inote = L ? `<details class="inote"><summary>Presnosť: ${acc}. Ťukni pre viac.</summary><div>
         <p>Rozbeh ${total} krokov${run?.steps ? ' (Freelap)' : ''}: ${total} odraz, ${total - 1} predposledný. ${shown < total ? `Na videu je posledných ${shown} krokov. ` : ''}${L.sp ? 'Pred Freelapom (pred 21 m) zem, let a frekvencia, bez dĺžky kroku.' : ''}</p>
         ${anyMeasured ? `<p>Dĺžka kroku ako v šprinte: od chvíle, keď je telo nad špičkou jednej nohy, po chvíľu nad špičkou druhej, a metre medzi nimi z úsekov Freelapu (${RU.ref === 'freelap2' ? 'dva úseky, 21–11 a 11–1 m' : 'jeden úsek 11–1 m'}). Posledný krok na dosku do dotyku na doske. Rozdiel ľavá a pravá a susedné kroky ±1–2 cm.</p>` : ''}
         ${(L.rows ?? []).some(r => r.approx && r.length != null) ? `<p>„≈“: ${L.sp ? 'krok, ktorý sa takto nedal prečítať, je rýchlosť úseku z Freelapu krát čas kroku z videa (±5 %).' : RU?.est ? 'bez Freelapu len posledné kroky z rýchlosti tela vo videu, odhad (±9 cm a viac).' : 'bez Freelapu len z rýchlosti dráhy vo videu, odhad.'}</p>` : ''}
-        <p>Zem a let z videa, každý dotyk a odlepenie ±1 snímka (±8 ms) pri 85–87 % krokov; zem a let jedného kroku preto ±10–20 ms, krok z dotyku na dotyk je presnejší a len z neho sa porovnáva rytmus nôh. Kroky sú pomenované od odrazu z pravej dozadu.</p>
+        <p>Zem a let z videa, každý dotyk a odlepenie ±1 snímka (±8 ms) pri 85–87 % krokov; zem a let jedného kroku preto ±10–20 ms, krok z dotyku na dotyk je presnejší a len z neho sa porovnáva rytmus nôh. Kroky sú pomenované od odrazu ${L.take === 'l' ? 'z ľavej' : 'z pravej'} dozadu.</p>
+        ${L.footOdd ? '<p>V tomto zázname vyšiel odraz z druhej nohy, než z ktorej skáčeš. Ľavá a pravá sú tu zrejme zamenené, alebo je odraz o jeden dotyk inde: dĺžky ber ako približné.</p>' : ''}
         <p>V grafe je bod jeden pár krokov.</p></div></details>` : '';
     // ----- folds -----
     const stTab = stretchTable(rec, L, s, five);
@@ -991,11 +1043,16 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
     const box = root.querySelector('[data-rb-clip]');
     if (!box) return;
     if (player?.id === rec.id && player.el?.isConnected) return;
+    // a redraw while the clip loads (the comment, the step lengths read again) puts a new box on the
+    // screen: only the box still shown gets the player, or the page's taps went to a detached one (4 Dec)
     const blob = await loadClip(rec.id).catch(() => null);
+    if (!box.isConnected) return;
     if (!blob || current !== rec.id) { if (!blob) box.innerHTML = '<p class="note">Video sa v telefóne nenašlo.</p>'; return; }
+    if (player?.id === rec.id && player.el?.isConnected) return;
     box.innerHTML = '';
     try {
       const p = await makePlayer(box, blob);
+      if (!box.isConnected || current !== rec.id) { p.player?.dispose?.(); return; }
       const src = p.player?.src, k = src?.width && rec.overlay?.W ? src.width / rec.overlay.W : 1;
       const hud = { tl: hudTimeline(rec, k), k };
       if (p.player?.overlays && src) p.player.overlays.push(hudOverlay(t => hud.tl(t), p.player, { W: src.width, H: src.height }));
@@ -1008,6 +1065,13 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
   const redrawTarget = rec => { const box = root.querySelector('[data-rb-target-box]'), cue = root.querySelector('[data-rb-cue]'); if (box) box.outerHTML = targetHtml(rec); if (cue) cue.outerHTML = cueBoxHtml(rec); };
   const parse = s => { const v = parseFloat(String(s ?? '').replace(',', '.')); return Number.isFinite(v) && v > 0.3 && v < 3 ? v : null; };
   root.addEventListener('click', e => {
+    // a step in the table: the video to a few frames before its touchdown, paused, and scrolled into view
+    const sk = e.target.closest('[data-rb-seek]');
+    if (sk) {
+      const pl = player?.id === current ? player.p?.player : null, f = +sk.dataset.rbSeek;
+      if (pl && Number.isFinite(f)) { pl.pause?.(); pl.show(Math.max(0, f - 4)); player.el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }); }
+      return;
+    }
     const ak = e.target.closest('[data-rb-ask]');
     if (ak && onAsk) { onAsk(ak.dataset.rbAsk); return; }
     const wb = e.target.closest('[data-rb-who]');

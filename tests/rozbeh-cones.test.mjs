@@ -219,3 +219,49 @@ test('a flat cone at 15,2 m too: the card stays, and the place is named to 5 m',
   const sh = speedShape(P.fine); assert.equal(sh.kind, 'hold'); assert.equal(sh.from, 16);
   assert.match(targetCueHtml(P), /Zrýchľuješ do 16 m pred doskou/);
 });
+
+// The stretch table without 5 m pieces (4 Dec 2026): the steps go into 21-11 / 11-1 m by the Freelap
+// gates' clock (the rows' zones), not by the cone marks read in the picture, which run about 8 % long
+// across the hall; only a record without gate times keeps the picture's cut, and says so.
+test('stretch table: steps by the gates\' clock with or without pieces, the picture\'s cut only without gates', async () => {
+  const { stretchRows, PICTURE_CUT } = await import('../js/rozbeh-view.js');
+  // 12 touchdowns every 0.25 s, take-off at 2.75 s; the gates put 21-11 m on steps 2-5, 11-1 m on 6-10
+  const zone = i => (i < 2 ? 'pre' : i < 6 ? '21' : '11');
+  const rows = Array.from({ length: 12 }, (_, i) => ({ t: i * 0.25, t1: i < 11 ? (i + 1) * 0.25 : null, rate: i < 11 ? 4 : null, missing: false, takeoff: i === 11, zone: zone(i), measured: false, length: null, contact: 0.11 }));
+  const s = splitsOf([1.08, 1.05]), L = { rows, sp: s, t1: 2.75 - 1 / s.v1_11 };
+  // the picture's marks a step early and 8 % long: 21 m at 0.2 s, 11 m at 1.3 s, 1 m at 2.45 s
+  const marks = { 21: 0.2, 11: 1.3, 1: 2.45 };
+  const steps = rows.map((r, i) => ({ td: i, contact: 0.11 })), ts = rows.map(r => r.t);
+  const a = stretchRows(L, s, { parts: [], src: null }, marks, steps, ts);
+  assert.equal(a.byPicture, false);
+  assert.deepEqual(a.rows.map(r => r.label), ['21–11', '11–1']);
+  assert.equal(+a.rows[0].v.toFixed(2), +(10 / 1.08).toFixed(2));
+  // by the clock: the four 21-11 m steps, about 4 kr/s x 1.08 s; the picture's window took 4 from 0.2-1.3 s too, but starting a step early
+  assert.equal(a.rows[0].st.rate, 4); assert.equal(a.rows[0].st.steps, 4);
+  assert.ok(Math.abs(a.rows[0].st.length - 10 / 1.08 / 4) < 1e-9 && a.rows[0].st.approx);
+  // the same table with no gate times (no L.sp): cut by the picture's marks, flagged
+  const b = stretchRows({ rows, sp: null }, null, { parts: [{ to: 21, from: 11, s: 1.1, v: 10 / 1.1, src: 'video' }, { to: 11, from: 1, s: 1.15, v: 10 / 1.15, src: 'video' }], src: 'cones' }, marks, steps, ts);
+  assert.equal(b.byPicture, true);
+  assert.ok(b.rows[0].st && b.rows[1].st);
+  assert.equal(PICTURE_CUT, 'Úseky sú podľa kužeľov v obraze, približne.');
+  // gates and pieces: the clock, never the picture
+  const c = stretchRows(L, s, { parts: fiveFromMarks([1.08, 1.05], { 21: 0.2, 11: 1.3, 6: 1.9, 1: 2.45 }), src: 'marks' }, { 21: 0.2, 11: 1.3, 6: 1.9, 1: 2.45 }, steps, ts);
+  assert.equal(c.byPicture, false);
+  // 11-6 and 6-1 by the gates' clock (the 1 m instant back by Freelap's share), not 11-6 taking all of 11-1
+  assert.deepEqual(c.rows.map(r => r.label), ['21–11', '11–6', '6–1']);
+  assert.ok(c.rows[1].st && c.rows[2].st && c.rows[1].st.steps + c.rows[2].st.steps <= 5, `${c.rows[1].st?.steps} + ${c.rows[2].st?.steps}`);
+});
+
+test('stretch table on the run-ups across the hall: with Freelap never the picture\'s cut, without it said', { skip: !have }, async () => {
+  const { stretchRows, fivePieces, splitsWithVideo } = await import('../js/rozbeh-view.js');
+  for (const id of Object.keys(WHO)) {
+    const n = nums(id), s = splitsWithVideo(FL[id] ?? null, n.videoSplits);
+    // the screen's zones as lastSteps gives them (by the gates' clock back from the take-off)
+    const tT = n.ts.at(-1), t1 = s ? tT - 1 / (s.v6_1 ?? s.v1_11) : null, t11 = s ? t1 - s.s1_11 : null, t21 = s ? t11 - s.s21_11 : null;
+    const rows = n.steps.map((st, i) => ({ t: n.ts[i], t1: n.ts[i + 1] ?? null, rate: i < n.steps.length - 1 ? 1 / (n.ts[i + 1] - n.ts[i]) : null, missing: !!st.missing, takeoff: i === n.steps.length - 1,
+      zone: !s ? 'pre' : n.ts[i] < t11 - 0.02 ? (n.ts[i] >= t21 - 0.02 ? '21' : 'pre') : '11', measured: false, length: null, contact: st.contact }));
+    const five = fivePieces(FL[id] ?? null, n.fiveM, n.marks), out = stretchRows({ rows, sp: s, t1 }, s, five, n.marks, n.steps, n.ts);
+    if (s) assert.equal(out.byPicture, false, `${id} with Freelap cut by the picture`);
+    else assert.ok(!out.rows.some(r => r.st) || out.byPicture, `${id} without Freelap not flagged`);
+  }
+});

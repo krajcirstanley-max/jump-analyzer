@@ -143,7 +143,7 @@ test('the target rule: max(weak edge, value + one finalists\' spread); no ceilin
   // more than a spread under the weak edge: the edge
   const lo = at(2.7, 0.40);
   near(lever(lo, 'takeoff').target, 3.1); assert.equal(lever(lo, 'takeoff').mark, 'edge'); assert.equal(lever(lo, 'takeoff').markText, 'dolný okraj finalistov');
-  near(lever(lo, 'landing').target, 0.55); assert.equal(lever(lo, 'landing').mark, 'edge');
+  near(lever(lo, 'landing').target, 0.58); assert.equal(lever(lo, 'landing').mark, 'edge');   // the band's weak edge: finalists' mean − 1 SD (WA 2018), metrics.js
   // nearer than a spread to the edge, inside the band, past the strong edge: his value plus a spread
   for (const [vy, reach] of [[2.99, 0.49], [3.05, 0.52], [3.2, 0.58], [3.8, 0.68], [4.25, 0.76], [4.6, 0.9]]) {
     const w = at(vy, reach), t = lever(w, 'takeoff'), l = lever(w, 'landing');

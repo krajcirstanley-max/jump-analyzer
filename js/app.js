@@ -20,6 +20,7 @@ import { pairRun, modeOfRun, isFlyRun, runMetres } from './analysis/sprint.js';
 import { flyWhatIf } from './analysis/sprint-advice.js';
 import { cleanLegs } from './freelap/frame.js';
 import { CHIPS } from './freelap/listen.js';
+import { runOwner as chipOwner, pickAthlete, probableOwner, hintText } from './who-check.js';
 import { initCompare } from './compare-view.js';
 let compareView = null;   // two jumps side by side (compare-view.js), set up below
 import { jumpSummary, listHtml, todayHtml, trendsHtml, whoBarHtml } from './train-view.js';
@@ -36,7 +37,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.52.3';
+const APP_VERSION = '0.53.0';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -337,8 +338,12 @@ async function showPlace(id, a) {
 // The server found someone else than the guess: the attempt is theirs. The clip stored under the
 // guess goes once the attempt is saved under the right name.
 let staleClip = null;
+// Without a reading from the server (it was unsure, or the analysis ran on the phone) the chip that
+// timed the run while the app filmed it says who ran; only then the guess (who-check.js).
+const athleteIds = Object.keys(ATHLETES);
 function adoptWho(result) {
-  const id = result?.who?.id;
+  const run = filmedRuns.get(currentClip?.file?.name) ?? null;
+  const id = pickAthlete({ serverWho: result?.who?.id ?? null, runWho: chipOwner(run, CHIPS, athleteIds), guess: null, ids: athleteIds });
   if (!(id in ATHLETES)) return;
   rememberAthlete(id);
   if (id === resultAthlete) return;
@@ -348,6 +353,36 @@ function adoptWho(result) {
 
 $('res-who').addEventListener('click', () => swapAthlete());
 $('res-meta').addEventListener('click', () => swapAthlete());
+
+// One line under the name when the attempt's own evidence names the other athlete (who-check.js):
+// the server's reading stored with its pose, or the chip of the Freelap run timed at its take-off.
+// Nothing moves by itself: the button runs the same swap as a tap on the name, and a tap on the name
+// swaps it back. An attempt the athlete has moved by hand (whoBy) is left alone.
+function whoCheckBox() {
+  let el = $('res-whocheck');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'res-whocheck';
+    $('res-meta').after(el);
+    el.addEventListener('click', e => { if (e.target.closest('button')) swapAthlete(); });
+  }
+  return el;
+}
+async function drawWhoCheck() {
+  const el = whoCheckBox(), id = resultId, a = resultAthlete;
+  el.innerHTML = '';
+  if (!id || !a || !jump || jump.error) return;
+  const rec = await hist.getAttempt(id);
+  if (id !== resultId || a !== resultAthlete || !rec || rec.whoBy === 'hand') return;
+  const clip = currentClip ?? { file: { name: rec.file, size: rec.size }, recordedAt: rec.recordedAt };
+  const key = jump.runKey ?? rec.runKey ?? null;
+  let run = key ? freelapView.runs().find(r => r.key === key) ?? null : null;
+  // not paired (a run of the other chip never pairs with this athlete): the one run timed at its take-off
+  if (!run) run = jumpRun(clip, null, takeoffTime(jump, pose, player?.ts ?? pose?.ts ?? null), id);
+  const hint = hintText(probableOwner({ athlete: a, serverWho: pose?.who?.id ?? null, runWho: chipOwner(run, CHIPS, athleteIds), ids: athleteIds }), ATHLETES);
+  if (!hint) return;
+  el.innerHTML = `<div class="stale"><span>${esc(hint.line)}</span><button type="button">${esc(hint.button)}</button></div>`;
+}
 async function swapAthlete() {
   if (!resultId || !pose || !jump || jump.error || isBusy) return;
   const oldId = resultId, to = otherAthlete(resultAthlete);
@@ -368,6 +403,7 @@ async function swapAthlete() {
   const newId = resultId;
   const corrected = old.measured != null || old.split != null || !!cleanEdges(old.edges);
   if (old.feel != null || old.runup != null || corrected || old.tapeFrom != null || old.edges) await hist.patchAttempt(newId, { feel: old.feel ?? null, runup: old.runup ?? null, measured: old.measured ?? null, split: old.split ?? null, tapeFrom: old.tapeFrom ?? null, edges: cleanEdges(old.edges) });
+  if (newId !== oldId) await hist.patchAttempt(newId, { whoBy: 'hand' });   // the athlete decided: no "is it hers?" line on it any more
   if (newId === oldId) { if (corrected) { Object.assign(jump, { measured: old.measured ?? null, split: old.split ?? null, tapeFrom: old.tapeFrom ?? null, edges: cleanEdges(old.edges) }); rejudge(newId, old.runup ?? null, true); } return; }
   // The player still reads the old clip: let go of it, drop the old attempt, open the new one.
   runId++;
@@ -397,6 +433,7 @@ function clearResult() {
   current?.input?.dispose?.(); current = null;
   pose = null; jump = null; cloudCoach = null; awaitingCoach = false; resultId = null;
   for (const id of ['res-progress', 'res-msg', 'res-after']) $(id).classList.add('hidden');
+  whoCheckBox().innerHTML = '';
   syncWhoPill();
   playerBackHome();
   $('res-empty').classList.remove('hidden');
@@ -657,6 +694,10 @@ function releaseHeld() {
 }
 function dropHeld() {
   if (held) hist.dropIfOrphan(held.id);
+  // The clip stored under the guess before the server named the other athlete (adoptWho): when no
+  // attempt was saved (the jump could not be measured, or the screen was left) it went nowhere and
+  // stayed on the phone under the wrong name (30 Nov 2026, 18:00:20 and 18:27:03).
+  if (staleClip) { hist.dropIfOrphan(staleClip); staleClip = null; }
   releaseHeld();
 }
 
@@ -713,6 +754,7 @@ function analyzePose(file, stillCurrent, opts = {}) {
         return resolve({ error });
       }
       pose = result;
+      adoptWho(result);   // no server reading here: the chip heard while filming, if any
       finishPose();
       resolve(result);
     };
@@ -945,6 +987,7 @@ function showJump() {
   const rec = hist.attemptRecord(jump, { athlete: resultAthlete, ...currentClip });
   rec.algo = JUMP_ALGO;
   if (jump.runKey) rec.runKey = jump.runKey;
+  rec.serverWho = pose?.who?.id ?? null;   // whom the server saw, for the lists' "whose is it?" mark (who-check.js)
   rec.coachPending = awaitingCoach;
   rec.coachJob = awaitingCoach ? screenJob : null;
   resultId = rec.id;
@@ -1120,6 +1163,7 @@ function present(feel, noReplayNote) {
   $('res-ask').classList.toggle('hidden', !cloudReady() || !jump || !!jump.error);
   $('res-again').classList.toggle('hidden', !cloudReady() || !resultId);
   syncWhoPill();
+  saved.then(drawWhoCheck).catch(() => {});
 }
 
 // Reopens a saved attempt: its clip, keypoints and numbers, no re-analysis.
@@ -1385,6 +1429,7 @@ async function refreshFeeds() {
   // the training review and the training video: small buttons on the day's line (2026-11-29: "nie takto veľké")
   const recapOf = day => { const h = sessionButton(items, day) + recapButtons(items, day); return h ? `<div class="day-acts">${h}</div>` : ''; };
   $('today').innerHTML = todayHtml(items, recapOf, { who: whoF, bar: whoBarHtml(ATHLETES, whoF, sel.on), sort: sortF, athletes: ATHLETES, kind, stats: (who, day) => dayStats(who, items, day) });
+  $('hist-who').closest('.card').classList.add('v2', 'v2-lists', 'v2-hist');   // the heading and the kind filter in the 0.52 look too
   $('hist-who').innerHTML = whoBarHtml(ATHLETES, whoF, sel.on);
   if (histFilter !== 'freelap') $('hist-list').innerHTML = listHtml(items, histFilter, recapOf, whoF, sortF);
 }
@@ -1835,18 +1880,21 @@ async function followBackground(ctx, start) {
 // The numbers of a background jump saved as an attempt, its coaching still to come. null when no
 // jump came out: the row stays, with its stored clip, so it can be tried again.
 async function saveNumbers(ctx, result, jobId) {
-  const a = result?.who?.id in ATHLETES ? result.who.id : ctx.athlete, who = ATHLETES[a];
+  // the server's reading, else the chip heard while filming, else the guess (who-check.js)
+  const a = pickAthlete({ serverWho: result?.who?.id ?? null, runWho: chipOwner(filmedRuns.get(ctx.clip?.file?.name), CHIPS, athleteIds), guess: ctx.athlete, ids: athleteIds }), who = ATHLETES[a];
   let j = result && !result.error ? analyzeJump(result, who.sex, result.ts ?? null, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb, sideLam: who.sideLam ?? null }) : { error: 'no result' };
   const fl = jumpRun(ctx.clip, a, takeoffTime(j, result, result?.ts), hist.attemptId(a, ctx.clip.file)), split = runSplit(fl);
   if (split) runOwner.set(fl.key, hist.attemptId(a, ctx.clip.file));
   if (split) j = analyzeJump(result, who.sex, result.ts ?? null, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb, split, legs: runLegs(fl), sideLam: who.sideLam ?? null });
-  if (j.error) { bgSet(ctx.id, { stage: 'skok sa nenašiel · ťukni a skús znova', error: true }); return null; }
+  // the row says whose it is by the reading too, and a retry goes under that name
+  if (j.error) { bgSet(ctx.id, { athlete: a, stage: 'skok sa nenašiel · ťukni a skús znova', error: true }); return null; }
   j.coach = null;
   if (split) j.split = split;   // Freelap's time stands like a typed one
   scoreJump(j, a, hist.attemptId(a, ctx.clip.file));
   const rec = hist.attemptRecord(j, { athlete: a, ...ctx.clip });
   rec.algo = JUMP_ALGO;
   if (split) rec.runKey = fl.key;
+  rec.serverWho = result?.who?.id ?? null;   // whom the server saw (who-check.js)
   // A re-analysis keeps what was typed for this jump (feel, run-up steps, the tape); the hand-moved
   // contacts go, since redoing the reading is the point (2026-11-23, "Znovu analyzovať").
   const old = await hist.getAttempt(rec.id);

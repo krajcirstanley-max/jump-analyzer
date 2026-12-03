@@ -289,3 +289,30 @@ test('older step reading: no mid and no sideFit on the stored steps', async () =
   assert.equal(olderSteps({ steps: st, sideFit: { v: 2, n: 4, sxx: 1e-3, sxy: 4e-4 } }), false);
   assert.equal(olderSteps({ steps: [] }), false);
 });
+
+// ----- the history under an old run: only runs up to it (2026-12-04) -----
+test('an old run\'s "predošlé behy" and its best run never include a later run; no time cuts nothing', async () => {
+  const { historyOf } = await import('../js/sprint-view.js');
+  const L = t => [leg(t, 2.2, 4.5), leg(t, 2.2, 4.5)];
+  const item = (id, at, t, aheadCm) => ({ r: { id, at }, a: { ...fly(L(t)), looks: { all: { aheadCm } } }, run: { legs: [t, t] } });
+  const T = day(22, 14, 0);
+  const mine = [item('later', T + 3600e3, 0.95, 50), item('earlier', T - 3600e3, 1.02, 30), item('notime', null, 1.05, 31)];
+  const rec = { id: 'now', at: T }, a = fly(L(1.0)), run = { legs: [1.0, 1.0] };
+  const h = historyOf(rec, a, run, mine);
+  assert.equal(h.others.length, 2, 'the later run is out, the one without a time stays');
+  assert.ok(!h.others.some(o => o.at === T + 3600e3));
+  assert.equal(h.best.at, T - 3600e3, 'the best run is the best one up to this run, not the faster later one');
+  assert.ok(h.tens.every(x => !Number.isFinite(x.at) || x.at <= T));
+  // the later run's foot reading would have fired "v tvojich predošlých behoch" with its 50 cm
+  assert.ok(!JSON.stringify(sprintAdvice({ ...a, looks: { all: { aheadCm: 45 } } }, { others: h.others })).includes('50 cm'));
+  const all = historyOf({ id: 'now', at: null }, a, run, mine);
+  assert.equal(all.others.length, 3);
+  assert.equal(all.best.at, T + 3600e3);
+});
+
+test('a record saved by this app is never "older" though every hip reading failed', async () => {
+  const { olderSteps } = await import('../js/sprint-view.js');
+  const st = [{ foot: 'r', td: 1, to: 1.1, step: 0.22, contact: 0.1, flight: 0.12, frames: [120, 132] }];
+  assert.equal(olderSteps({ steps: st, algo: 7 }), true, 'an older record: no stamp, no mid');
+  assert.equal(olderSteps({ steps: st, algo: 7, hips: 1 }), false, 'the current reading found no hips');
+});

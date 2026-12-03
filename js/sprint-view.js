@@ -201,7 +201,9 @@ function pairTable(a, cols, { groups = true } = {}) {
   const steps = (a.steps ?? []).map((s, i) => ({ ...s, i }));
   if (!steps.length) return '';
   const { first, rows } = pairSteps(steps), name = { r: 'Z pravej', l: 'Z ľavej' }, other = first === 'r' ? 'l' : 'r';
-  const cells = s => cols.map(([, f], k) => `<td${k ? '' : ' class="k"'}>${s ? f(s) : '–'}</td>`).join('');
+  // a tap on a step's cells shows that touchdown in the video (data-sp-seek: its frame in the clip)
+  const sk = s => (Number.isFinite(s?.frames?.[0]) ? ` data-sp-seek="${s.frames[0]}"` : '');
+  const cells = s => cols.map(([, f], k) => `<td${k ? '' : ' class="k"'}${sk(s)}>${s ? f(s) : '–'}</td>`).join('');
   let at = null, out = `<tr><th></th><th class="g" colspan="${cols.length}">${name[first]}</th><th class="gap"></th><th class="g" colspan="${cols.length}">${name[other]}</th></tr>
     <tr><th>pár</th>${cols.map(c => `<th>${c[0]}</th>`).join('')}<th class="gap"></th>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr>`;
   rows.forEach((r, k) => {
@@ -223,7 +225,12 @@ function pairTable(a, cols, { groups = true } = {}) {
 // uses do not depend on it (Freelap speed over the 10 m's step rate): on the 16 clips with a saved server
 // dump the two readings differ there by -0,1 cm on average (sd 1,3 cm, n 35 tens), each step by +0,5 cm
 // (sd 4,7 cm, n 164: the new one shows the left/right difference), so such runs stay in the card's pool.
-export const olderSteps = v => !!v?.steps?.length && !v.sideFit && !v.steps.some(s => s.mid != null);
+// A record saved by this app (hips: 1, stamped when the server's answer is stored) is never "older", even
+// when every hip reading of the clip failed and no step carries a mid: that is the current reading finding
+// nothing, not an older one (2026-12-04). Records saved between 0.50.21 and the stamp with every hip reading
+// failed cannot be told from older ones (the server drops sideFit when it is null, and the phone never
+// stored it) and still show the line.
+export const olderSteps = v => !!v?.steps?.length && !v.hips && !v.sideFit && !v.steps.some(s => s.mid != null);
 
 // opts: vals = the split fields as typed; others, tens, best, bestAccel = the athlete's other runs
 // (sprintHistory below); canAsk = the chat is there.
@@ -380,14 +387,20 @@ function analysed(r, runs, list, athletes) {
 }
 export function sprintHistory(rec, who, a, run, { list, runs, athletes }) {
   const mine = list.filter(r => r.id !== rec.id && !r.pending && r.video?.steps).map(r => ({ r, ...analysed(r, runs, list, athletes) })).filter(x => x.a && x.who === who);
+  return historyOf(rec, a, run, mine);
+}
+// The history from his other analysed runs ([{ r, a, run }]): only runs up to the one on screen (upTo on
+// the record's time), so an old run's sentences about "predošlé behy", its best run and its blue card
+// never draw on a later run (2026-12-04; the card's pool since 0.52.0). A record without a time cuts nothing.
+export function historyOf(rec, a, run, mine0) {
+  const mine = upTo(mine0, rec?.at, x => x.r.at);
   const kind = a.mode ?? a.kind, lapOf = x => x.legs.reduce((s, y) => s + y, 0);
   const same = mine.filter(x => (x.a.mode ?? x.a.kind) === kind);
   const best = run?.legs?.length ? same.filter(x => !x.a.tooFew && x.a.steps?.length && x.run?.legs?.length === run.legs.length && (x.run.from ?? 0) === (run.from ?? 0))
     .sort((x, y) => lapOf(x.run) - lapOf(y.run))[0] ?? null : null;
   return {
     others: mine.slice(0, 12).map(x => runSummary(x.a, { at: x.r.at })).filter(Boolean),
-    // the blue card's pool: only his runs up to this one (upTo), so an old run never cites a later date
-    tens: upTo(same, rec.at, x => x.r.at).filter(x => x.a.kind === 'fly').flatMap(x => (x.a.legStats ?? []).map(l => ({ time: l.time, stepLength: l.stepLength, freq: l.freq, steps: l.steps, at: x.r.at }))),
+    tens: same.filter(x => x.a.kind === 'fly').flatMap(x => (x.a.legStats ?? []).map(l => ({ time: l.time, stepLength: l.stepLength, freq: l.freq, steps: l.steps, at: x.r.at }))),
     best: best ? { a: best.a, run: best.run, at: best.r.at } : null,
     bestAccel: best && a.kind === 'accel' && lapOf(best.run) < lapOf(run) ? best.a : null,
   };
@@ -649,7 +662,7 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
         },
       });
       if (result?.error) throw new CloudError(result.error);
-      const video = { steps: result.steps, looks: result.looks ?? null, start: result.start, modeGuess: result.modeGuess, algo: result.algo ?? 1, recordedAt: filmed?.recordedAt ?? result.recordedAt ?? file.lastModified ?? null, duration: result.duration, fps: result.fps, who: result.who ?? null };
+      const video = { steps: result.steps, looks: result.looks ?? null, start: result.start, modeGuess: result.modeGuess, algo: result.algo ?? 1, hips: 1, ...(result.sideFit ? { sideFit: result.sideFit } : {}), recordedAt: filmed?.recordedAt ?? result.recordedAt ?? file.lastModified ?? null, duration: result.duration, fps: result.fps, who: result.who ?? null };
       let run = null;
       // the times may have come in after the upload began: the record has the latest
       filmed = load().find(r => r.id === pid)?.filmed ?? filmed;
@@ -775,6 +788,13 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
     draw(); onDeleted(r);
   }
   root.addEventListener('click', e => {
+    // a step in the table: the video to a few frames before its touchdown, paused, scrolled into view
+    const sk = e.target.closest('[data-sp-seek]');
+    if (sk) {
+      const pl = live?.id === current ? live.player : null, f = +sk.dataset.spSeek;
+      if (pl && Number.isFinite(f)) { pl.pause?.(); pl.show(Math.max(0, f - 4)); live.root?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }); }
+      return;
+    }
     const bn = e.target.closest('[data-sp-burn]');
     if (bn) {
       const rec = load().find(x => x.id === bn.dataset.spBurn), tl = rec && burnTl(rec);

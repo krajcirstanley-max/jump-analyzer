@@ -22,13 +22,13 @@ const ACCEL = { shinAhead: 3, trunkUp: 25 };
 // the body. External focus beats internal on average (Li 2022, g 0,28), most of all in less trained
 // runners; one cue set before the run, nothing to think about during it.
 export const SPRINT_CUES = {
-  push: { phase: 'accel', cue: 'tlač zem dozadu', why: 'V akcelerácii rozhoduje smer sily: kto ju dá do zeme viac dozadu, ten zrýchľuje (Morin). Holeň naklonená dopredu a chodidlo pod telom alebo za ním to umožní, chodidlo pred kolenom brzdí. Platí len pre rozbeh z miesta, nie pre maximálnu rýchlosť.' },
-  plane: { phase: 'transition', cue: 'ako lietadlo pri vzlete', why: 'Z predklonu sa telo dvíha postupne, krok po kroku, a vzpriamené je až okolo 20–30 m. Kto sa vzpriami hneď, prestane tlačiť dozadu skôr, ako dosiahne rýchlosť. Lietadlo nestúpa kolmo, ale stále rovnomerne.' },
+  push: { phase: 'accel', cue: 'tlač zem dozadu', why: 'V akcelerácii rozhoduje smer sily: kto ju dá do zeme viac dozadu, ten zrýchľuje (Morin). Holeň naklonená dopredu a chodidlo pod telom alebo za ním to umožnia. Platí len pre rozbeh z miesta, nie pre maximálnu rýchlosť.' },
+  plane: { phase: 'transition', cue: 'ako lietadlo pri vzlete', why: 'Z predklonu sa telo dvíha postupne, krok po kroku, a vzpriamené je až okolo 20–30 m. Postupné vzpriamenie drží tlak dozadu, kým rýchlosť rastie. Lietadlo nestúpa kolmo, ale stále rovnomerne.' },
   // the image is his own (2026-11-14: „ťažká taška“ rejected, „tvrdá pružina“ instead); „udri zem ako ťažké
   // vrece“ was the same kind of heavy image and went on 2026-12-03. The key stays `bag` for the callers.
   bag: { phase: 'maxv', cue: 'tvrdá pružina', why: 'Pri maximálnej rýchlosti ide sila do zeme takmer celá zvislo, 4–5-násobok telesnej hmotnosti za 0,08–0,10 s (Weyand 2000; doc 48). Dlhší krok príde z väčšieho tlaku dole pod telo a frekvencia z neho vyplynie sama. Tvrdá pružina sa pri dopade stlačí len málo a hneď vystrelí; počuť to na krátkom, ostrom zvuku dopadu.' },
-  hot: { phase: 'maxv', cue: 'bež po horúcom piesku', why: 'Kratší dotyk pri tej istej sile je rýchlejší krok: tuhá noha vráti energiu, mäkká ju stratí. Obraz horúceho piesku skráti dotyk bez toho, aby si myslel na členok.' },
-  under: { phase: 'maxv', cue: 'stlač zem pod seba', why: 'Chodidlo ďaleko pred bokmi brzdí každý krok. Pri vzpriamenom behu ide tlak dole, pod telo; dopad bližšie pod bokmi znamená menej brzdenia a kratší kontakt.' },
+  hot: { phase: 'maxv', cue: 'bež po horúcom piesku', why: 'Kratší dotyk pri tej istej sile je rýchlejší krok: tuhá noha vráti energiu do ďalšieho kroku. Obraz horúceho piesku skráti dotyk bez toho, aby si myslel na členok.' },
+  under: { phase: 'maxv', cue: 'stlač zem pod seba', why: 'Pri vzpriamenom behu ide tlak dole, pod telo. Dopad bližšie pod bokmi nechá rýchlosť bežať ďalej a skráti kontakt.' },
   spring: { phase: 'maxv', cue: 'tvrdá pružina', why: 'Tuhá noha pri dopade skráti kontakt a vráti viac energie do ďalšieho kroku. Pružina je obraz pre celé telo, nie pre jeden kĺb.' },
 };
 
@@ -105,7 +105,7 @@ export function sprintAdvice(a, { others = [], bestFirst10 = null, at = null } =
     ? `0–10 m za ${n2(L[0].time)} s, tvoj najlepší je ${n2(bestFirst10)} s. ` : '';
   if (!fix && a0?.n >= 2 && a0.shin >= ACCEL.shinAhead) {
     // the ankle lands in front of the knee: a brake on every step out of the start
-    fix = { ...SPRINT_CUES.push, title: 'Prvé kroky za seba, nie pred seba',
+    fix = { ...SPRINT_CUES.push, title: 'Prvé kroky za seba',
       looks: `${slower}V 0–10 m chodidlo dopadá pred kolenom: holeň je pri dopade ${Math.round(a0.shin)}° dozadu.`,
       should: 'Chodidlo dopadá pod kolenom alebo kúsok za ním, holeň naklonená dopredu, a každý krok tlačí zem dozadu.' };
   } else if (!fix && a0?.n >= 2 && a0.trunk < ACCEL.trunkUp) {

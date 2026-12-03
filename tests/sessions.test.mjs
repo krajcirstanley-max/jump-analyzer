@@ -31,3 +31,42 @@ test('Slovak counts and day labels', () => {
   assert.equal(dayLabel('2026-11-11', now), 'včera');
   assert.equal(dayLabel('2026-11-08', now), 'nedeľa 8. 11.');
 });
+
+// The lists and Progres in the 0.52 look keep every hook app.js reads (renderLists, refreshFeeds,
+// the row picking and the swipe-to-delete): data-item/-id/-who on rows, .swipe-row with its
+// records, [data-whof], [data-sortf], [data-sel="start"], [data-tg], [data-tw].
+test('lists and Progres keep the hooks app.js reads', async () => {
+  const tv = await import('../js/train-view.js');
+  const A = { stanley: { name: 'Stanley' }, miska: { name: 'Miška' } };
+  const t = Date.now();
+  const items = [
+    { kind: 'sprint', id: 'sp1', who: 'stanley', at: t, title: 'Stanley · letmých 30 m', sub: '1,00 + 1,02', value: '3,05', valueSub: 's', mode: 'fly' },
+    { kind: 'rsi', id: 'r1', who: 'miska', at: t - 1000, title: 'Miška · drop jump', sub: 'zem 0,180', value: '2,10', valueSub: 'RSI' },
+    { kind: 'skok', id: 'bg:x', who: 'stanley', at: t - 2000, title: 'Skok · IMG.MOV', sub: 'posiela sa', value: '…', valueSub: '', pending: true },
+  ];
+  const list = tv.listHtml(items, 'all', null, '', 'time');
+  assert.match(list, /class="v2 v2-lists"/);
+  assert.match(list, /<button class="feed-item who-stanley" data-item="sprint" data-id="sp1" data-who="stanley">/);
+  assert.match(list, /class="swipe-row" data-del-items="\[\{&quot;kind&quot;:&quot;sprint&quot;,&quot;id&quot;:&quot;sp1&quot;/);
+  assert.match(list, /data-feed-del>Vymazať/);
+  assert.ok(!/data-del-items="[^"]*bg:x/.test(list), 'a row on its way has nothing to delete');
+  assert.match(list, /data-sortf="best"/);
+  assert.match(list, /<span class="feed-v">3,05<small>s<\/small><\/span>/);
+  const best = tv.listHtml(items, 'all', null, '', 'best');
+  assert.match(best, /class="feed-rank">1</);
+  const bar = tv.whoBarHtml(A, 'miska', true);
+  assert.match(bar, /data-whof="" class=""/);
+  assert.match(bar, /data-whof="miska" class="on who-miska"/);
+  assert.match(bar, /class="sel-go" data-sel="start">Hotovo</);
+  const today = tv.todayHtml(items, d => `<div class="day-acts" data-d="${d}"></div>`, { athletes: A, kind: 'sprint', bar });
+  assert.match(today, /class="t db-cell db-link who-stanley" data-item="sprint" data-id="sp1" data-who="stanley"/);
+  assert.match(today, /class="day-acts"/);
+  const tr = tv.trendsHtml({ who: 'stanley', name: 'Stanley', runs: [{ key: 'a', who: 'stanley', legs: [1.0, 0.98], at: t - 86400e3 }, { key: 'b', who: 'stanley', legs: [0.99, 0.97], at: t }], attempts: [], rsi: [], modes: new Map([['a', 'fly'], ['b', 'fly']]), group: 'speed', athletes: A });
+  assert.match(tr, /data-tg="speed" class="on"/);
+  assert.match(tr, /data-tg="rsi"/);
+  assert.match(tr, /data-tg="jump"/);
+  assert.match(tr, /data-tw="miska" class="who-miska"/);
+  assert.match(tr, /<b class="tb-v">0,97<small>s<\/small><\/b>/, 'the newest day big');
+  assert.match(tr, /nový najlepší/);
+  assert.match(tr, /<svg class="tb-chart"/);
+});

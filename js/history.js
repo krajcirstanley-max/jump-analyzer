@@ -294,6 +294,9 @@ export async function loadMedia(id) {
 }
 
 // ---------- Progres screen ----------
+// The jump's own progress under Progres → Skok, in the 0.52 look (css/v2.css + css/v2-lists.css):
+// every attempt's score as a chart to read off by finger, PB and goal, run-up length against
+// distance in a "Každý krok" table, the phases, and every training with its jumps as calm rows.
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 export const fmtDate = iso => {
@@ -302,6 +305,7 @@ export const fmtDate = iso => {
   return `${d.getDate()}. ${d.getMonth() + 1}. ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 const metres = x => `${x.toFixed(2).replace('.', ',')} m`;
+const m2 = x => x.toFixed(2).replace('.', ',');
 
 // The bar spans the last 2 m below the goal: from zero, every athlete sits at 90 %.
 export function pbBarHtml({ pb, goal }, emptyNote) {
@@ -324,26 +328,28 @@ function sparkline(values) {
   return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${x(li).toFixed(1)}" cy="${y(lv).toFixed(1)}" r="4" fill="currentColor" stroke="var(--card)" stroke-width="2"/></svg>`;
 }
 
-// Score over attempts on a fixed 0-100 axis, so two weeks can be compared by eye.
+// Score over attempts on a fixed 0-100 axis, so two weeks can be compared by eye. The newest big;
+// a finger on the chart reads off any attempt (wireTrend).
 function trendChart(records) {
   const pts = records.map(r => ({ v: r.score, t: fmtDate(r.recordedAt) }));
-  const readout = p => `<b>${Math.round(p.v)}</b> · ${esc(p.t)}`;
+  const readout = p => `<b>${Math.round(p.v)}</b><span>${esc(p.t)}</span>`;
   const last = pts.at(-1);
-  if (pts.length < 2) return `<div class="trend-read">${last ? readout(last) : ''}</div><p class="note">Po druhom pokuse tu pribudne krivka.</p>`;
-  const W = 320, H = 124, L = 24, R = 12, T = 8, B = 8;
+  if (pts.length < 2) return `<div class="trend-read">${last ? readout(last) : ''}</div><p class="lnote">Po druhom pokuse tu pribudne krivka.</p>`;
+  const W = 340, H = 132, L = 26, R = 10, T = 8, B = 8;
   const x = i => L + (i / (pts.length - 1)) * (W - L - R), y = v => T + (1 - v / 100) * (H - T - B);
-  const grid = [0, 50, 100].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="grid"/><text x="${L - 6}" y="${y(v) + 3.5}" text-anchor="end" class="axis">${v}</text>`).join('');
+  const grid = [0, 50, 100].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="grid"/><text x="${L - 7}" y="${y(v) + 3.5}" text-anchor="end" class="axis">${v}</text>`).join('');
   const d = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join('');
   const data = pts.map((p, i) => ({ x: +x(i).toFixed(1), y: +y(p.v).toFixed(1), v: Math.round(p.v), t: p.t }));
   return `<div class="trend-read" data-read>${readout(last)}</div>
     <div class="trend-chart" data-pts="${esc(JSON.stringify(data))}" data-w="${W}">
       <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Skóre podľa pokusov, posledné ${Math.round(last.v)}">
         ${grid}
-        <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+        <path d="${d}" fill="none" class="ln"/>
         <line class="guide" x1="${x(pts.length - 1)}" x2="${x(pts.length - 1)}" y1="${T}" y2="${H - B}"/>
-        <circle class="pick" cx="${x(pts.length - 1)}" cy="${y(last.v)}" r="5"/>
+        <circle class="pick" cx="${x(pts.length - 1)}" cy="${y(last.v)}" r="5.5"/>
       </svg>
-    </div>`;
+    </div>
+    <p class="cap">Ťahaj prstom po grafe, ukáže skóre každého pokusu.</p>`;
 }
 
 // Finger or mouse over the chart reads off the nearest attempt.
@@ -357,7 +363,7 @@ export function wireTrend(root) {
     const p = pts.reduce((a, b) => (Math.abs(b.x - x) < Math.abs(a.x - x) ? b : a));
     guide.setAttribute('x1', p.x); guide.setAttribute('x2', p.x);
     pick.setAttribute('cx', p.x); pick.setAttribute('cy', p.y);
-    read.innerHTML = `<b>${p.v}</b> · ${esc(p.t)}`;
+    read.innerHTML = `<b>${p.v}</b><span>${esc(p.t)}</span>`;
   };
   el.addEventListener('pointerdown', move);
   el.addEventListener('pointermove', move);
@@ -374,12 +380,13 @@ export function airLabel(r) {
   return Number.isFinite(ms) && ms > 0 ? `let ${(ms / 1000).toFixed(2).replace('.', ',')} s` : '';
 }
 
-// n: the attempt's number in its training day.
+// n: the attempt's number in its training day. A calm row: what and when on the left, the score
+// bold on the right, Zmazať after it (two taps, app.js confirmDelete).
 function attemptRow(r, n) {
   const legacy = !(r.schema >= SCHEMA);
   const sub = [r.runup ? `${r.runup} ${r.runup <= 4 ? "kroky" : "krokov"}` : null, legacy ? 'starší pokus, bez záznamu' : null, r.cue ? `„${r.cue}“` : null].filter(Boolean).join(' · ');
-  const body = `<b class="att-score">${r.score == null ? '–' : Math.round(r.score)}</b>
-    <span class="att-meta"><span>${n}. skok${fmtTime(r.recordedAt) ? ` · ${esc(fmtTime(r.recordedAt))}` : ''}${airLabel(r) ? ` · <b class="att-air">${esc(airLabel(r))}</b>` : ''}</span><small>${esc(sub)}</small></span>`;
+  const body = `<span class="att-meta"><span>${n}. skok${fmtTime(r.recordedAt) ? ` · ${esc(fmtTime(r.recordedAt))}` : ''}${airLabel(r) ? ` · <b class="att-air">${esc(airLabel(r))}</b>` : ''}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</span>
+    <b class="att-score">${r.score == null ? '–' : Math.round(r.score)}<small>skóre</small></b>`;
   return `<div class="att">
     ${legacy ? `<div class="att-open">${body}</div>` : `<button class="att-open" data-open="${esc(r.id)}">${body}<span class="att-go" aria-hidden="true">›</span></button>`}
     <button class="att-del" data-del="${esc(r.id)}" aria-label="Zmazať pokus">Zmazať</button>
@@ -390,41 +397,43 @@ const metresField = x => (x == null ? '' : x.toFixed(2).replace('.', ','));
 
 // Run-up length against distance, the athlete's own short-run-up curve (Béres 2014 method): best and
 // mean per step count, as % of PB next to what the study expects, and the full run-up it points to.
-function runupCard(records, pb, name) {
+// Two column groups as the sprint's "Každý krok": the distance (best bold, mean and jumps grey) and
+// the share of PB (his bold, the study's grey).
+function runupCard(records, pb) {
   const t = runupTable(records, pb);
-  if (!t.rows.length) return `<div class="card"><h2>Rozbeh a dĺžka</h2><p class="note">Keď potvrdíš počet krokov pri skokoch, tu sa ukáže, koľko skáčeš z ktorého rozbehu.</p></div>`;
-  const pct = x => (x == null ? '–' : `${Math.round(x * 100)} %`);
-  const rows = t.rows.map(r => `<tr><td>${r.steps}</td><td>${r.jumps}</td><td><b>${metres(r.best)}</b></td><td>${metres(r.mean)}</td><td>${pct(r.pctPb)}</td><td>${pct(r.expectedPct)}</td></tr>`).join('');
-  const full = t.full ? `<p class="note">Z týchto skokov vychádza plný rozbeh (${FULL} krokov) na <b>${metres(t.full)}</b>${pb ? ` (PB ${metres(pb)})` : ''}. Odhad podľa krivky z výskumu, spresní sa s každým ďalším rozbehom.</p>` : '';
+  const head = `<p class="h">Rozbeh a dĺžka<small>podľa počtu krokov</small></p>`;
+  if (!t.rows.length) return `${head}<p class="lnote">Keď potvrdíš počet krokov pri skokoch, tu sa ukáže, koľko skáčeš z ktorého rozbehu.</p>`;
+  const pct = x => (x == null ? '–' : `${Math.round(x * 100)}`);
+  const rows = t.rows.map(r => `<tr><td>${r.steps}</td><td class="k">${m2(r.best)}</td><td>${m2(r.mean)}</td><td>${r.jumps}</td><td class="gap"></td><td class="k">${pct(r.pctPb)}</td><td>${pct(r.expectedPct)}</td></tr>`).join('');
+  const full = t.full ? `<p class="say">Plný rozbeh (${FULL} krokov) z týchto skokov: <b>≈ ${metres(t.full)}</b>${pb ? ` (PB ${metres(pb)})` : ''}.</p>` : '';
   const src = t.rows.some(r => r.taped) ? 'Dĺžka z pásma, kde je zapísaná, inak z videa.' : 'Dĺžka z videa; nameranú z pásma zapíšeš pri skoku.';
-  return `<div class="card"><h2>Rozbeh a dĺžka</h2>
-    <div class="runup-table"><table><thead><tr><th>Kroky</th><th>Skokov</th><th>Najlepší</th><th>Priemer</th><th>% PB</th><th>Čakať</th></tr></thead><tbody>${rows}</tbody></table></div>
-    ${full}<p class="note">${src} „Čakať“ je podiel plného výkonu, ktorý z toho rozbehu dosiahli skokani vo výskume (naplno).</p></div>`;
+  return `${head}
+    <table class="gt"><thead><tr><th></th><th class="g" colspan="3">Dĺžka m</th><th class="gap"></th><th class="g" colspan="2">% PB</th></tr>
+      <tr><th>kr.</th><th>najlepší</th><th>priemer</th><th>skokov</th><th class="gap"></th><th>tvoje</th><th>čakať</th></tr></thead><tbody>${rows}</tbody></table>
+    ${full}<details class="inote"><summary>${esc(src)} Ťukni pre viac.</summary><div>${t.full ? `<p>Plný rozbeh je odhad podľa krivky z výskumu, spresní sa s každým ďalším rozbehom.</p>` : ''}<p>„Čakať“ je podiel plného výkonu, ktorý z toho rozbehu dosiahli skokani vo výskume (naplno).</p></div></details>`;
 }
 
-// One athlete's block on Progres (both are shown, one after the other). id: the athlete's key,
-// for the PB and goal fields.
+// One athlete's block on Progres → Skok. id: the athlete's key, for the PB and goal fields.
 export function progressHtml(records, profile, name, id) {
   const seen = records;
   const scored = seen.filter(r => r.score != null);
   const rows = PHASE_LABELS.map(([id, label]) => {
     const vals = seen.map(r => r.phases?.find(p => p.id === id)?.score ?? null);
     const last = vals.findLast(v => v != null);
-    return `<div class="trend"><span>${label}</span>${sparkline(vals)}<b>${last == null ? '–' : Math.round(last)}</b></div>`;
+    return `<div class="trend"><span>${label}</span><span class="sp-w">${sparkline(vals)}</span><b>${last == null ? '–' : Math.round(last)}</b></div>`;
   }).join('');
   // Newest training first, one heading per day with its jump count.
   const list = records.length
     ? sessions(records).reverse().map(s => `<div class="sess"><b>${esc(dayLabel(s.day))}</b><span>${skoky(s.records.length)}</span></div>`
       + s.records.map((r, i) => attemptRow(r, i + 1)).reverse().join('')).join('')
-    : `<p class="note">${esc(name)} zatiaľ nemá žiadny pokus.</p>`;
+    : `<p class="lnote">${esc(name)} zatiaľ nemá žiadny pokus.</p>`;
   const field = (key, label) => `<label><span>${label}</span><input data-pb="${esc(id)}" data-key="${key}" type="text" inputmode="decimal" autocomplete="off" placeholder="zadaj" value="${metresField(profile[key])}"></label>`;
   const note = profile.goal == null ? `${name}, aký je tvoj cieľ? Zapíš ho sem.` : 'Zapíš PB a uvidíš, koľko chýba.';
-  return `<section class="stack ath" data-ath="${esc(id)}">
-    <h2 class="ath-name">${esc(name)}</h2>
-    <div class="card"><h2>Skóre</h2>${trendChart(scored)}</div>
-    <div class="card"><h2>PB a cieľ</h2><div class="pb-fields">${field('pb', 'PB (m)')}${field('goal', 'Cieľ (m)')}</div>${pbBarHtml(profile, note)}</div>
-    ${runupCard(records, profile.pb, name)}
-    <div class="card"><h2>Fázy</h2><div class="trends">${rows}</div></div>
-    <div class="card"><h2>Tréningy</h2><div class="atts">${list}</div></div>
+  return `<section class="stack ath v2 v2-lists" data-ath="${esc(id)}">
+    <p class="h">Každý pokus<small>skóre 0–100</small></p>${trendChart(scored)}
+    <p class="h">PB a cieľ<small>${esc(name)}</small></p><div class="pbx"><div class="pb-fields">${field('pb', 'PB (m)')}${field('goal', 'Cieľ (m)')}</div>${pbBarHtml(profile, note)}</div>
+    ${runupCard(records, profile.pb)}
+    <p class="h">Fázy<small>posledný pokus</small></p><div class="trends">${rows}</div>
+    <p class="h">Tréningy<small>${skoky(records.length)}</small></p><div class="atts">${list}</div>
   </section>`;
 }

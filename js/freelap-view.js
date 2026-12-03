@@ -17,6 +17,9 @@ const dayKey = t => new Date(t).toLocaleDateString('sv-SE');
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage blocked */ } };
 const behy = n => `${n} ${n === 1 ? 'beh' : n < 5 ? 'behy' : 'behov'}`;
+const n1 = x => Number(x).toFixed(1).replace('.', ',');
+const cap1 = s => (s ? s.charAt(0).toLocaleUpperCase('sk') + s.slice(1) : s);
+const dayShort = t => new Date(t).toLocaleDateString('sk-SK', { weekday: 'short', day: 'numeric', month: 'numeric' });
 const FILTER_KEY = 'jump.freelap.filter';
 // On or off as he left it (2026-11-15: the app reloaded mid-training, the listener came back off,
 // and runs stopped reaching the history while the camera still timed them).
@@ -31,6 +34,20 @@ const RUNUP = 18;
 export function typeLabel(r) {
   const t = modeOfRun(r);
   return t === 'rozbeh' ? `rozbeh${r.steps ? ` ${r.steps} kr.` : ''}` : t === 'accel' ? 'akcel' : 'letmý';
+}
+// What a run was, as the screen's kicker, the way the sprint screen names it: "Letmých 10 m",
+// "Akcelerácia 10–40 m", "Rozbeh 18 krokov".
+export function kindName(r) {
+  const t = modeOfRun(r), m = runMetres(r), from = r.from ?? 0;
+  if (t === 'rozbeh') return `Rozbeh${r.steps ? ` ${r.steps} krokov` : ''}`;
+  if (t === 'accel') return m ? `Akcelerácia ${from ? `${from}–${from + m}` : m} m` : 'Akcelerácia';
+  return m ? `Letmých ${m} m` : 'Letmý beh';
+}
+// The short form for a tile or a table group: "letmý 10 m", "akcel 40 m", "rozbeh 18 kr.". Runs of one
+// athlete, kind and distance are set against each other (a 30 m accel is no rival of a 40 m one).
+export function kindShort(r) {
+  const m = runMetres(r), t = typeLabel(r);
+  return modeOfRun(r) === 'rozbeh' || !m ? t : `${t} ${r.from ? `${r.from}–${r.from + m}` : m} m`;
 }
 // filter: { type: 'all' | 'accel' | 'fly' | 'rozbeh', steps: number | null }
 export function matches(r, f) {
@@ -197,32 +214,74 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
 
   const name = r => (r.who ? athletes[r.who]?.name : null) ?? r.chip;
 
-  // The legs as one bar, each part as wide as its share of the run; the split under each joint.
+  // The legs as one strip, each part as wide as its share of the run, the fastest 10 m in blue; the
+  // running total under each joint.
   function legsHtml(r) {
     if (!(r.legs?.length > 1)) return '';
+    const fast = r.legs.indexOf(Math.min(...r.legs));
     let acc = 0;
     const parts = r.legs.map((l, i) => {
       acc += l;
       const last = i === r.legs.length - 1;
-      return `<div class="fl-leg" style="flex:${l}"><b>${sec(l)}</b>${last ? '' : `<small>${sec(acc)}</small>`}</div>`;
+      return `<div class="fl-leg${i === fast ? ' fast' : ''}" style="flex:${l}"><b>${sec(l)}</b>${last ? '' : `<small>${sec(acc)}</small>`}</div>`;
     }).join('');
-    return `<div class="fl-legs" aria-label="Úseky">${parts}</div>`;
+    return `<div class="fl-legs" aria-label="Úseky po 10 m">${parts}</div>`;
   }
 
-  function runHtml(r, best, count) {
-    const isBest = best[bestKey(r)] === r && count[bestKey(r)] > 1;   // a lone run of its type is no contest
+  // A training's runs by athlete and kind (with distance), each group with its best run; the groups of
+  // one kind side by side (Stanley, then Miška) so the tiles pair up.
+  function groupsOf(runs) {
+    const map = new Map();
+    for (const r of runs) {
+      const k = `${r.who ?? r.chip}|${kindShort(r)}`;
+      if (!map.has(k)) map.set(k, { kind: kindShort(r), who: r.who ?? r.chip, name: name(r), runs: [] });
+      map.get(k).runs.push(r);
+    }
+    const order = Object.keys(athletes), rank = w => (order.includes(w) ? order.indexOf(w) : 99);
+    return [...map.values()]
+      .map(g => ({ ...g, best: g.runs.reduce((b, r) => (r.lap < b.lap ? r : b)), auto: g.runs.every(r => !r.type) }))
+      .sort((a, z) => a.kind.localeCompare(z.kind, 'sk') || rank(a.who) - rank(z.who));
+  }
+
+  // Each run of a group as a bar in running order, taller = faster, the best one blue.
+  function barsSvg(g) {
+    const runs = [...g.runs].sort((a, z) => a.at - z.at), n = runs.length;
+    if (n < 2) return '';
+    const laps = runs.map(r => r.lap), lo = Math.min(...laps), hi = Math.max(...laps);
+    const W = 150, H = 30, gap = n > 16 ? 1.5 : 3, w = Math.min(10, (W - gap * (n - 1)) / n);
+    return `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${runs.map((r, i) => {
+      const h = 7 + (hi > lo ? (hi - r.lap) / (hi - lo) : 1) * (H - 7);
+      return `<rect x="${(i * (w + gap)).toFixed(1)}" y="${(H - h).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(2, w / 2).toFixed(1)}" fill="${r === g.best ? '#2b59ff' : '#0b0b0c'}"/>`;
+    }).join('')}</svg>`;
+  }
+
+  function tileHtml(g) {
+    const tens = g.runs.flatMap(r => (r.legs?.length > 1 ? r.legs : []));
+    return `<div class="t fl-t"><i>${esc(g.name)}</i><b>${sec(g.best.lap)}<small>s</small></b>
+      <em>${esc(g.kind)}</em><em>najlepší z ${g.runs.length}</em>
+      ${tens.length ? `<em>naj. 10 m ${sec(Math.min(...tens))}\u00a0s</em>` : ''}${barsSvg(g)}</div>`;
+  }
+
+  // One run: a row of the training's table (tbody.fl-rep, so the app picks it and a tap opens it),
+  // with its 10 m strip under it when it has splits.
+  function runHtml(r, g, multi, cols) {
+    const isBest = g.best === r && g.runs.length > 1;   // a lone run of its kind is no contest
     const del = armed === r.key
-      ? `<button class="fl-del armed" data-fl="del" data-key="${esc(r.key)}">Zmazať</button>`
-      : `<button class="fl-del" data-fl="del" data-key="${esc(r.key)}" aria-label="Zmazať čas">×</button>`;
+      ? `<button type="button" class="fl-del armed" data-fl="del" data-key="${esc(r.key)}">Zmazať</button>`
+      : `<button type="button" class="fl-del" data-fl="del" data-key="${esc(r.key)}" aria-label="Zmazať čas">×</button>`;
     const video = linker(r.key);
-    return `<div class="fl-rep${isBest ? ' best' : ''}" data-fl="open" data-key="${esc(r.key)}">
-      <div class="fl-row">
-        <div class="fl-who"><b>${esc(name(r))}</b><small>${hms(r.at)}${r.who ? '' : ` · ${esc(r.chip)}`} · <span class="fl-type${r.type ? '' : ' auto'}">${esc(typeLabel(r))}</span>${video ? ' · <span class="fl-vid">▶ video</span>' : ''}</small></div>
-        <div class="fl-time"><b>${sec(r.lap)}</b><span>s</span></div>
-        ${del}
-      </div>
-      ${legsHtml(r)}
-    </div>`;
+    const diff = isBest ? '<td class="fl-top1">najlepší</td>' : `<td>${g.runs.length > 1 ? `+${sec(r.lap - g.best.lap)}` : ''}</td>`;
+    return `<tbody class="fl-rep${isBest ? ' best' : ''}" data-fl="open" data-key="${esc(r.key)}">
+      <tr><td class="fl-at">${hm(r.at)}${video ? '<i class="fl-vid" aria-label="video">▶</i>' : ''}</td><td class="k">${sec(r.lap)}</td>${multi ? `<td>${r.legs?.length > 1 ? sec(Math.min(...r.legs)) : ''}</td>` : ''}${diff}<td class="fl-x">${del}</td></tr>
+      ${r.legs?.length > 1 ? `<tr class="fl-lg"><td colspan="${cols}">${legsHtml(r)}</td></tr>` : ''}
+    </tbody>`;
+  }
+
+  function tableHtml(groups) {
+    const multi = groups.some(g => g.runs.some(r => r.legs?.length > 1)), cols = multi ? 5 : 4;
+    return `<table class="gt fl-gt"><thead><tr><th></th><th>čas s</th>${multi ? '<th>naj. 10 m s</th>' : ''}<th>rozdiel s</th><th></th></tr></thead>
+      ${groups.map(g => `<tbody><tr class="grp"><td colspan="${cols}">${esc(g.name)}<small>${esc(g.kind)} · ${behy(g.runs.length)}${g.auto ? ' · typ rozpoznaný' : ''}</small></td></tr></tbody>
+      ${g.runs.map(r => runHtml(r, g, multi, cols)).join('')}`).join('')}</table>`;
   }
 
   // whose run it is, or what kind; a run-up keeps its steps or takes the planned ones
@@ -235,31 +294,28 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
     return r;
   }
 
+  const shownReps = () => reps.filter(r => matches(r, filter) && (!whoF || r.who === whoF));
+  // Each training: its heading, the best run of each athlete and kind as tiles (with every run as a bar),
+  // then every run in the table, then its own buttons.
   function trainingsHtml() {
-    if (!reps.length) return '<div class="card"><p class="note">Zatiaľ žiadny čas.</p></div>';
-    const shown = reps.filter(r => matches(r, filter) && (!whoF || r.who === whoF));
-    if (!shown.length) return '<div class="card"><p class="note">Žiadny beh tohto typu.</p></div>';
+    if (!reps.length) return `<div class="info"><span>i</span><div>Zatiaľ žiadny čas.${ble ? ' Po Starte sa sem behy z čipov zapíšu samé.' : ''}</div></div>`;
+    const shown = shownReps();
+    if (!shown.length) return '<div class="info"><span>i</span><div>Žiadny beh tohto typu.</div></div>';
     return trainings(shown).map(t => {
-      const current = open && !open.ended && t.id === open.id;
-      const people = [...new Set(t.runs.map(r => r.who ?? r.chip))];
-      const summary = people.map(p => {
-        const mine = t.runs.filter(r => (r.who ?? r.chip) === p);
-        const tops = Object.entries(t.best).filter(([k]) => k.startsWith(`${p}|`)).map(([, b]) => b).sort((a, z) => a.lap - z.lap);
-        return `<span><b>${esc(name(mine[0]))}</b> ${behy(mine.length)} · ${tops.map(b => `${esc(typeLabel(b))} ${sec(b.lap)}`).join(' · ')}</span>`;
-      }).join('');
-      const delT = armed === `t:${t.id}`;
-      return `<section class="card fl-training${current ? ' current' : ''}">
-        <header class="fl-thead">
-          <div><h2>${current ? 'Tento tréning' : esc(dayName(t.from))}</h2>
-            <small>${current ? esc(dayName(t.from)) + ' · ' : ''}${hm(t.from)}–${hm(t.to)} · ${behy(t.runs.length)}</small></div>
-        </header>
-        <div class="fl-sum">${summary}</div>
-        ${current ? `<div class="fl-plan"><p class="sp-lb">Ďalšie behy v tomto tréningu</p>${planHtml()}</div>` : ''}
-        ${t.runs.map(r => runHtml(r, t.best, t.count)).join('')}
-        <div class="row fl-tactions">
-          ${current ? '<button class="btn" data-fl="end">Ukončiť tréning</button>' : ''}
-          ${filter.type === 'all' && !whoF ? `<button class="btn danger${delT ? ' armed' : ''}" data-fl="del-t" data-id="${esc(t.id)}">${delT ? 'Naozaj zmazať tréning?' : 'Zmazať tréning'}</button>` : ''}
-        </div>
+      const current = open && !open.ended && t.id === open.id, groups = groupsOf(t.runs);
+      const delT = armed === `t:${t.id}`, canDel = filter.type === 'all' && !whoF;
+      const bars = groups.some(g => g.runs.length > 1);
+      return `<section class="fl-training${current ? ' current' : ''}">
+        <h2 class="h fl-th">${current ? '<i class="fl-now"></i>Tento tréning' : esc(cap1(dayName(t.from)))}</h2>
+        <p class="meta">${current ? `${esc(dayName(t.from))} · ` : ''}${hm(t.from)}–${hm(t.to)} · ${behy(t.runs.length)}</p>
+        ${current ? `<div class="fl-plan">${planSegHtml()}</div>` : ''}
+        ${bars ? `<div class="tiles fl-tiles">${groups.filter(g => g.runs.length > 1).map(tileHtml).join('')}</div>
+        <p class="cap">stĺpik je jeden beh v poradí, vyšší je rýchlejší, modrý najlepší</p>` : ''}
+        ${tableHtml(groups)}
+        ${current || canDel ? `<div class="fl-tacts">
+          ${current ? '<button type="button" class="btn" data-fl="end">Ukončiť tréning</button>' : ''}
+          ${canDel ? `<button type="button" class="btn danger${delT ? ' armed' : ''}" data-fl="del-t" data-id="${esc(t.id)}">${delT ? 'Naozaj zmazať tréning?' : 'Zmazať tréning'}</button>` : ''}
+        </div>` : ''}
       </section>`;
     }).join('');
   }
@@ -269,6 +325,13 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
     const p = open && !open.ended ? open.plan ?? null : null, t = p?.type ?? 'auto';
     const b = (v, l) => `<button data-plan-type="${v}" class="${t === v ? 'on' : ''}">${l}</button>`;
     return `<div class="filt">${b('auto', 'Rozpoznať')}${Object.entries(TYPES).map(([v, l]) => b(v, l)).join('')}</div>
+      ${t === 'rozbeh' ? `<label class="fl-steps">Krokov <select data-plan-steps>${STEP_CHOICES.map(n => `<option${n === p.steps ? ' selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}`;
+  }
+  // the same control in the new look, on this screen (planHtml stays as it is for the Tréning card)
+  function planSegHtml() {
+    const p = open && !open.ended ? open.plan ?? null : null, t = p?.type ?? 'auto';
+    const b = (v, l) => `<button type="button" data-plan-type="${v}"${t === v ? ' class="on"' : ''}>${l}</button>`;
+    return `<p class="lbl">Ďalšie behy v tomto tréningu</p><div class="seg">${b('auto', 'Rozpoznať')}${Object.entries(TYPES).map(([v, l]) => b(v, l)).join('')}</div>
       ${t === 'rozbeh' ? `<label class="fl-steps">Krokov <select data-plan-steps>${STEP_CHOICES.map(n => `<option${n === p.steps ? ' selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}`;
   }
   function setPlan(type, steps) {
@@ -290,8 +353,37 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
     const b = (v, l) => `<button data-fl="f" data-v="${v}" class="${filter.type === v ? 'on' : ''}">${l}</button>`;
     const steps = [...new Set(reps.filter(r => modeOfRun(r) === 'rozbeh' && r.steps).map(r => r.steps))].sort((a, z) => a - z);
     const sb = (v, l) => `<button data-fl="fs" data-v="${v}" class="${(filter.steps ?? 'all') === v ? 'on' : ''}">${l}</button>`;
-    return `<div class="card"><div class="filt">${b('all', 'Všetko')}${Object.entries(TYPES).map(([v, l]) => b(v, l)).join('')}</div>
-      ${filter.type === 'rozbeh' && steps.length ? `<div class="filt">${sb('all', 'všetky')}${steps.map(n => sb(n, `${n} krokov`)).join('')}</div>` : ''}</div>`;
+    return `<div class="seg">${b('all', 'Všetko')}${Object.entries(TYPES).map(([v, l]) => b(v, l)).join('')}</div>
+      ${filter.type === 'rozbeh' && steps.length ? `<div class="seg many fl-seg2">${sb('all', 'všetky')}${steps.map(n => sb(n, `${n} krokov`)).join('')}</div>` : ''}`;
+  }
+
+  // The run's 10 m as one lane, the sprint screen's picture: a column per 10 m with its time, the
+  // fastest in blue, the running total under each column.
+  function laneSvg(r) {
+    const L = r.legs ?? [], n = L.length;
+    if (n < 2) return '';
+    const W = 358, y0 = 22, h = 56, m = W / n, from = r.from ?? 0, fast = L.indexOf(Math.min(...L));
+    const fs = n <= 4 ? 27 : n <= 6 ? 21 : 16;
+    let o = `<defs><clipPath id="fl-lane-c"><rect x="0" y="${y0}" width="${W}" height="${h}" rx="20"/></clipPath></defs>`;
+    o += `<g clip-path="url(#fl-lane-c)"><rect x="0" y="${y0}" width="${W}" height="${h}" fill="#f4f4f6"/><rect x="${(fast * m).toFixed(1)}" y="${y0}" width="${m.toFixed(1)}" height="${h}" fill="#e3e9ff"/></g>`;
+    o += `<path d="${Array.from({ length: n - 1 }, (_, i) => `M${((i + 1) * m).toFixed(1)} ${y0}v${h}`).join('')}" stroke="#fff" stroke-width="2.5"/>`;
+    let acc = 0;
+    L.forEach((l, i) => {
+      acc += l;
+      const cx = ((i + 0.5) * m).toFixed(1), blue = i === fast;
+      o += `<text x="${cx}" y="12" text-anchor="middle" font-size="10" font-weight="700" letter-spacing=".6" fill="${blue ? '#2b59ff' : '#8b8b90'}">${from + i * 10}–${from + i * 10 + 10} m</text>`;
+      o += `<text x="${cx}" y="${y0 + 28 + fs * 0.36}" text-anchor="middle" font-size="${fs}" font-weight="800" letter-spacing="-.8" fill="${blue ? '#2b59ff' : '#0b0b0c'}">${sec(l)}<tspan font-size="12" fill="#8b8b90" letter-spacing="0" dx="2">s</tspan></text>`;
+      o += `<text x="${cx}" y="${y0 + h + 17}" text-anchor="middle" font-size="11.5" fill="#8b8b90" font-weight="600">${n > 6 ? sec(acc) : `spolu ${sec(acc)}`}</text>`;
+    });
+    return `<div class="lane"><svg viewBox="0 0 ${W} ${y0 + h + 22}" role="img" aria-label="Úseky po 10 m s časmi">${o}</svg><div class="cap">modrá desiatka je najrýchlejšia · pod ňou čas od štartu</div></div>`;
+  }
+  // every 10 m in the sprint screen's table: the time bold, the running total and the speed grey
+  function tensHtml(r) {
+    const L = r.legs ?? [], from = r.from ?? 0;
+    if (L.length < 2) return '';
+    let acc = 0;
+    return `<table class="gt wide1"><tr><th>úsek</th><th>čas s</th><th>spolu s</th><th>m/s</th></tr>
+      ${L.map((l, i) => { acc += l; return `<tr><td>${from + i * 10}–${from + i * 10 + 10} m</td><td class="k">${sec(l)}</td><td>${sec(acc)}</td><td>${n1(10 / l)}</td></tr>`; }).join('')}</table>`;
   }
 
   // One run on the detail screen: its time and splits, and what it was.
@@ -300,21 +392,29 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
     const r = reps.find(x => x.key === detailKey);
     if (!r) { detailRoot.innerHTML = ''; return; }
     const t = r.type ?? 'auto', auto = modeOfRun({ ...r, type: undefined });
-    const b = (v, l) => `<button data-run-type="${v}" class="${t === v ? 'on' : ''}">${l}</button>`;
-    // under a sprint's analysis it folds into one line at the bottom (design D, 2026-11-29); kept open across redraws
-    const wasOpen = !!detailRoot.querySelector('details.fl-fold[open]');
-    detailRoot.innerHTML = `${detailFolded ? `<details class="card fl-detail fl-fold"${wasOpen ? ' open' : ''}><summary>Časy z Freelapu<small>upraviť · druh behu</small></summary>` : '<section class="card fl-detail">'}
-      <p class="sp-bar-top"><span>Freelap</span><span>${esc(dayName(r.at))} · ${hms(r.at)}</span></p>
-      <div class="fl-row"><div class="fl-who"><b>${esc(name(r))}</b><small>${esc(typeLabel(r))} · ${runMetres(r) ? `${runMetres(r)} m` : ''}</small></div>
-        <div class="fl-time"><b>${sec(r.lap)}</b><span>s</span></div></div>
-      ${legsHtml(r)}
-      ${r.cut && !r.edited ? '<p class="banner warn">Chip poslal viac medzičasov, ako sa zmestilo do signálu: posledný úsek je dlhší ako 10 m. Doplň ho z MyFreelap.</p>' : ''}
-      ${legsFormHtml(r.legs?.length ? r.legs : [r.lap], { extra: draftExtra, orig: !!r.orig })}
-      <p class="sp-lb">Čo to bol za beh</p>
-      <div class="filt">${b('auto', `Rozpoznať (${TYPES[auto].toLowerCase()})`)}${Object.entries(TYPES).map(([v, l]) => b(v, l)).join('')}</div>
-      ${modeOfRun(r) === 'rozbeh' ? `<label class="fl-steps">Krokov rozbehu <select data-run-steps>${STEP_CHOICES.map(n => `<option${n === r.steps ? ' selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
-      ${linker(r.key) ? '' : '<p class="note">K tomuto behu nie je video. Šprint natočený v appke pri zapnutom Freelape sa s časom spojí sám.</p>'}
-    ${detailFolded ? '</details>' : '</section>'}`;
+    const b = (v, l) => `<button type="button" data-run-type="${v}"${t === v ? ' class="on"' : ''}>${l}</button>`;
+    const cut = r.cut && !r.edited ? '<div class="info"><span>i</span><div>Chip poslal viac medzičasov, ako sa zmestilo do signálu: posledný úsek je dlhší ako 10 m. Doplň ho z MyFreelap.</div></div>' : '';
+    const edit = `${legsFormHtml(r.legs?.length ? r.legs : [r.lap], { extra: draftExtra, orig: !!r.orig })}
+      <p class="lbl">Čo to bol za beh${t === 'auto' ? ` · rozpoznaný ${TYPES[auto].toLowerCase()}` : ''}</p>
+      <div class="seg">${b('auto', 'Rozpoznať')}${Object.entries(TYPES).map(([v, l]) => b(v, l)).join('')}</div>
+      ${modeOfRun(r) === 'rozbeh' ? `<label class="fl-steps">Krokov rozbehu <select data-run-steps>${STEP_CHOICES.map(n => `<option${n === r.steps ? ' selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}`;
+    const tens = tensHtml(r);
+    // under a sprint's analysis it folds into one row at the bottom (design D, 2026-11-29); kept open across redraws
+    if (detailFolded) {
+      const wasOpen = !!detailRoot.querySelector('details.fl-fold[open]');
+      detailRoot.innerHTML = `<div class="v2 v2-freelap fl-d"><div class="folds"><details class="fold fl-fold fl-detail"${wasOpen ? ' open' : ''}><summary>Časy z Freelapu<small>upraviť · druh behu</small></summary><div class="fold-in">
+        <p class="fl-fline"><b>${esc(name(r))}</b> · ${esc(kindShort(r))} · ${esc(dayShort(r.at))} ${hms(r.at)} · <b>${sec(r.lap)} s</b></p>
+        ${tens}${cut}${edit}</div></details></div></div>`;
+      return;
+    }
+    detailRoot.innerHTML = `<div class="v2 v2-freelap fl-d fl-detail">
+      <header><div class="kick">${esc(kindName(r))}</div><div class="meta">${esc(name(r))} · ${esc(dayName(r.at))} · ${hms(r.at)}</div>
+        <div class="big${r.lap >= 10 ? ' s' : ''}">${sec(r.lap)}<small>s</small></div></header>
+      ${laneSvg(r)}${cut}
+      ${tens ? `<h2 class="h">Desiatky <small>Freelap</small></h2>${tens}` : ''}
+      <h2 class="h">Upraviť</h2>${edit}
+      ${linker(r.key) ? '' : '<div class="info"><span>i</span><div>K tomuto behu nie je video. Šprint natočený v appke pri zapnutom Freelape sa s časom spojí sám.</div></div>'}
+    </div>`;
   }
   function editRun(key, patch) {
     const i = reps.findIndex(x => x.key === key);
@@ -352,18 +452,25 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
   function draw() {
     const s = listener.state, on = s === 'on' || s === 'starting';
     const allArmed = armed === 'all';
-    root.innerHTML = `
-      <div class="card fl-head">
-        <h2>Freelap</h2>
-        <div class="fl-status"><span class="fl-dot${s === 'on' ? ' live' : ''}"></span><span>${esc(STATE[s])}</span></div>
-        ${error ? `<p class="banner bad">${esc(errorText(error))}</p>` : ''}
-        ${ble ? `<button class="btn ${on ? 'fl-stop' : 'fl-start'}" data-fl="${on ? 'stop' : 'start'}">${on ? 'Stop' : 'Start'}</button>` : ''}
-        <p class="note" id="fl-count"></p>
-      </div>
-      ${reps.length ? filterHtml() : ''}
+    // the head: Freelap, whether it listens, and the newest run's time drawn large (what he looks at on the track)
+    const mine = reps.filter(r => !whoF || r.who === whoF);
+    const last = mine.length ? mine.reduce((a, r) => (r.at > a.at ? r : a)) : null;
+    const rawOpen = !!root.querySelector('details.fl-raw[open]');
+    root.innerHTML = `<div class="v2 v2-freelap">
+      <header class="fl-head">
+        <div class="kick">Freelap</div>
+        <div class="fl-status${s === 'on' ? ' live' : ''}"><i class="fl-led"></i><span>${esc(STATE[s])}</span></div>
+        ${last ? `<div class="big${last.lap >= 10 ? ' s' : ''}">${sec(last.lap)}<small>s</small></div>
+          <p class="cap">Posledný beh · <b>${esc(name(last))}</b> · ${esc(kindShort(last))} · ${esc(dayShort(last.at))} ${hms(last.at)}</p>` : ''}
+      </header>
+      ${error ? `<p class="banner bad">${esc(errorText(error))}</p>` : ''}
+      ${ble ? `<button type="button" class="btn fl-go2 ${on ? 'fl-stop' : 'fl-start'}" data-fl="${on ? 'stop' : 'start'}">${on ? 'Stop' : 'Start'}</button>` : ''}
+      <p class="note fl-count" id="fl-count"></p>
+      ${reps.length ? `<h2 class="h">Behy <small>${behy(shownReps().length)}</small></h2>${filterHtml()}` : ''}
       ${trainingsHtml()}
-      ${reps.length ? `<button class="btn danger${allArmed ? ' armed' : ''}" data-fl="clear">${allArmed ? 'Naozaj vymazať všetky časy?' : 'Vymazať všetky časy'}</button>` : ''}
-      <details class="card"><summary>Posledné vysielanie z čipu</summary><p class="fl-hex">${esc(lastHex || 'žiadne prečítané')}</p><p class="fl-hex" id="fl-raw">${esc(lastChip)}</p></details>`;
+      ${reps.length ? `<div class="acts"><button type="button" class="btn danger${allArmed ? ' armed' : ''}" data-fl="clear">${allArmed ? 'Naozaj vymazať všetky časy?' : 'Vymazať všetky časy'}</button></div>` : ''}
+      <div class="folds"><details class="fold fl-raw"${rawOpen ? ' open' : ''}><summary>Posledné vysielanie z čipu</summary><div class="fold-in"><p class="fl-hex">${esc(lastHex || 'žiadne prečítané')}</p><p class="fl-hex" id="fl-raw">${esc(lastChip)}</p></div></details></div>
+    </div>`;
     drawCount();
   }
   function drawCount() {

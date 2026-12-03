@@ -110,3 +110,39 @@ test('rhythm: right against left before the last three steps, feet named from th
   assert.ok(Math.abs(R.r.step - 0.29) < 1e-9 && Math.abs(R.l.step - 0.27) < 1e-9);
   assert.ok(Math.abs(R.r.air - 0.15) < 1e-9 && Math.abs(R.l.air - 0.12) < 1e-9);
 });
+
+// Left and right counted back from the take-off the picture shows (4 Dec 2026). On the eight run-ups
+// across the hall the pose's feet alternate on every contact; only IMG_5155 shows the take-off on the
+// left. Named from the profile's right foot its left step came out 14-15 cm longer, against Stanley's
+// confirmed shorter left step (about 12 cm, 32 sprint clips) and his other two timed run-ups here.
+test('run-up feet: named from the picture\'s take-off, a note where it is not the athlete\'s own', async () => {
+  const { takeoffOf, footOf } = await import('../js/rozbeh-view.js');
+  assert.deepEqual(takeoffOf([{ foot: 'l' }, { foot: 'r' }], 'stanley'), { foot: 'r', odd: false });
+  assert.deepEqual(takeoffOf([{ foot: 'r' }, { foot: 'l' }], 'stanley'), { foot: 'l', odd: true });
+  assert.deepEqual(takeoffOf([{ foot: null }], 'miska'), { foot: 'r', odd: false });   // nothing seen: the profile
+  assert.deepEqual(takeoffOf([], 'stanley'), { foot: 'r', odd: false });
+  assert.equal(footOf(4, 5, 'stanley', 'l'), 'l'); assert.equal(footOf(3, 5, 'stanley', 'l'), 'r'); assert.equal(footOf(3, 5, 'stanley'), 'l');
+});
+
+const rb21 = new URL('./real/rb21/', import.meta.url);
+test('run-up feet on the eight across the hall: Stanley\'s left step shorter in every timed run-up, the note only on IMG_5155', { skip: !existsSync(new URL('IMG_5155.json', rb21)) }, async () => {
+  const { takeoffOf, footOf } = await import('../js/rozbeh-view.js');
+  const WHO = { 5151: 'stanley', 5152: 'miska', 5153: 'stanley', 5154: 'miska', 5155: 'stanley', 5156: 'miska', 5157: 'stanley', 5158: 'miska' };
+  const FL = { 5152: [1.21, 1.20], 5153: [1.07, 1.05], 5154: [1.19, 1.17], 5155: [1.08, 1.05], 5156: [1.21, 1.20], 5157: [1.12, 1.08], 5158: [1.21, 1.19] };
+  const out = {};
+  for (const [id, who] of Object.entries(WHO)) {
+    const m = who === 'miska', legs = FL[id] ? [{ from: 21, to: 11, s: FL[id][0] }, { from: 11, to: 1, s: FL[id][1] }] : null;
+    const n = rozbehNumbers(fromWire(JSON.parse(readFileSync(new URL(`IMG_${id}.json`, rb21))).result), m ? 'female' : 'male', m ? 171 : 186, { legs, split: FL[id]?.[1] ?? null, sideLam: m ? 0.2 : 0.45 });
+    const tk = takeoffOf(n.steps, who), L = n.steps.length;
+    // the pose's feet alternate on every contact (no foot twice in a row, none missing)
+    assert.ok(n.steps.every((s, i) => !s.missing && (i === 0 || s.foot !== n.steps[i - 1].foot)), `${id} alternation`);
+    // the names counted from the picture's take-off are the pose's own at every contact
+    assert.ok(n.steps.every((s, i) => footOf(i, L, who, tk.foot) === s.foot), `${id} names`);
+    const lr = take => { const side = f => { const v = n.steps.map((s, i) => ({ i, f: footOf(i, L, who, take), len: n.runup?.est ? null : n.runup?.steps.find(q => !q.gap && q.len != null && Math.abs(q.td - s.td) <= 3)?.len })).filter(x => x.f === f && L - 1 - x.i > 3 && x.len != null).map(x => x.len); return v.length >= 2 ? v.reduce((a, b) => a + b, 0) / v.length : NaN; }; return side('l') - side('r'); };
+    out[id] = { odd: tk.odd, after: lr(tk.foot), before: lr('r') };
+  }
+  assert.deepEqual(Object.keys(out).filter(k => out[k].odd), ['5155']);
+  assert.ok(out[5155].before > 0.1 && out[5155].after < -0.1, `5155 ${out[5155].before} → ${out[5155].after}`);
+  for (const id of ['5153', '5155', '5157']) assert.ok(out[id].after < -0.08, `${id} L-R ${out[id].after}`);   // Stanley: left shorter
+  for (const id of ['5152', '5154', '5156', '5158']) assert.ok(out[id].after < 0.02, `${id} L-R ${out[id].after}`);   // Miška: never the left longer
+});

@@ -85,12 +85,12 @@ const TIER = { board: 1, approach: 0.85, vertical: 0.7, rest: 0.5 };
 const FAULTS = [
   {
     id: 'longContact', tier: 'board', phase: 'plant', cue: 'tvrdá pružina',
-    img: 'Si napnutá pružina, ktorá od dosky odskočí ostrým cvaknutím, nie plesknutím.',
+    img: 'Si napnutá pružina, ktorá od dosky odskočí ostrým cvaknutím.',
     keys: [['contactTO', 'high', 10]],
     title: 'Kratší kontakt na doske',
     take: 'z kratšieho kontaktu na doske si odnesieš viac rýchlosti',
-    body: m => `Kontakt ${val(m)}, finalisti majú ${norm(m)}. Členok povolí až po dopade, takže zem ťa zabrzdí skôr, než ťa odhodí.`,
-    why: 'Pri 0,12 s je odraz rozhodnutý ešte pred dotykom. Napätie v členku musí prísť pred doskou a dá sa počuť: ostrý dopad je dobre, plieskavý zle.',
+    body: m => `Kontakt ${val(m)}, finalisti majú ${norm(m)}. Členok napnutý už pred dopadom ťa od zeme odhodí skôr.`,
+    why: 'Pri 0,12 s je odraz rozhodnutý ešte pred dotykom. Napätie v členku príde pred doskou a dá sa počuť: krátky, ostrý dopad.',
   },
   {
     id: 'overReach', tier: 'board', phase: 'plant', cue: 'rýchly posledný',
@@ -99,42 +99,42 @@ const FAULTS = [
     title: 'Chodidlo bližšie pod telo',
     take: 'keď chodidlo dopadne bližšie pod telo, doska ťa nebude brzdiť',
     body: m => m.key === 'legTD'
-      ? `Uhol nohy pri dotyku ${val(m)}, finalisti majú ${norm(m)}. Noha ide do zeme pred telom.`
-      : `Telo je pri dotyku ${val(m)} za chodidlom, finalisti majú ${norm(m)}. Noha ide do zeme pred telom.`,
-    why: 'Noha vystrčená pred ťažisko brzdí. Rýchlosť z rozbehu zostane na doske.',
+      ? `Uhol nohy pri dotyku ${val(m)}, finalisti majú ${norm(m)}. Chodidlo patrí bližšie pod telo.`
+      : `Telo je pri dotyku ${val(m)} za chodidlom, finalisti majú ${norm(m)}. Chodidlo patrí bližšie pod telo.`,
+    why: 'Chodidlo bližšie pod telom nechá rýchlosť z rozbehu prejsť doskou.',
   },
   {
     id: 'collapse', tier: 'board', phase: 'plant', cue: 'tvrdá pružina',
-    img: 'Noha na doske je napnutá pružina, nepovolí, odpáli ťa.',
+    img: 'Noha na doske je napnutá pružina, ktorá ťa odpáli.',
     keys: [['flexion', 'high', 0], ['kneeMin', 'low', 4]],
     title: 'Pevnejšie koleno na doske',
     take: 'pevnejšie koleno na doske dá odrazu viac pružiny',
     body: m => m.key === 'flexion'
-      ? `Koleno na doske povolí o ${val(m)}, finalisti majú ${norm(m)}. Sadáš namiesto toho, aby noha pružila.`
-      : `Koleno klesne až na ${val(m)}, finalisti držia ${norm(m)}. Sadáš namiesto toho, aby noha pružila.`,
-    why: 'Hlboké sedanie predlžuje kontakt a rýchlosť sa mení na brzdenie. Keď je predposledný krok dobrý, koleno na doske skoro nepracuje.',
+      ? `Koleno na doske povolí o ${val(m)}, finalisti majú ${norm(m)}. Pevnejšie koleno nechá nohu pružiť.`
+      : `Najmenší uhol kolena na doske ${val(m)}, finalisti držia ${norm(m)}. Pevnejšie koleno nechá nohu pružiť.`,
+    why: 'Pevné koleno drží kontakt krátky a rýchlosť ide do odrazu. Po dobrom predposlednom kroku koleno na doske skoro nepracuje.',
   },
   {
     id: 'stiffKneeTD', tier: 'board', phase: 'plant', cue: 'stlač zem pod seba',
-    img: 'Zem je pedál pod tebou, šliapneš naň dolu a dozadu, nie pred seba.',
+    img: 'Zem je pedál pod tebou, šliapneš naň dolu a dozadu.',
     keys: [['kneeTD', 'low', 6]],
     title: 'Vystretejšia noha na dosku',
     take: 'vystretejšia noha pri dotyku prenesie viac rýchlosti do odrazu',
-    body: m => `Koleno pri dotyku ${val(m)}, finalisti majú ${norm(m)}. Pokrčená noha sa pod záťažou ešte poddá.`,
-    why: 'Vystretá a napätá noha prenesie rýchlosť do odrazu. Pokrčená ju stratí v kolene.',
+    body: m => `Koleno pri dotyku ${val(m)}, finalisti majú ${norm(m)}. Vystretejšia noha udrží záťaž dopadu.`,
+    why: 'Vystretá a napätá noha prenesie do odrazu celú rýchlosť.',
   },
   {
     id: 'sitting', tier: 'approach', phase: 'pen', cue: 'prebehni predposledný',
-    img: 'Predposledný krok sa odvalí ako koleso, nezastaví ako brzda.',
+    img: 'Predposledný krok sa odvalí ako koleso.',
     keys: [['contactPen', 'high', 15]],
     title: 'Prebehni predposledný krok',
     take: 'keď predposledný krok prebehneš, rytmus do dosky ostane rýchly',
     body: m => `Kontakt na predposlednom ${val(m)}, finalisti majú ${norm(m)}.`,
-    why: 'Predposledný pripraví odraz, ale s dlhým kontaktom je z neho brzda. Treba ho prebehnúť, telo klesá len o pár centimetrov.',
+    why: 'Predposledný pripraví odraz. Prebehnutý s krátkym kontaktom nesie rýchlosť ďalej do dosky a telo pritom klesne len o pár centimetrov.',
   },
   // 2026-11-23 (Stanley: „vymaž to a choď podľa finalistov a iných štúdií“): no cue on lowering into
   // the penultimate. Its only source was Shimizu & Ae 2016 (6 university men) and its biggest part on a
-  // phone is the shoe's heel and toe points. Lowering is read only into the board, on WA finalists.
+  // phone is the shoe's heel and toe points. No fix is built on it (NO_FIX_KEYS), here or by the server.
   {
     id: 'flightToBoard', tier: 'approach', phase: 'pen', cue: 'dlhý – krátky',
     img: 'Posledné dva kroky znejú ta-dam: dlhé „ta“, krátke rýchle „dam“.',
@@ -142,25 +142,25 @@ const FAULTS = [
     title: 'Rytmus dlhý – krátky',
     take: 'rytmus dlhý – krátky v posledných dvoch krokoch udrží rýchlosť až do dosky',
     body: m => `Let do dosky trvá ${val(m)}, finalisti majú ${norm(m)}.`,
-    why: 'Dlhší predposledný a kratší posledný krok držia rýchlosť až do dosky. Keď sa rytmus rozsype, odraz to už nedorovná.',
+    why: 'Dlhší predposledný a kratší posledný krok držia rýchlosť až do dosky. Čistý rytmus ta-dam dá odrazu celú rýchlosť.',
   },
   {
     id: 'steep', tier: 'vertical', phase: 'toeoff', cue: 'dopredu cez dosku',
-    img: 'Doska je mostík, ktorý ťa pošle dopredu do piesku, nie hore k stropu.',
+    img: 'Doska je mostík, ktorý ťa pošle dopredu do piesku.',
     keys: [['takeoffAngle', 'high', 0]],
     title: 'Viac dopredu cez dosku',
     take: 'odraz viac dopredu premení rýchlosť na dĺžku namiesto výšky',
     body: m => `Uhol odrazu ${val(m)}, cieľ je ${norm(m)}.`,
-    why: 'Strmší odraz znamená dlhší kontakt a brzdenie. Väčší zisk je cez dosku než nad ňou.',
+    why: 'Odraz viac dopredu drží kontakt krátky a rýchlosť ostane v skoku. Väčší zisk je cez dosku než nad ňou.',
   },
   {
     id: 'flat', tier: 'vertical', phase: 'toeoff', cue: 'odraz ako na schod',
-    img: 'Doskou vystúpiš hore na vysoký schod, nie dopredu po rovine.',
+    img: 'Doskou vystúpiš hore na vysoký schod.',
     keys: [['takeoffAngle', 'low', 1]],
     title: 'Strmší odraz',
     take: 'strmší odraz ti dá viac času vo vzduchu',
     body: m => `Uhol odrazu ${val(m)}, cieľ je ${norm(m)}.`,
-    why: 'Plochý odraz nedá čas vo vzduchu a rýchly rozbeh to sám nedotiahne.',
+    why: 'Strmší odraz dá čas vo vzduchu, aby sa rýchlosť z rozbehu premenila na dĺžku.',
   },
   {
     id: 'diving', tier: 'vertical', phase: 'toeoff', cue: 'oči na koniec doskočiska',
@@ -169,7 +169,7 @@ const FAULTS = [
     title: 'Vzpriamený trup cez dosku',
     take: 'vzpriamený trup cez dosku ti udrží let pokojný',
     body: m => `Trup pri odraze ${val(m)} vpred, finalisti majú ${norm(m)}.`,
-    why: 'Predklon pridá rotáciu, ktorú v lete neopravíš, a doskok je potom kratší.',
+    why: 'Vzpriamený trup cez dosku nechá let pokojný a nohy majú čas ísť pri doskoku ďaleko dopredu.',
   },
   {
     id: 'extension', tier: 'vertical', phase: 'toeoff', cue: 'stlač zem pod seba',
@@ -180,7 +180,7 @@ const FAULTS = [
     body: m => m.key === 'kneeTO'
       ? `Koleno pri odraze ${val(m)}, finalisti majú ${norm(m)}.`
       : `Bok pri odraze ${val(m)}, finalisti majú ${norm(m)}.`,
-    why: 'Nedotiahnutý odraz znamená menej rýchlosti smerom hore z tej istej dosky.',
+    why: 'Dotiahnutý odraz dá z tej istej dosky viac rýchlosti smerom hore.',
   },
   {
     id: 'freeSide', tier: 'vertical', phase: 'toeoff', cue: 'švih a stop',
@@ -200,7 +200,7 @@ const FAULTS = [
     title: 'Blok voľnej strany až do odrazu',
     take: 'keď voľnú stranu zastavíš až tesne pred odlepením, odraz dostane viac hore',
     body: m => `Švihové stehno vrcholí ${Math.round(m.peakMs ?? 0)} ms pred odrazom a do odlepenia klesne o ${val(m)}. Pri dlhších skokoch sa zastaví neskôr.`,
-    why: 'Neskoré a tvrdé zastavenie voľnej strany išlo v štúdii na skokanoch s dlhšími skokmi (7,48 m oproti 7,26 m). Švih, ktorý dobehne skôr, odrazu už nepomôže.',
+    why: 'Neskoré a tvrdé zastavenie voľnej strany išlo v štúdii na skokanoch s dlhšími skokmi (7,48 m oproti 7,26 m). Švih, ktorý dobehne až s odrazom, mu pridá rýchlosť nahor.',
   },
   {
     id: 'earlyExtension', tier: 'rest', phase: 'landing', cue: 'nohy von až pri piesku',
@@ -209,7 +209,7 @@ const FAULTS = [
     title: 'Nohy dopredu až po vrchole letu',
     take: 'keď vystrelíš nohy až po vrchole letu, päty doletia ďalej',
     body: m => `Nohy idú dopredu ${Math.abs(Math.round(m.value))} ms pred vrcholom letu, správne je až po ňom.`,
-    why: 'Skoré zloženie tela do sedu ho rýchlejšie pretočí dopredu a päty spadnú do piesku skôr.',
+    why: 'Keď sa zložíš až po vrchole, telo sa pretáča pomalšie a päty doletia ďalej.',
   },
   {
     id: 'keepSpeed', tier: 'approach', phase: 'pen', cue: 'zrýchľuj každým krokom do dosky',
@@ -217,8 +217,8 @@ const FAULTS = [
     keys: [['speedKeep', 'low', 0.5]],
     title: 'Udrž rýchlosť až do dosky',
     take: 'keď rýchlosť z rozbehu udržíš až do dosky, odrazíš sa z vyššej',
-    body: m => `Do dosky prídeš o ${COMMA(Math.abs(m.value).toFixed(0))} % pomalšie, než bežíš úsek 1–11 m. Finalisti rýchlosť do dosky držia.`,
-    why: 'Rýchlosť stratená v posledných krokoch chýba v odraze. Často ju zje hlboké sadnutie v predposlednom kroku.',
+    body: m => `Rýchlosť do dosky je ${COMMA(Math.abs(m.value).toFixed(0))} % pod úsekom 1–11 m. Finalisti ju do dosky držia.`,
+    why: 'Rýchlosť udržaná v posledných krokoch ide celá do odrazu. Pomôže plochý, rýchly predposledný krok.',
   },
   {
     id: 'speedLow', tier: 'rest', phase: 'pen', cue: 'zrýchľuj každým krokom do dosky',
@@ -227,7 +227,7 @@ const FAULTS = [
     title: 'Rýchlejšie do dosky',
     take: 'rýchlejší príchod do dosky ti pridá dĺžku',
     body: m => `Rýchlosť na konci rozbehu ${val(m)}, cieľ je ${norm(m)}. Je to odhad z videa.`,
-    why: 'Rozbeh určuje strop skoku. Cue to na doske nezmení, to robí sprint.',
+    why: 'Rýchlosť z rozbehu dáva skoku dĺžku. Pridáva ju sprint, cue na doske ju udrží.',
   },
   {
     id: 'trunkAir', tier: 'rest', phase: 'flight', cue: null,
@@ -236,7 +236,7 @@ const FAULTS = [
     title: 'Pokojný trup v lete',
     take: 'pokojnejší trup v lete ťa pripraví na dlhší doskok',
     body: m => `Trup sa v lete pohne o ${val(m)}, cieľ je ${norm(m)}.`,
-    why: 'Let dĺžku nepridá, len drží telo v polohe na doskok.',
+    why: 'Pokojný trup v lete drží telo v polohe na dlhý doskok.',
   },
   {
     id: 'landing', tier: 'rest', phase: 'landing', cue: 'päty za čiaru',
@@ -247,9 +247,9 @@ const FAULTS = [
     body: m => m.key === 'landingReach'
       ? `Päty sú pri doskoku ${val(m)} pred bokmi, finalisti majú ${norm(m)}.`
       : m.key === 'kneeLand'
-        ? `Koleno pri doskoku ${val(m)}, finalisti majú ${norm(m)}. Nohy idú do piesku tuhé.`
-        : `Bok pri doskoku ${val(m)}, finalisti majú ${norm(m)}. Boky neprejdú cez päty.`,
-    why: 'Nohy idú vpred a boky za nimi cez päty. Každé zasadnutie dozadu ide z dĺžky.',
+        ? `Koleno pri doskoku ${val(m)}, finalisti majú ${norm(m)}. Pružnejšie koleno pustí boky dopredu cez päty.`
+        : `Bok pri doskoku ${val(m)}, finalisti majú ${norm(m)}. Boky nech idú dopredu cez päty.`,
+    why: 'Nohy idú vpred a boky za nimi cez päty, tak ostane každý centimeter z letu.',
   },
 ];
 
@@ -258,9 +258,9 @@ const STRENGTHS = [
   ['legTD', m => `Noha dopadá pod správnym uhlom, ${val(m)}, presne ako u finalistov.`],
   ['contactTO', m => `Kontakt na doske ${val(m)}, to je rýchla noha.`],
   ['flexion', m => `Koleno na doske povolí len o ${val(m)}, odraz má pružinu.`],
-  ['kneeMin', m => `Koleno na doske drží ${val(m)}, neprepadáš sa.`],
+  ['kneeMin', m => `Koleno na doske drží ${val(m)}, noha pruží.`],
   ['inclTD', m => `Poloha tela pri dotyku ${val(m)} sedí s finalistami.`],
-  ['contactPen', m => `Predposledný kontakt ${val(m)}, prebehneš ho bez sedenia.`],
+  ['contactPen', m => `Predposledný kontakt ${val(m)}, prebehneš ho plynulo.`],
   ['hipDrop', m => `Boky pred doskou klesnú o ${val(m)}, akurát na odraz.`],
   ['takeoffAngle', m => `Uhol odrazu ${val(m)}, cez dosku ideš tak, ako máš.`],
   ['kneeTO', m => `Koleno pri odraze ${val(m)}, odraz dotiahneš do konca.`],
@@ -305,12 +305,40 @@ function offending(fault, by) {
 // 2-6 cm band to 5-10, the extra knee bend was dropped), and a stored text then argues with the
 // numbers on the same screen ("kleslo o 8,4 cm, cieľ je 2-6 cm" above a 5-10 cm bar).
 export function coachFits(coach, metrics = []) {
-  if (!coach || !Array.isArray(coach.fixes)) return false;
+  if (!coachShowable(coach, metrics)) return false;
   const by = Object.fromEntries(metrics.filter(m => m && m.key).map(m => [m.key, m]));
   return coach.fixes.every(f => {
     if (f.metricKey == null) return true;
     const m = by[f.metricKey];
     return !!m && m.status !== 'hidden' && m.status !== 'ok' && m.status !== 'info';
+  });
+}
+
+// Words that make a title or a take read as the fault instead of the improvement (2026-12-04: a stored
+// server text was titled „Predposledný ide príliš hlboko"). Matched on lowercased text without
+// diacritics, whole words or word starts, so „zlepší" and „rýchle" never trip „zle". Checked on titles
+// and takes only: a body or a why may still describe the measurement.
+export const FAULT_MARKERS = [/\bprilis\b/, /\bmalo\b/, /\bnedostatocn/, /\bslab/, /\bchyba/, /\bzle\b/, /\bsedis\b/, /\bbrzdis\b/, /\bstracas\b/];
+const plainSk = s => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+export const faultFirst = text => FAULT_MARKERS.some(re => re.test(plainSk(text)));
+
+// Readings no fix is built on, though they may be shown: lowering into the penultimate (2026-11-23,
+// Stanley: „vymaž to a choď podľa finalistov a iných štúdií": no cue on it) and the extra knee bend in
+// the penultimate (not shown since 2026-11-23, no finalists' or study band).
+export const NO_FIX_KEYS = ['hipDrop', 'penKnee'];
+
+// A stored coaching text may still be shown: every fix it names is a metric the app shows today and may
+// build a fix on, and no title or take reads as a fault. Unlike coachFits it does not ask the fix's
+// number to still be out of its norm.
+export function coachShowable(coach, metrics = []) {
+  if (!coach || !Array.isArray(coach.fixes)) return false;
+  if (faultFirst(coach.take)) return false;
+  const by = Object.fromEntries((metrics ?? []).filter(m => m && m.key).map(m => [m.key, m]));
+  return coach.fixes.every(f => {
+    if (!f || faultFirst(f.title)) return false;
+    if (f.metricKey == null) return true;
+    const m = by[f.metricKey];
+    return !!m && m.status !== 'hidden' && !NO_FIX_KEYS.includes(f.metricKey);
   });
 }
 

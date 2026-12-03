@@ -1,0 +1,95 @@
+/* The Freelap tab (História → Freelap, js/freelap-view.js) and a run's own screen (#fl-run) in the .v2 look.
+   Shared parts come from css/v2.css (.kick .meta .big .cap .h .tiles table.gt .seg .info .acts details.fold
+   .lane); this file adds only what Freelap needs. Every selector sits under .v2 (.v2.v2-freelap is the
+   wrapper freelap-view.js draws). The old .card/.btn/.fl-* rules of css/app.css are set again here where
+   they reach inside. */
+
+/* head: listening state and the newest run */
+.v2.v2-freelap { padding-bottom: 8px; }
+.v2.v2-freelap .fl-head .kick { margin-top: 4px; }
+.v2.v2-freelap .fl-status { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; color: var(--muted); margin-top: 2px; font-weight: 500; }
+.v2.v2-freelap .fl-led { flex: none; width: 9px; height: 9px; margin-top: 6.5px; border-radius: 50%; background: var(--mid); }
+.v2.v2-freelap .fl-status.live { color: var(--text); font-weight: 600; }
+.v2.v2-freelap .fl-status.live .fl-led { background: var(--blue); box-shadow: 0 0 0 4px var(--tint); animation: fl-pulse 1.2s ease-in-out infinite; }
+.v2.v2-freelap .fl-head .big { margin-top: 10px; }
+.v2.v2-freelap .fl-head .cap b { color: var(--text); }
+.v2.v2-freelap .banner.bad { margin: 14px 0 0; }
+
+/* Start / Stop: Start in the one blue, Stop in black */
+.v2.v2-freelap .btn.fl-go2 { display: block; width: 100%; min-height: 54px; margin: 18px 0 0; border: 0; border-radius: 18px; font: inherit; font-size: 17px; font-weight: 800; letter-spacing: .2px; box-shadow: none; cursor: pointer; touch-action: manipulation; }
+.v2.v2-freelap .btn.fl-go2.fl-start { background: var(--blue); color: #fff; }
+.v2.v2-freelap .btn.fl-go2.fl-stop { background: var(--text); color: #fff; }
+.v2.v2-freelap .fl-count { font-size: 12.5px; color: var(--muted); margin: 8px 0 0; font-variant-numeric: tabular-nums; }
+.v2.v2-freelap .fl-count:empty { display: none; }
+
+/* filters */
+.v2.v2-freelap .seg { margin-bottom: 6px; }
+.v2.v2-freelap .seg.fl-seg2 { flex-wrap: wrap; }
+.v2.v2-freelap .seg.fl-seg2 button { flex: 1 0 auto; padding: 7px 10px; }
+
+/* a training */
+.v2.v2-freelap .fl-training { margin-top: 6px; }
+.v2.v2-freelap .h.fl-th { margin: 34px 0 0; justify-content: flex-start; align-items: center; gap: 9px; }
+.v2.v2-freelap .fl-now { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--blue); box-shadow: 0 0 0 4px var(--tint); }
+.v2.v2-freelap .fl-training > .meta { margin: 2px 0 14px; }
+.v2.v2-freelap .fl-plan { margin: 0 0 14px; }
+.v2.v2-freelap .fl-plan .lbl { margin-top: 0; }
+.v2.v2-freelap .fl-steps { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); margin: 6px 0 0; font-weight: 600; }
+.v2.v2-freelap .fl-steps select { font: inherit; font-size: 16px; font-weight: 700; color: var(--text); padding: 7px 12px; border: 0; border-radius: 12px; background: var(--soft); }
+
+/* tiles: the best run of each athlete and kind, every run as a bar */
+.v2.v2-freelap .fl-t em + em { margin-top: 1px; }
+.v2.v2-freelap .fl-t svg { height: 30px; margin-top: 9px; }
+.v2.v2-freelap .fl-tiles + .cap { margin-top: 8px; }
+
+/* the runs: table.gt, a tbody.fl-rep per run */
+.v2.v2-freelap .fl-gt { margin-top: 16px; }
+.v2.v2-freelap .fl-gt th:first-child, .v2.v2-freelap .fl-gt td.fl-at { width: auto; }
+.v2.v2-freelap .fl-gt td.fl-at { text-align: left; color: var(--muted); font-size: 13.5px; }
+.v2.v2-freelap .fl-gt .fl-vid { font-style: normal; color: var(--blue); font-size: 10px; margin-left: 6px; vertical-align: 1px; }
+.v2.v2-freelap .fl-gt td.k { font-size: 17px; }
+.v2.v2-freelap .fl-gt .fl-rep.best td.k, .v2.v2-freelap .fl-gt td.fl-top1 { color: var(--blue); }
+.v2.v2-freelap .fl-gt td.fl-top1 { font-size: 12.5px; font-weight: 700; }
+.v2.v2-freelap .fl-gt th:last-child, .v2.v2-freelap .fl-gt td.fl-x { width: 44px; padding-left: 8px; }
+.v2.v2-freelap .fl-gt tr.grp td { padding-top: 18px; }
+.v2.v2-freelap .fl-rep { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.v2.v2-freelap .fl-rep:active td { background: var(--soft); }
+.v2.v2-freelap .fl-del { display: inline-grid; place-items: center; min-width: 32px; height: 32px; padding: 0; border: 0; border-radius: 16px; background: var(--soft); color: var(--muted); font: inherit; font-size: 18px; line-height: 1; box-shadow: none; cursor: pointer; touch-action: manipulation; }
+.v2.v2-freelap .fl-del.armed { background: var(--bad-bg); color: var(--bad); font-size: 13px; font-weight: 700; padding: 0 10px; }
+.v2.v2-freelap .fl-gt tr.fl-lg td { border-top: 0; padding: 0 0 26px; }
+
+/* a run's 10 m as one strip, the running total under each joint */
+.v2.v2-freelap .fl-legs { display: flex; gap: 3px; margin: 0; }
+.v2.v2-freelap .fl-leg { position: relative; min-width: 0; height: 26px; border-radius: 8px; background: var(--soft); color: var(--text); display: grid; place-items: center; }
+.v2.v2-freelap .fl-leg b { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.v2.v2-freelap .fl-leg.fast { background: var(--tint); color: var(--blue); }
+.v2.v2-freelap .fl-leg small { position: absolute; right: -1.5px; bottom: -17px; transform: translateX(50%); font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* the training's own buttons, and the foot */
+.v2.v2-freelap .fl-tacts { display: flex; gap: 8px; margin-top: 14px; }
+.v2.v2-freelap .fl-tacts .btn { flex: 1; min-height: 44px; border: 0; border-radius: 14px; background: var(--soft); color: var(--text); font: inherit; font-size: 14px; font-weight: 700; box-shadow: none; }
+.v2.v2-freelap .fl-tacts .btn.danger { background: transparent; color: var(--muted); font-weight: 600; }
+.v2.v2-freelap .fl-tacts .btn.armed { background: var(--bad-bg); color: var(--bad); }
+.v2.v2-freelap .acts { margin-top: 34px; }
+.v2.v2-freelap .folds { margin-top: 8px; }
+.v2.v2-freelap .fl-hex { font: 12px/1.5 ui-monospace, Menlo, monospace; word-break: break-all; color: var(--muted); }
+
+/* a run's own screen (#fl-run) */
+.v2.v2-freelap.fl-d .lane { margin-top: 18px; }
+.v2.v2-freelap.fl-d .lane + .info { margin-top: 18px; }
+.v2.v2-freelap.fl-d .seg { margin-bottom: 0; }
+.v2.v2-freelap.fl-d .fl-edit { margin-top: 0; }
+.v2.v2-freelap.fl-d .h + .fl-edit .sp-lb { margin-top: 0; }
+.v2.v2-freelap.fl-d > .info:last-child { margin-top: 22px; }
+.v2.v2-freelap.fl-d .folds { margin-top: 22px; }
+.v2.v2-freelap.fl-d .fl-fline { font-size: 14px; color: #55555a; margin: 0 0 10px; }
+.v2.v2-freelap.fl-d .fl-fline b { color: var(--text); }
+.v2.v2-freelap.fl-d .fold-in .gt + .info, .v2.v2-freelap.fl-d .fold-in .gt + .fl-edit { margin-top: 14px; }
+
+/* picking several runs (app.js: body.sel-mode / .sel-fl, .picked on the tbody): the tick sits in the
+   time cell, since a table row takes no padding or positioned ::before */
+body.sel-mode #freelap .v2 .fl-rep::before { display: none; }
+body.sel-mode #freelap .v2 .fl-rep td.fl-at::before { content: ''; display: inline-block; vertical-align: -5px; width: 20px; height: 20px; margin-right: 8px; border-radius: 50%; border: 2px solid var(--mid); box-sizing: border-box; background: #fff; }
+body.sel-mode #freelap .v2 .fl-rep.picked td.fl-at::before { border-color: var(--blue); background: var(--blue) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 13px no-repeat; }
+body.sel-mode #freelap .v2 .fl-rep.picked td { background: var(--tint); }
+.v2.v2-freelap.fl-d .fold-in > p.lbl { margin-top: 16px; }

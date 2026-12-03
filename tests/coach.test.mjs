@@ -120,11 +120,11 @@ test('no metrics at all still gives a valid object', () => {
 // A well-formed model answer for the BAD metrics.
 const goodReply = () => ({
   source: 'claude',
-  take: 'Stanley, na doske si dnes stál dlho a rozbeh sa tam zastavil.',
+  take: 'Stanley, z kratšieho kontaktu na doske si odnesieš viac rýchlosti.',
   strength: 'Noha dopadá pod správnym uhlom.',
   fixes: [
-    { title: 'Dlhý kontakt', body: 'Kontakt 165 ms, finalisti 110–130 ms.', phase: 'plant', metricKey: 'contactTO', cue: 'tvrdá pružina', why: 'Pred dotykom je rozhodnuté. Najprv povedz, aký to bol pocit.' },
-    { title: 'Sedíš', body: 'Predposledný 160 ms.', phase: 'pen', metricKey: 'contactPen', cue: null, why: 'Brzdí to.' },
+    { title: 'Kratší kontakt na doske', body: 'Kontakt 165 ms, finalisti 110–130 ms.', phase: 'plant', metricKey: 'contactTO', cue: 'tvrdá pružina', why: 'Pred dotykom je rozhodnuté. Najprv povedz, aký to bol pocit.' },
+    { title: 'Prebehni predposledný krok', body: 'Predposledný 160 ms.', phase: 'pen', metricKey: 'contactPen', cue: null, why: 'Rytmus do dosky ostane rýchly.' },
   ],
   nextCue: 'tvrdá pružina',
 });
@@ -282,7 +282,11 @@ test('a saved coaching text that today\'s numbers contradict is not kept', async
   const coach = { fixes: [{ metricKey: 'hipDrop' }, { metricKey: null }] };
   assert.equal(coachFits(coach, [metric('hipDrop', 8.4, [5, 10], { unit: 'cm' })]), false, 'now in the norm');
   assert.equal(coachFits(coach, []), false, 'no longer measured');
-  assert.equal(coachFits(coach, [metric('hipDrop', 12, [5, 10], { unit: 'cm' })]), true, 'still out of it');
+  // 2026-12-04: no fix is built on the lowering into the penultimate at all, so even out of its band it goes
+  assert.equal(coachFits(coach, [metric('hipDrop', 12, [5, 10], { unit: 'cm' })]), false, 'no fix on hipDrop');
+  const board = { fixes: [{ title: 'Kratší kontakt na doske', metricKey: 'contactTO' }, { metricKey: null, title: 'Pokojné ruky' }] };
+  assert.equal(coachFits(board, [ms('contactTO', 160, [110, 135])]), true, 'still out of it');
+  assert.equal(coachFits(board, [ms('contactTO', 120, [110, 135])]), false, 'now in the norm');
 });
 
 test('one score: the result against its expectation and the technique; a missing half leaves the other', async () => {
@@ -298,4 +302,70 @@ test('one score: the result against its expectation and the technique; a missing
   const k = { metrics: [], score: { score: 80, phases: [] }, kind: 'jump' };
   unifiedScore(k, { history: H });
   assert.equal(k.score.outcome, null); assert.equal(k.score.score, 80);
+});
+
+// 2026-12-04: a stored server text was titled „Predposledný ide príliš hlboko": fault first, and about a
+// reading with no finalists' norm. Titles and takes say the improvement.
+test('fault markers: template titles and takes pass, fault-first words do not', async () => {
+  const { FAULT_INFO, faultFirst } = await import('../js/analysis/coach.js');
+  for (const [id, f] of Object.entries(FAULT_INFO)) {
+    assert.equal(faultFirst(f.title), false, `${id} title: ${f.title}`);
+    assert.equal(faultFirst(f.take), false, `${id} take: ${f.take}`);
+  }
+  for (const ok of ['Zlepšíš odraz', 'Rýchle nohy do dosky', 'Malý krok pred doskou ostane rýchly', 'Pevnejšie koleno na doske']) assert.equal(faultFirst(ok), false, ok);
+  for (const bad of ['Predposledný ide príliš hlboko', 'Prilis dlhý kontakt', 'Málo švihu', 'Nedostatočný odraz', 'Slabý blok', 'Chýba švih', 'Zle položená noha', 'Sedíš na doske', 'Brzdíš', 'Strácaš rýchlosť']) assert.equal(faultFirst(bad), true, bad);
+});
+
+test('validator rejects a fault-first title or take and says to state the improvement', () => {
+  const t = validateCoach(edit(c => { c.fixes[0].title = 'Predposledný ide príliš hlboko'; }), ctx);
+  assert.ok(t.some(e => /fixes\[0\]\.title znie ako chyba/.test(e) && /čo urobiť/.test(e)), t.join(' / '));
+  const k = validateCoach(edit(c => { c.take = 'Stanley, na doske strácaš rýchlosť.'; }), ctx);
+  assert.ok(k.some(e => /^take znie ako chyba/.test(e)), k.join(' / '));
+  // the body may still describe the measurement
+  assert.deepEqual(validateCoach(edit(c => { c.fixes[0].body = 'Kontakt 165 ms je príliš dlhý, finalisti 110–135 ms.'; }), ctx), []);
+});
+
+test('validator rejects a fix on the lowering into the penultimate or on an ungraded number', () => {
+  const metrics = [...BAD, metric('hipDrop', 12, [5, 10], { unit: 'cm' }), { ...metric('stepChange', -30, [-23, 2], { unit: '%' }), status: 'info' }];
+  const a = validateCoach(edit(c => { c.fixes[1].metricKey = 'hipDrop'; c.fixes[1].phase = 'pen'; }), { ...ctx, metrics });
+  assert.ok(a.some(e => /hipDrop: z tohto čísla sa oprava nestavia/.test(e)), a.join(' / '));
+  const b = validateCoach(edit(c => { c.fixes[1].metricKey = 'stepChange'; }), { ...ctx, metrics });
+  assert.ok(b.some(e => /nehodnotí/.test(e)), b.join(' / '));
+});
+
+test('the lowering into the penultimate goes to the model as not for fixes', async () => {
+  const client = mock(reply(goodReply()));
+  const metrics = [...BAD, metric('hipDrop', 12, [5, 10], { unit: 'cm' })];
+  await writeCoaching({ ...args, jump: { ...jump, metrics }, client });
+  const facts = JSON.parse(client.calls[0].req.messages[0].content.at(-1).text.split('\n')[1]);
+  assert.deepEqual(facts.notForFixes, ['hipDrop']);
+  assert.match(client.calls[0].req.system[0].text, /notForFixes/);
+});
+
+test('a stored text with a fault-first title or a fix on a metric no longer shown gives way to the template', async () => {
+  const { coachShowable } = await import('../js/analysis/coach.js');
+  const { coachFor } = await import('../js/analysis/view.js');
+  const metrics = [ms('contactTO', 165, [110, 135]), ms('contactPen', 160, [104, 144]), metric('hipDrop', 12, [5, 10], { unit: 'cm' })];
+  const stored = over => ({ source: 'claude', take: 'Stanley, z kratšieho kontaktu na doske si odnesieš viac rýchlosti.', strength: null, nextCue: 'tvrdá pružina',
+    fixes: [{ title: 'Kratší kontakt na doske', body: 'Kontakt 165 ms.', phase: 'plant', metricKey: 'contactTO', cue: 'tvrdá pružina', why: '…' }, over] });
+  const good = stored({ title: 'Prebehni predposledný krok', body: '…', phase: 'pen', metricKey: 'contactPen', cue: null, why: '…' });
+  assert.equal(coachShowable(good, metrics), true);
+  const jumpRec = { metrics };
+  assert.equal(coachFor(good, jumpRec, 'male', 'Stanley'), good, 'a fitting stored text stays');
+  const cases = {
+    'fault-first title': { title: 'Predposledný ide príliš hlboko', body: '…', phase: 'pen', metricKey: null, cue: null, why: '…' },
+    'removed metric': { title: 'Ohyb kolena v predposlednom', body: '…', phase: 'pen', metricKey: 'penKnee', cue: null, why: '…' },
+    'lowering into the penultimate': { title: 'Plochší predposledný', body: '…', phase: 'pen', metricKey: 'hipDrop', cue: null, why: '…' },
+    'hidden metric': { title: 'Vzpriamený trup', body: '…', phase: 'toeoff', metricKey: 'trunkTO', cue: null, why: '…' },
+  };
+  const withHidden = [...metrics, { ...metric('trunkTO', 20, [-3, 5]), status: 'hidden' }];
+  for (const [what, fix] of Object.entries(cases)) {
+    const c = stored(fix);
+    assert.equal(coachShowable(c, withHidden), false, what);
+    const shown = coachFor(c, { metrics: withHidden }, 'male', 'Stanley');
+    assert.equal(shown.source, 'template', what);
+    assert.equal(shown.fixes[0].metricKey, 'contactTO', what);
+    assert.match(shown.take, /^Stanley,/);
+  }
+  assert.equal(coachFor(null, jumpRec), null, 'no text yet stays none');
 });

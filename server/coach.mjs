@@ -1,7 +1,7 @@
 // Coaching written by the model from the 5 phase snapshots and the numbers, checked in
 // code against the Coaching SOP. Anything that fails the check, the network or the clock
 // falls back to the template coach, so this never throws and never returns junk.
-import { coaching, APPROVED_CUES, PHASE_IDS } from '../js/analysis/coach.js';
+import { coaching, APPROVED_CUES, PHASE_IDS, faultFirst, NO_FIX_KEYS } from '../js/analysis/coach.js';
 
 export const MODEL = 'claude-opus-5-5';
 export const TIMEOUT_MS = 90_000;
@@ -49,6 +49,9 @@ export const COACH_SCHEMA = {
   },
 };
 
+// A title or a take that names the fault goes back with this (titles and takes say the improvement).
+const FAULT_MSG = (where, s) => `${where} znie ako chyba („${s.slice(0, 60)}"): napíš, čo urobiť a čo to prinesie, napr. „Kratší kontakt na doske", nie čo je zle.`;
+
 const allStrings = v => (typeof v === 'string' ? [v]
   : Array.isArray(v) ? v.flatMap(allStrings)
   : v && typeof v === 'object' ? Object.values(v).flatMap(allStrings) : []);
@@ -63,6 +66,7 @@ export function validateCoach(c, { metrics = [], sex = 'male', name } = {}) {
   else {
     if (/[.!?…]\s+\p{Lu}/u.test(c.take.trim())) errs.push('take musí byť jedna veta.');
     if (name && !c.take.includes(name)) errs.push(`take musí osloviť menom ${name}.`);
+    if (faultFirst(c.take)) errs.push(FAULT_MSG('take', c.take));
   }
   if (c.strength != null && typeof c.strength !== 'string') errs.push('strength musí byť text alebo null.');
   if (fixes.length > 3) errs.push('Najviac 3 opravy.');
@@ -72,6 +76,7 @@ export function validateCoach(c, { metrics = [], sex = 'male', name } = {}) {
     const at = `fixes[${i}]`;
     if (!f || typeof f !== 'object') return errs.push(`${at} nie je objekt.`);
     for (const k of ['title', 'body', 'why']) if (typeof f[k] !== 'string' || !f[k].trim()) errs.push(`${at}.${k} chýba.`);
+    if (typeof f.title === 'string' && faultFirst(f.title)) errs.push(FAULT_MSG(`${at}.title`, f.title));
     if (!PHASE_IDS.includes(f.phase)) errs.push(`${at}.phase ${f.phase} neexistuje.`);
     if ('drills' in f) errs.push(`${at}.drills nemá existovať, aplikácia cvičenia nepredpisuje.`);
 
@@ -84,6 +89,8 @@ export function validateCoach(c, { metrics = [], sex = 'male', name } = {}) {
       const m = by.get(f.metricKey);
       if (!m) errs.push(`${at}.metricKey ${f.metricKey} v meraniach neexistuje.`);
       else if (m.status === 'hidden') errs.push(`${at}.metricKey ${f.metricKey} je skrytá metrika, opravu z nej nestavaj.`);
+      else if (NO_FIX_KEYS.includes(f.metricKey)) errs.push(`${at}.metricKey ${f.metricKey}: z tohto čísla sa oprava nestavia (nemá normu finalistov), vyber iné.`);
+      else if (m.status === 'info') errs.push(`${at}.metricKey ${f.metricKey} sa nehodnotí (info), opravu z neho nestavaj.`);
       else if (m.status === 'ok') errs.push(`${at}.metricKey ${f.metricKey} je v norme, nevymýšľaj chybu.`);
     }
   });
@@ -101,7 +108,7 @@ What you return: one sentence of take that names the athlete, one strength, at m
 
 How to rank. Coaching order comes first: precise takeoff on the board, then taking off from the full approach, then vertical, then speed. Weigh that against how far the measurement is from its norm and how much the phase counts: pen .20, plant .35, toeoff .25, flight .05, landing .15. Speed is usually not the limiter here, so it rarely belongs on top.
 
-Honesty. Base fixes on measurements with status low or high. Never mention a metric listed as hidden or build a fix on it. If nothing is out of range, say so plainly in the take, tell the athlete to keep the cue they have, return no fixes and nextCue null. Never invent a fault to fill the list.
+Honesty. Base fixes on measurements with status low or high. Never mention a metric listed as hidden or build a fix on it. Never build a fix on a metric listed in notForFixes (not graded, or no finalists' norm, such as the lowering into the penultimate step); never write a fix about lowering into the penultimate step. If nothing is out of range, say so plainly in the take, tell the athlete to keep the cue they have, return no fixes and nextCue null. Never invent a fault to fill the list.
 Look at the 5 images for what the numbers can't show: arm action, posture, head position, where the eyes go. A fix based only on an image has metricKey null and must describe something clearly visible. These are single 2D frames from one phone: they can't show force, foot pressure, or anything out of the camera plane, and motion blur or a slightly wrong moment is common. When you rely on a frame, say so ("na snímke to vyzerá"), never report a joint angle you read off an image, and never let an image overrule a measured number.
 Previous jumps are context. If the same fault keeps coming back, say that.
 
@@ -139,8 +146,10 @@ function userContent({ jump, snapshots, name, sex, history, errors, previous }) 
   const metrics = (jump.metrics ?? []).filter(m => m.status !== 'hidden')
     .map(({ key, label, unit, value, norm, status, score, target, estimate }) => ({ key, label, unit, value, norm, status, score, target, estimate }));
   const hidden = (jump.metrics ?? []).filter(m => m.status === 'hidden').map(m => m.key);
+  // shown on the screen, but no fix is built on them (coach.js NO_FIX_KEYS) or they are not graded
+  const noFix = (jump.metrics ?? []).filter(m => m.status !== 'hidden' && (NO_FIX_KEYS.includes(m.key) || m.status === 'info')).map(m => m.key);
   const phases = (jump.phases ?? []).map(({ id, label, score }) => ({ id, label, score }));
-  const facts = { athlete: name, sex, attempt: jump.kind === 'runthrough' ? 'run-through (pop-up): lands on one foot and runs out of the pit; there is no landing and no full flight, so do not coach the landing, flight time or distance' : 'full jump', score: jump.score?.score ?? null, phases, speed: jump.speed ?? null, metrics, hiddenDoNotMention: hidden, previousJumps: history ?? [],
+  const facts = { athlete: name, sex, attempt: jump.kind === 'runthrough' ? 'run-through (pop-up): lands on one foot and runs out of the pit; there is no landing and no full flight, so do not coach the landing, flight time or distance' : 'full jump', score: jump.score?.score ?? null, phases, speed: jump.speed ?? null, metrics, hiddenDoNotMention: hidden, notForFixes: noFix, previousJumps: history ?? [],
     runup: runupFacts(jump) };
 
   const out = [];
