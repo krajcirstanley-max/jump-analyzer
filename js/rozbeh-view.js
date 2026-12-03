@@ -855,8 +855,13 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
     const R = rhythmOf(rec.steps, rec.ts, rec.who);
     let sides = '';
     if (R) {
-      const lens = f => { const v = (L?.rows ?? []).filter(r => r.foot === f && r.measured && !r.takeoff && total - r.n > 3).map(r => r.length); return v.length >= 2 ? v.reduce((x, y) => x + y, 0) / v.length : null; };
+      // The lengths come only from the measured steps on Freelap's stretches (2-3 per foot across the hall),
+      // the times from every step the video saw (4-5 per foot): the heading says both counts when they differ
+      // (4 Dec 2026, rb21: "5 na nohu" stood over a length mean of 3 + 3, on IMG_5158 of 2 + 3).
+      const lenOf = f => (L?.rows ?? []).filter(r => r.foot === f && r.measured && !r.takeoff && total - r.n > 3).map(r => r.length);
+      const lens = f => { const v = lenOf(f); return v.length >= 2 ? v.reduce((x, y) => x + y, 0) / v.length : null; };
       const ll = lens('l'), rl = lens('r');
+      const nl = lenOf('l').length, nr = lenOf('r').length;
       const row = (lv, rv, what, unit, fmt, diff) => {
         if (!Number.isFinite(lv) || !Number.isFinite(rv)) return '';
         const big2 = Math.max(lv, rv), d = rv - lv, eq = fmt(lv) === fmt(rv);
@@ -865,7 +870,8 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
       };
       const m = x => (Number.isFinite(x) ? Math.round(x * 1000) : NaN);
       const n = Math.min(R.l.n, R.r.n);
-      sides = R.enough ? `<h2 class="h">Ľavá a pravá <small>${n} na nohu</small></h2>
+      const lenN = Number.isFinite(ll) && Number.isFinite(rl) && (nl !== n || nr !== n) ? ` · dĺžka z ${nl === nr ? nl : `${Math.min(nl, nr)}–${Math.max(nl, nr)}`}` : '';
+      sides = R.enough ? `<h2 class="h">Ľavá a pravá <small>${n} na nohu${lenN}</small></h2>
         <div class="lr"><div class="hd"><span>Krok z ľavej</span><span>Krok z pravej</span></div>
           ${row(ll, rl, 'dĺžka', 'm', n2, d => `${Math.round(d * 100)} cm`)}
           ${row(m(R.l.step), m(R.r.step), 'čas kroku', 'ms', String, d => `${d} ms`)}
@@ -887,10 +893,14 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
     const table = L ? pairTable({ ...L, seek: !!rec.hasClip }, [['krok m', lenCell], ['zem', r => ms(r.contact)], ['let', r => (r.takeoff ? '' : ms(r.air))]]) : '';
     const rateTab = L ? pairTable({ ...L, seek: !!rec.hasClip }, [['kr/s', r => (r.takeoff ? 'odraz' : r.rate ? n2(r.rate) : '–')], ['krok ms', r => (r.rate ? String(Math.round(1000 / r.rate)) : '')], ['m/s', r => (r.speed != null ? `${r.approx ? '≈' : ''}${n1(r.speed)}` : '')]], { groups: false }) : '';
     const RU = L?.R, pm = RU && !RU.est ? (RU.ref === 'freelap2' ? '±4 cm' : '±7 cm') : null;
+    // Left against right on one run-up is not the neighbours' 1-2 cm (4 Dec 2026, rb21): the view term moves
+    // it 26-37 cm per unit of lam on these clips, a run-up shows too few steps to read its own lam (own fits
+    // 0.06 / 0.64 / 0.42 / -0.19 for Miška, 1.42 / 1.28 / 0.98 for Stanley, which would erase his confirmed
+    // ~12 cm), and in the sprints lam ran 0.17-0.63 per clip for one runner (sprint.js MID): +-0.2 x ~30 cm.
     const acc = [anyMeasured ? `krok ${pm}` : (L?.rows ?? []).some(r => r.length != null) ? 'krok ≈ ±5 %' : '', 'zem a let ±10 ms'].filter(Boolean).join(', ');
     const inote = L ? `<details class="inote"><summary>Presnosť: ${acc}. Ťukni pre viac.</summary><div>
         <p>Rozbeh ${total} krokov${run?.steps ? ' (Freelap)' : ''}: ${total} odraz, ${total - 1} predposledný. ${shown < total ? `Na videu je posledných ${shown} krokov. ` : ''}${L.sp ? 'Pred Freelapom (pred 21 m) zem, let a frekvencia, bez dĺžky kroku.' : ''}</p>
-        ${anyMeasured ? `<p>Dĺžka kroku ako v šprinte: od chvíle, keď je telo nad špičkou jednej nohy, po chvíľu nad špičkou druhej, a metre medzi nimi z úsekov Freelapu (${RU.ref === 'freelap2' ? 'dva úseky, 21–11 a 11–1 m' : 'jeden úsek 11–1 m'}). Posledný krok na dosku do dotyku na doske. Rozdiel ľavá a pravá a susedné kroky ±1–2 cm.</p>` : ''}
+        ${anyMeasured ? `<p>Dĺžka kroku ako v šprinte: od chvíle, keď je telo nad špičkou jednej nohy, po chvíľu nad špičkou druhej, a metre medzi nimi z úsekov Freelapu (${RU.ref === 'freelap2' ? 'dva úseky, 21–11 a 11–1 m' : 'jeden úsek 11–1 m'}). Posledný krok na dosku do dotyku na doske. Susedné kroky ±1–2 cm. Rozdiel ľavá a pravá z jedného rozbehu ±6 cm: telefón vidí bežca šikmo a to posúva krok z ľavej a z pravej opačným smerom; priemer z viacerých rozbehov je presnejší.</p>` : ''}
         ${(L.rows ?? []).some(r => r.approx && r.length != null) ? `<p>„≈“: ${L.sp ? 'krok, ktorý sa takto nedal prečítať, je rýchlosť úseku z Freelapu krát čas kroku z videa (±5 %).' : RU?.est ? 'bez Freelapu len posledné kroky z rýchlosti tela vo videu, odhad (±9 cm a viac).' : 'bez Freelapu len z rýchlosti dráhy vo videu, odhad.'}</p>` : ''}
         <p>Zem a let z videa, každý dotyk a odlepenie ±1 snímka (±8 ms) pri 85–87 % krokov; zem a let jedného kroku preto ±10–20 ms, krok z dotyku na dotyk je presnejší a len z neho sa porovnáva rytmus nôh. Kroky sú pomenované od odrazu ${L.take === 'l' ? 'z ľavej' : 'z pravej'} dozadu.</p>
         ${L.footOdd ? '<p>V tomto zázname vyšiel odraz z druhej nohy, než z ktorej skáčeš. Ľavá a pravá sú tu zrejme zamenené, alebo je odraz o jeden dotyk inde: dĺžky ber ako približné.</p>' : ''}

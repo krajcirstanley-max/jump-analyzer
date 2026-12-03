@@ -177,6 +177,43 @@ test('run-up screen: head, lane, target, tiles, sides, every step in pairs, fold
   } finally { globalThis.localStorage = was; }
 });
 
+// Left and right on the seven timed run-ups (4 Dec 2026): Miška's −15 (5152) and −12 (5158) against her
+// 3-6 cm from the sprints are no reading error. Every step in both means is read by the instants (pm
+// 3.7-4.0 cm), the pattern holds step by step (5152: each left step shorter than both right neighbours),
+// the last three steps are out, pairing each step with its neighbours moves the means by at most 2 cm,
+// and the reads that need no view term agree: the side-on pair just before the take-off steps −19 / −12
+// and touchdown periods −18 / −11 cm. What the heading must say is how many steps the lengths came
+// from (2-3 per foot) next to the times' count, and the note that one run-up's difference is ±6 cm.
+test('run-up screen: left and right on all seven timed run-ups, lengths counted in the heading', { skip: !have }, async () => {
+  const mem = new Map(), was = globalThis.localStorage;
+  globalThis.localStorage = { getItem: k => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k) };
+  const athletes = { stanley: { name: 'Stanley', sex: 'male', height: 186, sideLam: 0.45 }, miska: { name: 'Miška', sex: 'female', height: 171, sideLam: 0.2 } };
+  const split = r => splitsOf(r.legs)?.s1_11;
+  // what the screen read before this change (the L/R row of tools/_preview/app-rozbeh.html), in cm, and the heading now
+  const WANT = { 5152: [-15, '5 na nohu · dĺžka z 3'], 5153: [-13, '5 na nohu · dĺžka z 3'], 5154: [-3, '5 na nohu · dĺžka z 3'], 5155: [-14, '5 na nohu · dĺžka z 3'],
+    5156: [-5, '4 na nohu · dĺžka z 3'], 5157: [-15, '5 na nohu · dĺžka z 2–3'], 5158: [-12, '4 na nohu · dĺžka z 2–3'] };
+  try {
+    for (const id of Object.keys(FL)) {
+      mem.clear();
+      const pose = fromWire(JSON.parse(readFileSync(new URL(`IMG_${id}.json`, R))).result), a = athletes[WHO[id]], n = rozbehNumbers(pose, a.sex, a.height);
+      const run = { key: `fl:${id}`, who: WHO[id], type: 'rozbeh', legs: FL[id], steps: 18, at: 1 };
+      mem.set('jump.rozbeh', JSON.stringify([{ id: `rb${id}`, at: 1, recordedAt: 1, who: WHO[id], pending: false, error: null, hasClip: false, hasPose: true, algo: 11, runKey: run.key, ...n }]));
+      const root = { innerHTML: '', addEventListener() {}, querySelector: () => null, isConnected: true };
+      const view = initRozbeh({ root, athletes, freelap: { runs: () => [run] }, getAthlete: () => ({ id: WHO[id] }), loadPose: async () => pose, loadClip: async () => null,
+        legsOf: r => ({ legs: [{ from: 21, to: 11, s: r.legs[0] }, { from: 11, to: 1, s: split(r) }], split: split(r) }) });
+      view.open(`rb${id}`);
+      for (let i = 0; i < 100 && !JSON.parse(mem.get('jump.rozbeh'))[0].runupSig; i++) await new Promise(r => setTimeout(r, 20));
+      await new Promise(r => setTimeout(r, 20));
+      const html = root.innerHTML, [cm, head] = WANT[id];
+      assert.ok(html.includes(`Ľavá a pravá <small>${head}</small>`), `${id} heading ${html.match(/Ľavá a pravá <small>[^<]*/)?.[0]}`);
+      const lr = html.match(/<div class="lr">[\s\S]*?<span>dĺžka · <em>(pravá|ľavá) \+(\d+) cm<\/em>/);
+      assert.ok(lr, `${id} no length row`);
+      assert.equal((lr[1] === 'pravá' ? -1 : 1) * +lr[2], cm, `${id} L−R`);
+      assert.match(html, /Rozdiel ľavá a pravá z jedného rozbehu ±6 cm/);
+    }
+  } finally { globalThis.localStorage = was; }
+});
+
 // 3 Dec 2026, Stanley: "where we start holding the speed to know where to focus most on accelerating"
 test('where the speed stops rising: rising, holding from a mark, easing off, known to one piece', () => {
   const P = (...v) => [[21, 11], [11, 6], [6, 1]].map(([to, from], i) => ({ to, from, v: v[i] }));

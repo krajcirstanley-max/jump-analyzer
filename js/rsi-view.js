@@ -537,12 +537,17 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     if (!rechecking) runRechecks();
   }
   let redoTotal = 0, redoLeft = 0;   // the recalculation's clips, said on the list (onRedo) until the last
+  // How often the recalculation has taken this clip. The mark is written before the clip goes out, so a
+  // clip the app was closed on is never sent over and over; it gets one more go and then stays on its
+  // button (4 Dec 2026: 9 of 24 clips, all six drop jumps of 1 Dec among them, carried the mark from runs
+  // the app was closed on, the server had read every one, and the recalculation passed them by).
+  const redoTries = r => r.redoTries ?? (r.redone >= RSI_ALGO ? 1 : 0);
   async function redoOne({ id, who, force }) {
     while (busy) await new Promise(r => setTimeout(r, 800));
     const r = load(who).find(x => x.id === id);
     if (!r || !r.hasClip || r.pending || r.error) return;
-    if (force === 'leg' ? false : force ? (r.algo ?? 1) >= RSI_ALGO || r.redone >= RSI_ALGO : (r.rechecked ?? 0) >= 1 || !suspect(r)) return;
-    if (force !== 'leg') patch(who, id, x => { if (force) x.redone = RSI_ALGO; else x.rechecked = (x.rechecked ?? 0) + 1; });
+    if (force === 'leg' ? false : force ? (r.algo ?? 1) >= RSI_ALGO || redoTries(r) >= 2 : (r.rechecked ?? 0) >= 1 || !suspect(r)) return;
+    if (force !== 'leg') patch(who, id, x => { if (force) { x.redoTries = redoTries(x) + 1; x.redone = RSI_ALGO; } else x.rechecked = (x.rechecked ?? 0) + 1; });
     const blob = await loadClip(id).catch(() => null);
     if (!blob) return;
     await analyze(new File([blob], 'rsi.mov', { type: blob.type || 'video/quicktime' }), null, { id, who }, true).catch(() => {});
@@ -562,7 +567,7 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
   for (const a of Object.keys(athletes)) {
     const list = load(a);
     let changed = false;
-    for (const r of list) if (r.pending && (r.rechecked >= 1 || r.redone >= 1) && (r.jumps?.length || r.standing?.length)) { r.pending = false; r.stage = null; r.error = null; r.rechecked = 0; changed = true; }
+    for (const r of list) if (r.pending && (r.rechecked >= 1 || r.redone >= 1 || !r.error || String(r.error).includes('prerušila')) && (r.jumps?.length || r.standing?.length)) { r.pending = false; r.stage = null; r.error = null; r.rechecked = 0; changed = true; }
     if (changed) save(a, list);
   }
   // No clip goes to the server on its own when the app opens (2026-12-04, Stanley: "Zastav tie videá").
@@ -574,10 +579,12 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
   // The same day he asked the recalculation back ("pridaj naspäť to prepočítanie tých rsi"): every clip
   // from 18 Nov on read before RSI_ALGO goes again, once each, newest first, and this time the list says
   // so with a count (onRedo) until the last one is in. The two other start-up re-reads stay out.
+  // A clip gets two goes at most (redoTries), and a re-measure the app was closed on shows its old
+  // numbers again (the loop above) instead of "Analýza sa prerušila", so it is in the count too.
   setTimeout(() => {
     if (!loadClip || !cloudReady()) return;
     const todo = Object.keys(athletes).flatMap(a => load(a).map(r => ({ r, a })))
-      .filter(({ r }) => String(r.at) >= '2026-11-18' && (r.algo ?? 1) < RSI_ALGO && r.hasClip && !r.pending && !r.error && !(r.redone >= RSI_ALGO))
+      .filter(({ r }) => String(r.at) >= '2026-11-18' && (r.algo ?? 1) < RSI_ALGO && r.hasClip && !r.pending && !r.error && redoTries(r) < 2)
       .sort((x, y) => String(y.r.at).localeCompare(String(x.r.at)));
     if (!todo.length) return;
     redoTotal = redoLeft = todo.length;
