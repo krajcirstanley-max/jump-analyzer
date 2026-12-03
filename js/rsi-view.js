@@ -392,7 +392,7 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
   for (const a of Object.keys(athletes)) {
     const list = load(a);
     let changed = false;
-    for (const r of list) if (r.pending && r.rechecked >= 1 && (r.jumps?.length || r.standing?.length)) { r.pending = false; r.stage = null; r.rechecked = 0; changed = true; }
+    for (const r of list) if (r.pending && (r.rechecked >= 1 || r.redone >= 1) && (r.jumps?.length || r.standing?.length)) { r.pending = false; r.stage = null; r.error = null; r.rechecked = 0; changed = true; }
     if (changed) save(a, list);
   }
   setTimeout(() => { for (const a of Object.keys(athletes)) for (const r of load(a)) if (suspect(r) && !(r.rechecked >= 1)) recheck(r.id, a); }, 4000);
@@ -647,9 +647,14 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
   // pre: { id, who } of a pending record addPending already made for this clip (a filmed one)
   async function analyze(file, filmed = null, retry = null, quiet = false, pre = null) {
     if (busy && !filmed && !retry) return;
+    // A background re-analysis (recheck) is silent: no progress line, the pick button stays live and
+    // the athlete's own clip never waits on it (2026-12-03, 0.50.17's queue of ~60 old clips showed
+    // "Nahrávam video…" over and over and disabled the button, so his new clips went nowhere).
+    const bg = quiet && !!retry && !filmed && !pre;
     const who = getAthlete(), el = $('rsi-progress');
     // the progress line, here and on the Tréning tab
-    const prog = { classList: el.classList, set textContent(t) { el.textContent = t; onProgress(t); } };
+    const prog = bg ? { classList: { add() {}, remove() {} }, set textContent(t) {} }
+      : { classList: el.classList, set textContent(t) { el.textContent = t; onProgress(t); } };
     if (!cloudReady()) {
       const msg = 'Najprv ulož prístupový kľúč v nastaveniach.';
       prog.classList.remove('hidden'); prog.textContent = msg;
@@ -657,14 +662,14 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
       if (filmed) cam.finalize({ id: filmed.id, marks: [] }).catch(() => {});
       return;
     }
-    busy = true; $('rsi-pick').classList.add('disabled');
+    if (!bg) { busy = true; $('rsi-pick').classList.add('disabled'); }
     prog.classList.remove('hidden'); prog.textContent = filmed ? 'Rozoberám natočené video…' : 'Nahrávam video…';
     // a long clip goes to the server as the jump alone (2026-11-18: "orezať pred serverom"); the
     // whole clip follows only when no jump comes back from the cut one
     let full = null, cutFrom = 0, viewP = null, usedFull = false;
     let pid = retry?.id ?? pre?.id ?? null, pwho = retry?.who ?? pre?.who ?? who.id;
     if (!pid) ({ id: pid, who: pwho } = addPending(file, pwho, 'Nahrávam video', quiet));
-    else {
+    else if (!bg) {
       const x = patch(pwho, pid, r => { r.error = null; r.stage = 'Nahrávam video'; r.pending = true; });
       if (x && current?.rec.id === pid) show(x, pwho);
     }
@@ -746,7 +751,7 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
       // the pending record becomes the result, under whoever the server saw
       save(pwho, load(pwho).filter(r => r.id !== pid));
       const list = load(id); list.push(rec); list.sort((x, y) => String(x.at).localeCompare(String(y.at))); put(id, list);
-      prog.classList.add('hidden'); onProgress('');
+      prog.classList.add('hidden'); if (!bg) onProgress('');
       if (!current || current.rec.id === pid) show(rec, id);
       renderHistory();
       onDone({ rec, who: id }, { quiet: true });
@@ -757,6 +762,8 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
       if (filmed) cam.finalize({ id: filmed.id, marks: rsiMarks(result).map(m => ({ ...m, from: m.from + cutFrom, to: m.to + cutFrom })) }).catch(() => {});
     } catch (err) {
       const msg = err?.message || 'Analýza zlyhala. Skús to znova.';
+      // a background re-analysis that fails leaves the record exactly as it was
+      if (bg) return;
       prog.textContent = msg;
       // a clip uploaded again keeps the numbers it had when the new reading fails
       const x = patch(pwho, pid, r => { r.error = msg; r.stage = null; if (r.jumps?.length || r.standing?.length) r.pending = false; });
@@ -764,7 +771,7 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
       onDone({ rec: x, who: pwho }, { quiet: true });
       if (filmed) cam.finalize({ id: filmed.id, marks: [] }).catch(() => {});   // saved as filmed, never lost
     } finally {
-      busy = false; $('rsi-pick').classList.remove('disabled');
+      if (!bg) { busy = false; $('rsi-pick').classList.remove('disabled'); }
     }
   }
   // Several clips picked at once (2026-12-01, Stanley: "nech vidím všetky videá v zozname v poradí
