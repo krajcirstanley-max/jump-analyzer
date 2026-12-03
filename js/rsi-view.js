@@ -561,22 +561,12 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     for (const r of list) if (r.pending && (r.rechecked >= 1 || r.redone >= 1) && (r.jumps?.length || r.standing?.length)) { r.pending = false; r.stage = null; r.error = null; r.rechecked = 0; changed = true; }
     if (changed) save(a, list);
   }
-  setTimeout(() => { for (const a of Object.keys(athletes)) for (const r of load(a)) if (suspect(r) && !(r.rechecked >= 1)) recheck(r.id, a); }, 4000);
-  // 2 Dec 2026 (Stanley: "dnes extrémne nepresne", then "dokonči"): that day's clips are analysed
-  // again with the 0.50.14 measuring on their own (0.50.16: again, the first run kept the early numbers), once each, oldest first; a failed one keeps its numbers.
-  // 0.50.16 (Stanley: "áno, prepočítaj"): every clip from 18 Nov on, saved from the early numbers, goes
-  // too, newest first. Older ones keep the "Prepočítať s novým meraním" button.
-  setTimeout(() => {
-    const all = Object.keys(athletes).flatMap(a => load(a).map(r => ({ r, a })));
-    all.filter(({ r }) => String(r.at) >= '2026-11-18' && (r.algo ?? 1) < RSI_ALGO && r.hasClip && !(r.redone >= RSI_ALGO))
-      .sort((x, y) => String(y.r.at).localeCompare(String(x.r.at))).forEach(({ r, a }) => recheck(r.id, a, true));
-    // 0.50.18: a leg spelled "left"/"right" is Claude's, not the pose's ('l'/'r'); the server now
-    // lets the pose's two feet win (Stanley: pogos named single-leg). Those clips go again, once.
-    all.filter(({ r }) => (r.leg === 'left' || r.leg === 'right') && r.hasClip && !r.legRedone).forEach(({ r, a }) => {
-      patch(a, r.id, x => { x.legRedone = true; });
-      recheck(r.id, a, 'leg');
-    });
-  }, 6000);
+  // No clip goes to the server on its own when the app opens (2026-12-04, Stanley: "Zastav tie videá").
+  // Until 0.53.0 three things did, one clip after another: stored clips that looked misread, every clip
+  // from 18 Nov on read before RSI_ALGO 7 (0.50.16, his "áno, prepočítaj" of 2 Dec; 11 of 29 were still
+  // to go), and clips whose leg was Claude's word (0.50.18). Nothing on the screen said so, and he found
+  // server jobs he had not started. A record read before the newest measuring keeps its button
+  // "Prepočítať s novým meraním" (old: algo < RSI_ALGO); recheck() stays for the clip just analysed.
   // Rows of 4+ rebounds saved as drop jumps (24 Nov: 11 rebounds on the track, no box; a panning phone
   // made the first stand look like a box): repeated hops, and no box height asked. Once, on start.
   for (const a of Object.keys(athletes)) {
