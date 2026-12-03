@@ -318,10 +318,14 @@ export function withCamera(motion, cam) {
 // On each step: mid and midC (the instant at lam 0, and how far it moves per unit of lam), mid2 / midC2
 // (the next stance's), midK (the hips' speed over the toe in body heights per second, the lower of the
 // two stances: how side-on they were seen). The instant is mid - lam x midC.
-// lam0: a runner not measured yet. ridge: against the clip's own sums of 0.02-0.05, so one clip moves lam
-// a quarter of the way at most (per clip alone it ran 0.2-0.8 for one runner). side: steps seen at 0.4 of
-// the side-on rate or more are read by the instants (0.38 and 0.45 gave the same scatter within 0.2 cm).
-export const MID = { lam0: 0.25, ridge: 0.1, slip: 0.15, rms: 0.03, side: 0.4 };
+// lam0: a runner not measured yet. ridge: the clip's own sums (0.001-0.023 over 32 clips) decide, a clip
+// with little to go on leans on the runner's usual value. One number per runner was wrong (2026-12-03, 16
+// new clips): lam is the clip's own, for Stanley 0.17 at 8.3 m/s up to 0.63 at 10 m/s, and held to his
+// 0.4 the steps seen from behind came out 12 cm apart from those seen from the front. ridge1: the pull
+// the first fits (no v) were made for. even: a step time this far off the clip's median is a missed
+// contact. side: steps seen at 0.4 of the side-on rate or more are read by the instants (0.38 and 0.45
+// gave the same scatter within 0.2 cm).
+export const MID = { lam0: 0.35, ridge: 0.002, ridge1: 0.1, slip: 0.15, rms: 0.03, side: 0.4, even: 0.3 };
 export function withMid(steps, motion, ts, o = MID) {
   if (!motion?.some(m => m?.hx != null)) return steps;
   const M = new Map(); for (const m of motion) if (m) M.set(m.f, m);
@@ -345,16 +349,19 @@ export function withMid(steps, motion, ts, o = MID) {
   const xs = [], ys = [];
   // not from stances seen far from side-on: there the shift grows without bound and one of them decides
   const kmax = Math.max(0, ...st.filter(Boolean).map(x => x.k)), near = i => st[i] && st[i].k >= 0.4 * kmax;
-  for (let i = 1; i + 1 < T.length; i++) if (T[i - 1] != null && T[i] != null && T[i + 1] != null && near(i - 1) && near(i) && near(i + 1) && near(i + 2)) { xs.push(st[i].side * (D[i] - (D[i - 1] + D[i + 1]) / 2)); ys.push(st[i].side * (T[i] - (T[i - 1] + T[i + 1]) / 2)); }
+  // nor from a step with a missed contact inside (2026-12-03, a run-up with three steps unseen: its 0.69 s
+  // "step" alone turned the clip's lam to -4)
+  const tm = median(T.filter(x => x != null)), even = i => T[i] != null && Math.abs(T[i] - tm) <= o.even * tm;
+  for (let i = 1; i + 1 < T.length; i++) if (even(i - 1) && even(i) && even(i + 1) && near(i - 1) && near(i) && near(i + 1) && near(i + 2)) { xs.push(st[i].side * (D[i] - (D[i - 1] + D[i + 1]) / 2)); ys.push(st[i].side * (T[i] - (T[i - 1] + T[i + 1]) / 2)); }
   // the sums the app reads lam from (sideLamOf), with the runner's own value as the starting point
-  const mx = mean(xs), my = mean(ys), fit = xs.length >= 3 ? { n: xs.length, sxx: +xs.reduce((a, x) => a + (x - mx) ** 2, 0).toExponential(4), sxy: +xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0).toExponential(4) } : null;
+  const mx = mean(xs), my = mean(ys), fit = xs.length >= 3 ? { v: 2, n: xs.length, sxx: +xs.reduce((a, x) => a + (x - mx) ** 2, 0).toExponential(4), sxy: +xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0).toExponential(4) } : null;
   const r5 = v => +v.toFixed(5);
   const out = steps.map((s, i) => { const x = st[i], n = st[i + 1]; return !x ? s : { ...s, mid: r5(x.t), midC: r5(x.c), ...(n && s.step ? { mid2: r5(n.t), midC2: r5(n.c), midK: r3(Math.min(x.k, n.k)) } : {}) }; });
   out.sideFit = fit;
   return out;
 }
-// lam for a clip: its own sums held towards lam0 (the runner's measured value, or MID.lam0)
-export const sideLamOf = (fit, lam0 = MID.lam0, o = MID) => Math.max(-0.2, Math.min(0.9, fit ? (fit.sxy + o.ridge * lam0) / (fit.sxx + o.ridge) : lam0));
+// lam for a clip: its own sums, leaning on lam0 (the runner's usual value, or MID.lam0) where they are small
+export const sideLamOf = (fit, lam0 = MID.lam0, o = MID) => { const k = fit?.v >= 2 ? o.ridge : o.ridge1; return Math.max(-0.2, Math.min(0.9, fit ? (fit.sxy + k * lam0) / (fit.sxx + k) : lam0)); };
 
 export function sprintFromMotion({ motion, ts, fps, o = SPRINT }) {
   if (!motion?.some(m => m?.g)) return { error: 'Vo videu sa nedala sledovať dráha vedľa bežca.' };
@@ -604,14 +611,16 @@ function fastestZone(full, lap) {
   return full.slice(best, best + n);
 }
 
-// The steady stretch of a fly: the longest run of steps within 15 % of the typical step, then its
-// last steps, as many as the timed distance takes (the runner slows only after the finish).
+// The steady stretch of a fly: the longest run of steps within 15 % of the typical step, then, with the
+// run's time, its fastest steps, as many as the timed distance takes. Its LAST steps were taken until
+// 2026-12-03: on eight 20-30 m flies typed by hand they ran into the slow-down after the finish, whose
+// steps stay within 15 % (Stanley's read 2.33-2.50 m among steps of 2.0-2.25; without them each foot's
+// steps repeat within 2.8 cm instead of 7.4). Without a time, the last eight.
 function flyZone(full, lap) {
   const t = median(full.map(s => s.step));
   let best = [], cur = [];
   for (const s of full) { if (Math.abs(s.step - t) <= 0.15 * t) { cur.push(s); if (cur.length > best.length) best = cur; } else cur = []; }
-  const n = lap ? Math.max(4, Math.round(lap / t)) : 8;
-  return best.slice(-n);
+  return lap ? fastestZone(best, lap) : best.slice(-8);
 }
 
 const sidesOf = steps => {

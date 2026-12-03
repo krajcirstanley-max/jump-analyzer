@@ -1,7 +1,7 @@
 // The hips-over-toe instant (withMid): finer than a frame and unmoved by a touchdown read late.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { withMid, analyzeSprint, odometer } from '../js/analysis/sprint.js';
+import { withMid, analyzeSprint, odometer, sideLamOf } from '../js/analysis/sprint.js';
 
 // A runner at 10 m/s seen side-on, 100 px per metre, 120 fps, steps of 0.22 s; the hips pass over each
 // planted toe at tMid. Touchdowns of the right foot are read two frames late.
@@ -41,6 +41,31 @@ test('seen at an angle, the foot to the side of the hips shifts the instants; la
   const raw = out.slice(0, 8).map(s => midStep(s, 0)), fixed = out.slice(0, 8).map(s => midStep(s, 0.4));
   assert.ok(Math.max(...raw) - Math.min(...raw) > 0.012, `uncorrected steps alternate: ${raw}`);
   for (const m of fixed) assert.ok(Math.abs(m - T) < 0.002, `corrected step ${m} vs ${T}`);
+});
+
+// The clip's own view term: the angle changes along the run (the hips 60 px apart seen from the front,
+// overlapping side-on, -60 px from behind), each foot 0.6 of half that to its side.
+function oblique({ lam = 0.6, gapAt = null } = {}) {
+  const sc = scene({ late: 0 });
+  sc.steps.forEach((s, k) => { for (let f = s.frames[0]; f <= s.frames[1]; f++) { const m = sc.motion[f]; if (m?.hx == null) continue; m.hs = 60 - 13.3 * k; m[s.foot][3] += (s.foot === 'l' ? 1 : -1) * lam * m.hs / 2; } });
+  if (gapAt != null) { sc.steps.splice(gapAt, 2); sc.steps.forEach((s, i) => { const n = sc.steps[i + 1]; s.step = n ? +(n.td - s.td).toFixed(3) : null; }); }
+  return sc;
+}
+test('each clip reads its own view term, whatever the runner usually has', () => {
+  const { steps, motion, ts, T } = oblique({ lam: 0.6 });
+  const out = withMid(steps, motion, ts), lam = sideLamOf(out.sideFit, 0.2);
+  assert.equal(out.sideFit.v, 2);
+  assert.ok(Math.abs(lam - 0.6) < 0.05, `lam ${lam} from the clip, not the runner's 0.2`);
+  for (const s of out.slice(1, 8)) assert.ok(Math.abs(midStep(s, lam) - T) < 0.002, `step ${midStep(s, lam)} vs ${T}`);
+  // a fit made before the clip decided (no v) keeps its old pull to the runner's value
+  assert.ok(Math.abs(sideLamOf({ n: out.sideFit.n, sxx: out.sideFit.sxx, sxy: out.sideFit.sxy }, 0.2) - 0.2) < 0.1);
+});
+test('a step with missed contacts inside stays out of the view term', () => {
+  const whole = oblique({ lam: 0.6 }), holed = oblique({ lam: 0.6, gapAt: 5 });
+  const a = withMid(whole.steps, whole.motion, whole.ts), b = withMid(holed.steps, holed.motion, holed.ts);
+  assert.ok(b.some(s => s.mid2 != null && s.mid2 - s.mid > 0.6), 'the long step is there');
+  const la = sideLamOf(a.sideFit, 0.2), lb = b.sideFit ? sideLamOf(b.sideFit, 0.2) : 0.2;
+  assert.ok(lb > 0 && lb < 0.9 && (b.sideFit == null || Math.abs(lb - la) < 0.25), `lam ${lb} with the gap, ${la} without`);
 });
 
 test('a fly with Freelap: lengths from the instants, the left/right card gets the step from each foot', () => {
