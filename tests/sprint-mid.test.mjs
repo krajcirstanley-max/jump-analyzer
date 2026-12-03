@@ -1,7 +1,7 @@
 // The hips-over-toe instant (withMid): finer than a frame and unmoved by a touchdown read late.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { withMid, analyzeSprint } from '../js/analysis/sprint.js';
+import { withMid, analyzeSprint, odometer } from '../js/analysis/sprint.js';
 
 // A runner at 10 m/s seen side-on, 100 px per metre, 120 fps, steps of 0.22 s; the hips pass over each
 // planted toe at tMid. Touchdowns of the right foot are read two frames late.
@@ -17,10 +17,12 @@ function scene({ late = 2 } = {}) {
   return { steps, motion, ts, T, fps };
 }
 
+const midStep = (s, lam = 0) => s.mid2 - lam * s.midC2 - (s.mid - lam * s.midC);
+
 test('hips-over-toe instants give even steps where late touchdowns alternate', () => {
   const { steps, motion, ts, T } = scene();
   const out = withMid(steps, motion, ts);
-  const byTd = out.slice(0, 8).map(s => s.step), byMid = out.slice(0, 8).map(s => s.stepMid);
+  const byTd = out.slice(0, 8).map(s => s.step), byMid = out.slice(0, 8).map(s => midStep(s));
   assert.ok(Math.max(...byTd) - Math.min(...byTd) > 0.025, 'the touchdowns alternate');
   for (const m of byMid) assert.ok(Math.abs(m - T) < 0.002, `mid step ${m} vs ${T}`);
 });
@@ -29,6 +31,16 @@ test('no hips in the motion: the steps are left as they were', () => {
   const { steps, motion, ts } = scene();
   for (const m of motion) delete m.hx;
   assert.deepEqual(withMid(steps, motion, ts), steps);
+});
+
+// Seen from the front-side: the hips 20 px apart in the picture, each foot 0.4 of half that to its side.
+test('seen at an angle, the foot to the side of the hips shifts the instants; lam takes it out', () => {
+  const { steps, motion, ts, T } = scene({ late: 0 });
+  for (const s of steps) for (let f = s.frames[0]; f <= s.frames[1]; f++) { const m = motion[f]; if (m?.hx == null) continue; m.hs = 20; m[s.foot][3] += (s.foot === 'l' ? 1 : -1) * 0.4 * 10; }
+  const out = withMid(steps, motion, ts);
+  const raw = out.slice(0, 8).map(s => midStep(s, 0)), fixed = out.slice(0, 8).map(s => midStep(s, 0.4));
+  assert.ok(Math.max(...raw) - Math.min(...raw) > 0.012, `uncorrected steps alternate: ${raw}`);
+  for (const m of fixed) assert.ok(Math.abs(m - T) < 0.002, `corrected step ${m} vs ${T}`);
 });
 
 test('a fly with Freelap: lengths from the instants, the left/right card gets the step from each foot', () => {
@@ -40,4 +52,14 @@ test('a fly with Freelap: lengths from the instants, the left/right card gets th
   for (const s of mid) assert.ok(Math.abs(s.length - 2.217) < 0.03, `length ${s.length}`);
   assert.ok(a.sides.l.length != null && a.sides.r.length != null);
   assert.ok(Math.abs(a.sides.l.length - a.sides.r.length) < 0.03);
+});
+
+test('the odometer: every 10 m in its own time, no jump of speed at the gate', () => {
+  const w = [{ a: 1, b: 1.97, v: 10 / 0.97 }, { a: 1.97, b: 2.99, v: 10 / 1.02 }], X = odometer(w);
+  assert.ok(Math.abs(X(1)) < 1e-9 && Math.abs(X(1.97) - 10) < 1e-9 && Math.abs(X(2.99) - 20) < 1e-9);
+  const v = t => (X(t + 0.001) - X(t - 0.001)) / 0.002;
+  assert.ok(Math.abs(v(1.969) - v(1.971)) < 0.02, 'speed is continuous at the gate');
+  assert.ok(v(1.2) > v(1.97) && v(1.97) > v(2.8), 'slowing evenly');
+  const one = odometer([{ a: 0, b: 1, v: 10 }]);
+  assert.ok(Math.abs(one(0.5) - 5) < 1e-9 && Math.abs(one(1.5) - 15) < 1e-9);
 });

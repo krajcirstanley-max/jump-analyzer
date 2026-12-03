@@ -304,29 +304,57 @@ export function withCamera(motion, cam) {
 // The instant the hips are over the planted toe (2026-12-03): a line through (hips' x - toe's x) over
 // the stance's frames, where it crosses zero. It is read from every frame of the contact, so it is
 // finer than a frame, needs no scale, and a touchdown read a frame or two late cannot move it. The
-// time from one such instant to the next is the step from toe to toe at the run's speed. On 16 fly
-// clips: Miška's steps scattered 15.9 cm by touchdowns and 4.6 cm by this (her touchdowns alternated
-// by a frame or two, a false +-9 cm left/right); Stanley's 8.4 and 9.2 cm, his left/right difference
-// is his own. Seen more than about 60 degrees off side-on the hips' speed over the toe falls under
-// half its side-on value and the crossing is not read (the first steps of a pan from the front).
-// motion[].hx: the hips' midpoint x (server, from the pose). stepMid: seconds to the next step's instant.
-export function withMid(steps, motion, ts) {
+// time from one such instant to the next is the step from toe to toe at the run's speed.
+// Seen from the front-side the foot is not under the hips' midline but to its own side, and the
+// instant shifts, opposite for left and right (Stanley's clips: +-15 cm on a step at 65 degrees off
+// side-on, nothing side-on). The view is in the hips themselves: left and right hip apart in the
+// picture (hs, 0 side-on), and the foot stands lam x half of that to its side. lam is the runner's
+// own (Stanley 0.4, Miška 0.1 over 16 fly clips: app.js sideLam) and one clip moves it only a little
+// (read per clip alone it ran 0.2-0.8 for Stanley and his left/right difference with it): the value
+// at which the left/right pattern of the step times no longer follows the view. With it the steps of one foot
+// scatter 4.4 cm (Stanley, 7.1 without, 4.7 by touchdowns) and 2.8 cm (Miška, 13 by touchdowns);
+// two thirds of what is left is in both readings alike, so it is the steps themselves.
+// motion[].hx / hs: the hips' midpoint x and left minus right hip x (server, from the pose).
+// On each step: mid and midC (the instant at lam 0, and how far it moves per unit of lam), mid2 / midC2
+// (the next stance's), midK (the hips' speed over the toe in body heights per second, the lower of the
+// two stances: how side-on they were seen). The instant is mid - lam x midC.
+// lam0: a runner not measured yet. ridge: against the clip's own sums of 0.02-0.05, so one clip moves lam
+// a quarter of the way at most (per clip alone it ran 0.2-0.8 for one runner). side: steps seen at 0.4 of
+// the side-on rate or more are read by the instants (0.38 and 0.45 gave the same scatter within 0.2 cm).
+export const MID = { lam0: 0.25, ridge: 0.1, slip: 0.15, rms: 0.03, side: 0.4 };
+export function withMid(steps, motion, ts, o = MID) {
   if (!motion?.some(m => m?.hx != null)) return steps;
   const M = new Map(); for (const m of motion) if (m) M.set(m.f, m);
-  const mids = steps.map(s => {
-    const p = [];
-    for (let f = s.frames[0]; f <= s.frames[1]; f++) { const m = M.get(f), toe = m?.[s.foot]; if (m?.hx != null && toe && toe[2] >= 0.5) p.push([ts[f] - ts[0], m.hx - toe[3], m.h]); }
+  const st = steps.map(s => {
+    const p = [], side = s.foot === 'l' ? 1 : -1;
+    for (let f = s.frames[0]; f <= s.frames[1]; f++) { const m = M.get(f), toe = m?.[s.foot]; if (m?.hx != null && toe && toe[2] >= 0.5) p.push([ts[f] - ts[0], m.hx - toe[3], m.h, m.hs ?? 0, toe[3], m.g?.[0] ?? 0]); }
     if (p.length < 5) return null;
     const tb = mean(p.map(q => q[0])), yb = mean(p.map(q => q[1]));
     const b = p.reduce((a, q) => a + (q[0] - tb) * (q[1] - yb), 0) / p.reduce((a, q) => a + (q[0] - tb) ** 2, 0);
     const rms = Math.sqrt(mean(p.map(q => (q[1] - yb - b * (q[0] - tb)) ** 2))), t = tb - yb / b, h = mean(p.map(q => q[2]));
-    // inside its own contact and a clean line
-    return Number.isFinite(t) && t > s.td - 0.03 && t < s.to + 0.03 && rms < 0.03 * h ? { t, k: Math.abs(b) / h } : null;
+    // a planted toe moves with the floor: one that slid against it over the stance was not planted
+    const slip = Math.abs(p.at(-1)[4] - p[0][4] - p.slice(0, -1).reduce((a, q) => a + q[5], 0)) / h;
+    if (!Number.isFinite(t) || !(rms < o.rms * h) || slip > o.slip) return null;
+    // c: how far the instant moves per unit of lam
+    return { t, c: side * median(p.map(q => q[3])) / (2 * b), k: Math.abs(b) / h, side };
   });
-  // midK: the hips' speed over the toe in body heights per second, the lower of the step's two stances
-  // (how side-on they were seen)
-  return steps.map((s, i) => (mids[i] == null ? s : { ...s, mid: r3(mids[i].t), ...(mids[i + 1] != null && s.step ? { stepMid: r3(mids[i + 1].t - mids[i].t), midK: r3(Math.min(mids[i].k, mids[i + 1].k)) } : {}) }));
+  // lam: each step time against the mean of its neighbours (the trend drops out), signed by foot, is the
+  // runner's own left/right difference plus lam x the same thing made of c.
+  const T = [], D = [];
+  for (let i = 0; i + 1 < st.length; i++) { const ok = st[i] && st[i + 1] && steps[i].step; T.push(ok ? st[i + 1].t - st[i].t : null); D.push(ok ? st[i + 1].c - st[i].c : null); }
+  const xs = [], ys = [];
+  // not from stances seen far from side-on: there the shift grows without bound and one of them decides
+  const kmax = Math.max(0, ...st.filter(Boolean).map(x => x.k)), near = i => st[i] && st[i].k >= 0.4 * kmax;
+  for (let i = 1; i + 1 < T.length; i++) if (T[i - 1] != null && T[i] != null && T[i + 1] != null && near(i - 1) && near(i) && near(i + 1) && near(i + 2)) { xs.push(st[i].side * (D[i] - (D[i - 1] + D[i + 1]) / 2)); ys.push(st[i].side * (T[i] - (T[i - 1] + T[i + 1]) / 2)); }
+  // the sums the app reads lam from (sideLamOf), with the runner's own value as the starting point
+  const mx = mean(xs), my = mean(ys), fit = xs.length >= 3 ? { n: xs.length, sxx: +xs.reduce((a, x) => a + (x - mx) ** 2, 0).toExponential(4), sxy: +xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0).toExponential(4) } : null;
+  const r5 = v => +v.toFixed(5);
+  const out = steps.map((s, i) => { const x = st[i], n = st[i + 1]; return !x ? s : { ...s, mid: r5(x.t), midC: r5(x.c), ...(n && s.step ? { mid2: r5(n.t), midC2: r5(n.c), midK: r3(Math.min(x.k, n.k)) } : {}) }; });
+  out.sideFit = fit;
+  return out;
 }
+// lam for a clip: its own sums held towards lam0 (the runner's measured value, or MID.lam0)
+export const sideLamOf = (fit, lam0 = MID.lam0, o = MID) => Math.max(-0.2, Math.min(0.9, fit ? (fit.sxy + o.ridge * lam0) / (fit.sxx + o.ridge) : lam0));
 
 export function sprintFromMotion({ motion, ts, fps, o = SPRINT }) {
   if (!motion?.some(m => m?.g)) return { error: 'Vo videu sa nedala sledovať dráha vedľa bežca.' };
@@ -335,7 +363,7 @@ export function sprintFromMotion({ motion, ts, fps, o = SPRINT }) {
   const start = startOf(contacts, o);
   const steps = withMid(stepsOf(contacts, start), motion, ts);
   if (steps.length < 3) return { error: 'Vo videu som nenašiel dosť krokov. V zábere musia byť celé chodidlá aspoň počas štyroch krokov.' };
-  return { start, steps, modeGuess: start ? 'accel' : 'fly', algo: SPRINT_ALGO };
+  return { start, steps: [...steps], modeGuess: start ? 'accel' : 'fly', algo: SPRINT_ALGO, ...(steps.sideFit ? { sideFit: steps.sideFit } : {}) };
 }
 
 // Steps a runner can make, and only those (2026-11-15, ten clips from a hand-held pan: the runner
@@ -615,7 +643,29 @@ function looksOf(video, out, { hM, windows }) {
   return { all: sum(rows), legs: (out.legs ?? []).map((_, k) => sum(rows.filter(r => r.leg === k))) };
 }
 
-export function analyzeSprint(video, run, { mode = null, who = null, height = null } = {}) {
+// Metres run at a time t, from the Freelap 10 m windows [{ a, b, v }]: every 10 m in its own time, the
+// speed changing evenly inside each and without a jump at a gate (a 10 m at 10.3 m/s followed by one at
+// 9.8 is not a runner who lost 5 % in one frame at the gate; with two 10 m this is one even change of
+// speed). Outside the windows the speed at the edge goes on.
+export function odometer(windows) {
+  const n = windows.length, V = windows.map(w => w.v), L = windows.map(w => w.b - w.a);
+  // knot speeds u_j = A_j + (-1)^j t (their mean over each 10 m is its speed); t makes the slopes most alike
+  const A = [0]; for (let j = 1; j <= n; j++) A.push(2 * V[j - 1] - A[j - 1]);
+  const P = [], Q = []; for (let j = 1; j <= n; j++) { P.push((A[j] - A[j - 1]) / L[j - 1]); Q.push(2 * (j % 2 ? -1 : 1) / L[j - 1]); }
+  let num = 0, den = 0; for (let j = 0; j + 1 < n; j++) { num += (P[j] - P[j + 1]) * (Q[j] - Q[j + 1]); den += (Q[j] - Q[j + 1]) ** 2; }
+  const t = n > 1 && den > 0 ? -num / den : V[0];
+  let u = A.map((a, j) => a + (j % 2 ? -1 : 1) * t);
+  // a wild fit (uneven 10 m times): each 10 m at its own speed instead
+  const wild = u.some((x, j) => { const v = V[Math.min(j, n - 1)], w = V[Math.max(0, j - 1)]; return !(x > 0.7 * Math.min(v, w) && x < 1.3 * Math.max(v, w)); });
+  return time => {
+    if (time <= windows[0].a) return (wild ? V[0] : u[0]) * (time - windows[0].a);
+    if (time >= windows[n - 1].b) return 10 * n + (wild ? V[n - 1] : u[n]) * (time - windows[n - 1].b);
+    const j = windows.findIndex(w => time < w.b), tau = time - windows[j].a;
+    return 10 * j + (wild ? V[j] * tau : u[j] * tau + (u[j + 1] - u[j]) / L[j] * tau * tau / 2);
+  };
+}
+
+export function analyzeSprint(video, run, { mode = null, who = null, height = null, sideLam = null } = {}) {
   const hM = (height ?? SANE.height * 100) / 100;
   const saneLen = len => len >= SANE.length[0] * hM && len <= SANE.length[1] * hM;
   // one step's time is good to a frame either end (about ±5 % at 120 fps): a single step gets room
@@ -665,12 +715,17 @@ export function analyzeSprint(video, run, { mode = null, who = null, height = nu
     const legOf = s => windows.findIndex(w => s.td + s.step / 2 >= w.a && s.td + s.step / 2 < w.b);
     // An uploaded clip (no finish heard): a fly's steps are even, so the run's own speed is used.
     const vRun = legs.length && !windows.length ? (10 * legs.length) / lap : null;
-    // Toe to toe by the hips-over-toe instants where both stances were seen within about 60 degrees of
-    // side-on (the hips pass the toe at half the side-on rate or more: v / height x 1.1 side-on, withMid);
-    // by touchdowns otherwise.
+    // Toe to toe by the hips-over-toe instants where both stances were seen side-on enough (the hips
+    // pass the toe at MID.side of the side-on rate or more: v / height x 1.1 side-on, withMid); by
+    // touchdowns otherwise. Metres from the odometer: the speed has no jump at a gate.
+    const X = windows.length ? odometer(windows) : null;
+    const lam = sideLamOf(video.sideFit, sideLam ?? undefined);
+    if (zone.some(s => s.mid2 != null)) out.sideLam = +lam.toFixed(2);
     out.steps = zone.map(s => {
-      const k = legOf(s), v = k >= 0 ? windows[k].v : vRun, byMid = !!v && s.stepMid != null && s.midK * hM / v >= 0.55 && Math.abs(s.stepMid - s.step) <= 0.25 * s.step;
-      return { ...s, freq: r3(1 / s.step), leg: k >= 0 ? k : null, length: v ? r3(v * (byMid ? s.stepMid : s.step)) : null, ...(byMid ? { lengthBy: 'mid' } : {}) };
+      const k = legOf(s), v = k >= 0 ? windows[k].v : vRun, m1 = s.mid2 != null ? s.mid - lam * s.midC : null, stepMid = m1 != null ? s.mid2 - lam * s.midC2 - m1 : null;
+      const byMid = !!v && stepMid != null && s.midK * hM / v >= MID.side && Math.abs(stepMid - s.step) <= 0.25 * s.step && m1 > s.td - 0.03 && m1 < s.to + 0.03;
+      const t1 = byMid ? m1 : s.td, dt = byMid ? stepMid : s.step;
+      return { ...s, freq: r3(1 / s.step), leg: k >= 0 ? k : null, length: !v ? null : r3(X && k >= 0 ? X(t1 + dt) - X(t1) : v * dt), ...(byMid ? { lengthBy: 'mid' } : {}) };
     });
     out.freq = r3(zone.length / span);
     out.contact = r3(mean(zone.filter(s => !s.estContact).map(s => s.contact)));

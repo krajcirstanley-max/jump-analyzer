@@ -324,7 +324,7 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
     const who = run?.who ?? rec.who ?? rec.video.who?.id ?? getAthlete()?.id ?? null;
     // Akcel / Fly set by hand wins, also over the Freelap run (2026-11-29: a typed acceleration without
     // its first 10 m read as a fly)
-    const a = analyzeSprint(rec.video, run, { mode: rec.mode ?? (run ? null : guessKind(rec, load())), who, height: athletes[who]?.height ?? null });
+    const a = analyzeSprint(rec.video, run, { mode: rec.mode ?? (run ? null : guessKind(rec, load())), who, height: athletes[who]?.height ?? null, sideLam: athletes[who]?.sideLam ?? null });
     const bestAccel = a.kind === 'accel' && run ? bestAccelOf(rec, who, run, all) : null;
     return { a, run, html: resultHtml(rec, a, run, all, athletes, { vals: slDraft?.id === rec.id ? slDraft.vals : null, others: othersOf(rec, who), canAsk: !!onAsk && cloudReady(), bestAccel }) };
   }
@@ -337,7 +337,7 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
       .filter(x => x.run?.legs?.length === n && modeOfRun(x.run) === 'accel')
       .sort((x, y) => lap(x.run) - lap(y.run))[0];
     if (!pick || lap(pick.run) >= lap(run)) return null;
-    try { return analyzeSprint(pick.r.video, pick.run, { who, height: athletes[who]?.height ?? null }); } catch { return null; }
+    try { return analyzeSprint(pick.r.video, pick.run, { who, height: athletes[who]?.height ?? null, sideLam: athletes[who]?.sideLam ?? null }); } catch { return null; }
   }
 
   // The athlete's earlier runs, as the advice compares them (their own usual contact, foot, sides).
@@ -346,7 +346,7 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
     const list = load();
     return list.filter(r => r.id !== rec.id && !r.pending && r.video?.steps && (r.who ?? r.run?.who) === who).slice(0, 12).map(r => {
       const run = cleanLegs(r.runKey ? all.find(x => x.key === r.runKey) ?? r.run ?? null : null);
-      try { return runSummary(analyzeSprint(r.video, run, { mode: r.mode ?? (run ? null : guessKind(r, list)), who, height: athletes[who]?.height ?? null })); } catch { return null; }
+      try { return runSummary(analyzeSprint(r.video, run, { mode: r.mode ?? (run ? null : guessKind(r, list)), who, height: athletes[who]?.height ?? null, sideLam: athletes[who]?.sideLam ?? null })); } catch { return null; }
     }).filter(Boolean);
   }
   // for the chat: the analysis on screen, as numbers

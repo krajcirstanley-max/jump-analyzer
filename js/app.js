@@ -34,7 +34,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.50.20';
+const APP_VERSION = '0.50.21';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -51,8 +51,10 @@ else if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 
 // ---------- athletes and their PB / goal ----------
 const ATHLETES = {
-  stanley: { name: 'Stanley', sex: 'male', goal: 8, height: 186, takeoffFoot: 'r' },   // both always take off from the right (Stanley, 30 Nov)
-  miska: { name: 'Miška', sex: 'female', goal: null, height: 171, takeoffFoot: 'r' },
+  stanley: { name: 'Stanley', sex: 'male', goal: 8, height: 186, takeoffFoot: 'r', sideLam: 0.4 },   // both always take off from the right (Stanley, 30 Nov)
+  // sideLam: how far to the side of the hips' midline the foot lands, as a share of half the hips'
+  // width in the pose (sprint.js withMid); measured over 16 fly clips, 3 Dec 2026
+  miska: { name: 'Miška', sex: 'female', goal: null, height: 171, takeoffFoot: 'r', sideLam: 0.1 },
 };
 // the lists' athlete filter and the rows picked at once (both below, at refreshFeeds)
 const WHO_F = 'jump.whoFilter';
