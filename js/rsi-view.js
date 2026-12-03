@@ -468,7 +468,7 @@ const pendingSteps = rec => analysisSteps({ hasClip: rec.hasClip, stage: rec.sta
   retry: rec.hasClip ? `data-rsi-retry="${esc(rec.id)}"` : '', note: 'Video si môžeš pozrieť hneď. Čísla a overlay sa doplnia samé.' });
 
 // bare: the Tréning tab owns the buttons and the lists; this root shows only the open result.
-export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, cam = camera(), bare = false, onProgress = () => {}, onDone = () => {},
+export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, cam = camera(), bare = false, onProgress = () => {}, onRedo = () => {}, onDone = () => {},
   saveClip = null, loadClip = null, dropClip = null, makePlayer = null, onDeleted = () => {}, onAsk = null }) {
   root.innerHTML = `
     <div class="card${bare ? ' hidden' : ''}"><h2>RSI</h2>
@@ -536,19 +536,23 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     rechecks.push({ id, who, force });
     if (!rechecking) runRechecks();
   }
+  let redoTotal = 0, redoLeft = 0;   // the recalculation's clips, said on the list (onRedo) until the last
+  async function redoOne({ id, who, force }) {
+    while (busy) await new Promise(r => setTimeout(r, 800));
+    const r = load(who).find(x => x.id === id);
+    if (!r || !r.hasClip || r.pending || r.error) return;
+    if (force === 'leg' ? false : force ? (r.algo ?? 1) >= RSI_ALGO || r.redone >= RSI_ALGO : (r.rechecked ?? 0) >= 1 || !suspect(r)) return;
+    if (force !== 'leg') patch(who, id, x => { if (force) x.redone = RSI_ALGO; else x.rechecked = (x.rechecked ?? 0) + 1; });
+    const blob = await loadClip(id).catch(() => null);
+    if (!blob) return;
+    await analyze(new File([blob], 'rsi.mov', { type: blob.type || 'video/quicktime' }), null, { id, who }, true).catch(() => {});
+  }
   async function runRechecks() {
     rechecking = true;
     try {
       while (rechecks.length) {
-        const { id, who, force } = rechecks.shift();
-        while (busy) await new Promise(r => setTimeout(r, 800));
-        const r = load(who).find(x => x.id === id);
-        if (!r || !r.hasClip || r.pending || r.error) continue;
-        if (force === 'leg' ? false : force ? (r.algo ?? 1) >= RSI_ALGO || r.redone >= RSI_ALGO : (r.rechecked ?? 0) >= 1 || !suspect(r)) continue;
-        if (force !== 'leg') patch(who, id, x => { if (force) x.redone = RSI_ALGO; else x.rechecked = (x.rechecked ?? 0) + 1; });
-        const blob = await loadClip(id).catch(() => null);
-        if (!blob) continue;
-        await analyze(new File([blob], 'rsi.mov', { type: blob.type || 'video/quicktime' }), null, { id, who }, true).catch(() => {});
+        const job = rechecks.shift();
+        try { await redoOne(job); } finally { if (job.force === true && redoLeft > 0) { redoLeft--; onRedo({ left: redoLeft, total: redoTotal }); } }
       }
     } finally { rechecking = false; }
   }
@@ -567,6 +571,19 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
   // to go), and clips whose leg was Claude's word (0.50.18). Nothing on the screen said so, and he found
   // server jobs he had not started. A record read before the newest measuring keeps its button
   // "Prepočítať s novým meraním" (old: algo < RSI_ALGO); recheck() stays for the clip just analysed.
+  // The same day he asked the recalculation back ("pridaj naspäť to prepočítanie tých rsi"): every clip
+  // from 18 Nov on read before RSI_ALGO goes again, once each, newest first, and this time the list says
+  // so with a count (onRedo) until the last one is in. The two other start-up re-reads stay out.
+  setTimeout(() => {
+    if (!loadClip || !cloudReady()) return;
+    const todo = Object.keys(athletes).flatMap(a => load(a).map(r => ({ r, a })))
+      .filter(({ r }) => String(r.at) >= '2026-11-18' && (r.algo ?? 1) < RSI_ALGO && r.hasClip && !r.pending && !r.error && !(r.redone >= RSI_ALGO))
+      .sort((x, y) => String(y.r.at).localeCompare(String(x.r.at)));
+    if (!todo.length) return;
+    redoTotal = redoLeft = todo.length;
+    onRedo({ left: redoLeft, total: redoTotal });
+    todo.forEach(({ r, a }) => recheck(r.id, a, true));
+  }, 6000);
   // Rows of 4+ rebounds saved as drop jumps (24 Nov: 11 rebounds on the track, no box; a panning phone
   // made the first stand look like a box): repeated hops, and no box height asked. Once, on start.
   for (const a of Object.keys(athletes)) {

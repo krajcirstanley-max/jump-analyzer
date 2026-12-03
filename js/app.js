@@ -37,7 +37,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.53.1';
+const APP_VERSION = '0.53.2';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -120,6 +120,7 @@ const rsiView = initRsi({
   root: document.getElementById('rsi'), athletes: ATHLETES, bare: true,
   getAthlete: () => ({ id: athlete, ...ATHLETES[athlete] }), roster, rememberAthlete,
   onProgress: t => trainProgress(t),
+  onRedo: ({ left, total }) => redoLine(left ? `Prepočítavam staršie RSI videá novým meraním · ostáva ${left} z ${total}` : ''),
   onDone: ({ rec, who }, o) => { refreshFeeds(); if (!o?.quiet && !inBatch) openDetail('rsi', rec.id, who); },
   onDeleted: () => { refreshFeeds(); renderLists(); showTab(backTo); },
   saveClip: (id, f, o) => { navigator.storage?.persist?.().catch(() => {}); return hist.storeClip(id, f, o); }, loadClip: hist.loadClip, dropClip: hist.deleteMedia,
@@ -1247,6 +1248,14 @@ function drawKind() {
   document.querySelectorAll('.segc [data-kind]').forEach(b => b.classList.toggle('on', b.dataset.kind === kind));
   $('train-hint').textContent = KINDS[kind].hint;
   $('train-film').classList.toggle('hidden', !jumpCam);
+}
+// The RSI recalculation's own line under the progress line (never the progress line itself: that one is
+// the upload's). Made on first use; empty text hides it.
+function redoLine(t) {
+  let el = document.getElementById('rsi-redo');
+  if (!el) { el = document.createElement('p'); el.id = 'rsi-redo'; el.className = 'note hidden'; $('train-progress').after(el); }
+  el.textContent = t || '';
+  el.classList.toggle('hidden', !t);
 }
 function trainProgress(t) {
   $('train-progress').textContent = t || '';
