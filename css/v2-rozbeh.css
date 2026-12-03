@@ -12,6 +12,13 @@
 
 /* the blue card: two times side by side, a size down from the sprint's */
 .v2-rozbeh .cue .two .tg { font-size: 46px; letter-spacing: -1.8px; }
+/* the step in the card: one quantity a line, now and the target */
+.v2-rozbeh .cue .kv { margin-top: 12px; border-top: 1px solid rgba(255, 255, 255, .28); padding-top: 10px; }
+.v2-rozbeh .cue .kv > div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 3px 0; font-size: 14.5px; }
+.v2-rozbeh .cue .kv .kh { font-size: 12px; font-weight: 700; opacity: .8; padding-bottom: 5px; }
+.v2-rozbeh .cue .kv .kh i { font-style: normal; font-weight: 600; }
+.v2-rozbeh .cue .kv span { opacity: .9; }
+.v2-rozbeh .cue .kv b { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* the tiles: a degree sign sits close to its number */
 .v2-rozbeh .t b small { margin-left: 2px; }

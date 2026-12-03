@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { fromWire } from '../js/cloud.js';
-import { rozbehNumbers, fiveFromMarks, targetPlan, targetOptions, targetCard, initRozbeh, splitsOf } from '../js/rozbeh-view.js';
+import { rozbehNumbers, fiveFromMarks, targetPlan, targetOptions, targetCard, initRozbeh, splitsOf, speedShape, shapeSay, targetCueHtml } from '../js/rozbeh-view.js';
 
 const R = new URL('./real/rb21/', import.meta.url);
 const WHO = { 5151: 'stanley', 5152: 'miska', 5153: 'stanley', 5154: 'miska', 5155: 'stanley', 5156: 'miska', 5157: 'stanley', 5158: 'miska' };
@@ -175,4 +175,47 @@ test('run-up screen: head, lane, target, tiles, sides, every step in pairs, fold
     assert.match(root.innerHTML, /<td class="k">2,05<\/td>/);   // a measured length, no "≈"
     assert.match(root.innerHTML, /krok ±4 cm/);
   } finally { globalThis.localStorage = was; }
+});
+
+// 3 Dec 2026, Stanley: "where we start holding the speed to know where to focus most on accelerating"
+test('where the speed stops rising: rising, holding from a mark, easing off, known to one piece', () => {
+  const P = (...v) => [[21, 11], [11, 6], [6, 1]].map(([to, from], i) => ({ to, from, v: v[i] }));
+  // IMG_5155: 9.26, 9.55, 9.50 m/s: the last two within 1 %, so the speed holds from 11 m
+  const hold = speedShape(P(9.26, 9.55, 9.50));
+  assert.equal(hold.kind, 'hold'); assert.equal(hold.from, 11);
+  assert.equal(shapeSay(hold), 'Zrýchľuješ do 11 m pred doskou, potom rýchlosť držíš.');
+  const rise = speedShape(P(9.0, 9.3, 9.6)); assert.equal(rise.kind, 'rise'); assert.equal(shapeSay(rise), 'Zrýchľuješ až do dosky.');
+  const drop = speedShape(P(8.4, 8.62, 8.5)); assert.equal(drop.kind, 'drop'); assert.equal(drop.from, 6); assert.ok(Math.abs(drop.dv - 0.12) < 1e-9);
+  assert.equal(shapeSay(drop), 'Zrýchľuješ do 6 m pred doskou, v posledných 5 m je rezerva 0,12 m/s.');
+  // all three alike: built before the gates see it
+  const flat = speedShape(P(9.5, 9.52, 9.5)); assert.equal(flat.kind, 'hold'); assert.equal(flat.from, 21);
+  assert.match(shapeSay(flat), /celých posledných 21 m/);
+  // the 1 % line is not a cliff for the wording's place: just under and just over name neighbouring marks
+  assert.equal(speedShape(P(9.26, 9.55, 9.55 * 0.9905)).from, 11); assert.equal(speedShape(P(9.26, 9.55, 9.55 * 0.9895)).from, 6);
+  assert.equal(speedShape([{ to: 11, from: 1, v: 9 }]), null);
+});
+
+test('the blue card: each step quantity on its own line, from the steps the gates timed', () => {
+  const marks = { 1: 9.6616, 6: 9.0915, 11: 8.5311, 21: 7.3552 };
+  const seen = { rate: 4.32, length: 2.14, contact: 0.121 };
+  const P = targetPlan([1.08, 1.05], marks, null, null, 1.0, 'own', seen);
+  assert.equal(P.rate0, 4.32); assert.equal(P.len0, 2.14);
+  // 70 % of the gain by rate, 30 % by length, and the two together give the target speed
+  const r = P.v1 / P.v0; assert.ok(Math.abs(P.rate1 * P.len1 - 4.32 * 2.14 * r) < 1e-9);
+  assert.ok(P.len1 > P.len0 && P.len1 - P.len0 < 0.06);
+  const html = targetCueHtml(P);
+  assert.ok(html.indexOf('21–11 m') < html.indexOf('11–1 m'), 'the stretches in the order he runs them');
+  assert.match(html, /frekvencia<\/span><b>4,32 → ≈&nbsp;4,4\d&nbsp;kr\/s/); assert.match(html, /dĺžka kroku<\/span><b>2,14 → ≈&nbsp;2,1\d&nbsp;m/); assert.match(html, /na zemi<\/span><b>121 → ≈&nbsp;11\d&nbsp;ms/);
+  assert.ok(!/Krok ≈/.test(html), 'no step labelled with a rate');
+  assert.match(html, /Zrýchľuješ do 11 m pred doskou/);
+});
+
+test('a flat cone at 15,2 m too: the card stays, and the place is named to 5 m', () => {
+  // 21-11 m in 1.08 s split 0.56 + 0.52 (still gaining), 11-1 m in 1.05 s split evenly (holding)
+  const marks = { 1: 10, 6: 9.475, 11: 8.95, 16: 8.43, 21: 7.87 };
+  const P = targetPlan([1.08, 1.05], marks, null, null, 1.0);
+  assert.ok(P, 'the plan works with four pieces'); assert.equal(P.now.length, 3); assert.equal(P.fine.length, 4);
+  assert.ok(Math.abs(P.now[0].v - 10 / 1.08) < 1e-9);
+  const sh = speedShape(P.fine); assert.equal(sh.kind, 'hold'); assert.equal(sh.from, 16);
+  assert.match(targetCueHtml(P), /Zrýchľuješ do 16 m pred doskou/);
 });
