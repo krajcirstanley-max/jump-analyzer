@@ -59,7 +59,7 @@ for (const s of sets) {
       let res = null;
       const get = () => (res ??= check(c));
       for (const k of kind === 'jump' ? ['found', 'steps', 'distance', 'td', 'to'] : ['found', 'steps']) {
-        if (k === 'distance' && c.tape == null) continue;
+        if ((k === 'distance' && c.tape == null) || (k === 'steps' && c.steps == null)) continue;
         if ((k === 'td' && c.hand?.td == null) || (k === 'to' && c.hand?.to == null)) continue;
         const id = `${name(c.pose)} ${k}`;
         test(`${s.date} ${kind} ${c.who} ${id}`, KNOWN.has(id) ? { todo: 'known failure' } : {}, () => {
