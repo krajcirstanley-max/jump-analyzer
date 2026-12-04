@@ -473,10 +473,15 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   // touchdown < toe-off) and the jump is still found.
   // The server's pixel edges (server/footedge.py, 2026-12-04) go the same way, under the hand ones:
   // the shoe against the ground, to the frame (Stanley: "Sú tam posuny plus mínus 2-3 snímky").
-  const own = cleanEdges(edges), px = cleanEdges(result.edgesPx);
+  const own = cleanEdges(edges), px0 = cleanEdges(result.edgesPx);
   let handUsed = null, pxUsed = false;
   const evBase = { td3: named?.td3 ?? ev.third?.td ?? null, penTD: ev.pen?.td ?? named?.penTD ?? null, penTO: named?.penTO ?? ev.pen?.to ?? null,
     TD: named?.TD ?? ev.takeoff.td, TO: named?.TO ?? ev.takeoff.to, ...(named?.landing != null ? { landing: named.landing } : {}), ...(result.events?.kind ? { kind: result.events.kind } : {}) };
+  // A pixel edge only fine-tunes the pose's own by up to 3 frames: on a clip filmed by a following phone
+  // (4 Dec 2026, Stanley 14:15, 6,90 m) it put the penultimate touchdown at 1109 with the foot still in
+  // the air; by eye 1113-1114, the pose 1114. Further than that the pixel reading is not trusted.
+  const pxOk = px0 && Object.fromEntries(Object.entries(px0).filter(([k, v]) => { const b = k === 'land' ? named?.landing ?? ev.landing ?? null : evBase[k]; return Number.isInteger(b) && Math.abs(v - b) <= 3; }));
+  const px = pxOk && Object.keys(pxOk).length ? pxOk : null;
   // hand over pixels; if the two together fall out of order, the hand frames alone, then the pixels alone
   const tries = [own && px ? [{ ...px, ...own }, own, true] : null, own ? [own, own, false] : null, px ? [px, null, true] : null].filter(Boolean);
   for (const [set, byHand, usesPx] of tries) {
