@@ -17,7 +17,8 @@ import { sprintTimeline, hudOverlay } from './hud.js';
 import { burnAndSave } from './burn.js';
 import { scrubAttr } from './scrub.js';
 import { sprintAdvice, runSummary, flyWhatIf, accelWhatIf, whatIfText, sidesNote, upTo } from './analysis/sprint-advice.js';
-import { analyzeInCloud, cloudReady, CloudError, warmCloud } from './cloud.js';
+import { analyzeInCloud, cloudReady, CloudError, warmCloud, SERVER_REV } from './cloud.js';
+import { whenIdle } from './idle.js';
 import { analyzeSprint, pairRun, modeOfRun, isFlyRun, runMetres, cleanSteps, guessKind, SPRINT_ALGO } from './analysis/sprint.js';
 import { stepChartV2Html, stepRows } from './step-curve.js';
 import { accelStallHtml, bandsHtml } from './analysis/accel-stall.js';
@@ -696,7 +697,7 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
       if (rec) onDone(rec, { quiet: true });
     } catch (err) {
       const msg = err?.message || 'Analýza zlyhala. Skús to znova.';
-      say(msg); patch(pid, x => { x.error = msg; });
+      say(msg); patch(pid, x => { x.error = msg; x.srv = SERVER_REV; });
     } finally {
       busy = Math.max(0, busy - 1); inFlight.delete(pid); draw();
     }
@@ -928,6 +929,14 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
     for (const id of ids) {
       patch(id, x => { x.error = null; x.stage = 'Pokračujem v analýze'; x.tries = (x.tries ?? 0) + 1; });
       if (!(await retry(id))) patch(id, x => { x.error = 'Video sa v telefóne nenašlo.'; });
+    }
+    // a run still failed goes once more when the server has changed since it failed (SERVER_REV,
+    // 2026-12-04: "len otvorím appku a všetko sa prepočíta správne"), while his finger is off the screen
+    for (const r of load().filter(r => r.pending && r.error && r.hasClip && (r.srv ?? 0) < SERVER_REV)) {
+      await whenIdle();
+      if (inFlight.has(r.id)) continue;
+      patch(r.id, x => { x.srv = SERVER_REV; x.error = null; x.stage = 'Pokračujem v analýze'; });
+      if (!(await retry(r.id))) patch(r.id, x => { x.error = 'Video sa v telefóne nenašlo.'; });
     }
   }
   // Analyses made with an older contact rule, from the last three days and with their clip in the

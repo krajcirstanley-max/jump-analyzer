@@ -16,7 +16,7 @@ import { rozbehTimeline, hudOverlay } from './hud.js';
 import { burnAndSave } from './burn.js';
 import { scrubAttr } from './scrub.js';
 import { whenIdle } from './idle.js';
-import { analyzeInCloud, resumeCloudJob, cloudReady, pendingCloudJob, askAboutJump } from './cloud.js';
+import { analyzeInCloud, resumeCloudJob, cloudReady, pendingCloudJob, askAboutJump, SERVER_REV } from './cloud.js';
 // the same steps as every other analysis on its way (progress-steps.js)
 const rbSteps = rec => analysisSteps({ hasClip: rec.hasClip, stage: rec.stage, error: rec.error, find: 'Hľadám kroky a odraz', result: 'Rytmus, posledné kroky, odraz',
   retry: `data-rb-retry="${String(rec.id).replace(/"/g, '')}"` });
@@ -664,8 +664,8 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
       const r0 = { ...(load().find(x => x.id === id) ?? {}), who }, nums = rozbehNumbers(result, a.sex, a.height, gatesFor(r0));
       storePose?.(id, result).catch(() => {});
       patch(id, x => Object.assign(x, nums.error
-        ? { who, pending: false, error: 'Odraz sa vo videu nenašiel. Ťukni a skús znova.', stage: null, hasPose: true, algo: RB_ALGO }
-        : { who, pending: false, error: null, stage: null, ...nums, runupSig: runupSig(r0), hasPose: true, algo: RB_ALGO }));
+        ? { who, pending: false, error: 'Odraz sa vo videu nenašiel. Ťukni a skús znova.', stage: null, hasPose: true, algo: RB_ALGO, srv: SERVER_REV }
+        : { who, pending: false, error: null, stage: null, ...nums, runupSig: runupSig(r0), hasPose: true, algo: RB_ALGO, srv: SERVER_REV }));
       if (!nums.error) comment(load().find(x => x.id === id));
     };
     try {
@@ -685,7 +685,7 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
       patch(id, x => { x.jobId = null; });
     } catch (e) {
       console.warn('Rozbeh failed', e);
-      if (!saved) patch(id, x => { x.pending = false; x.stage = null; x.error = 'Analýza sa nepodarila. Ťukni a skús znova.'; x.jobId = null; });
+      if (!saved) patch(id, x => { x.pending = false; x.stage = null; x.error = 'Analýza sa nepodarila. Ťukni a skús znova.'; x.jobId = null; x.srv = SERVER_REV; });
     } finally { inFlight.delete(id); }
   }
   // After iOS closed the app: jobs on the server are followed again, clips that never left go now.
@@ -709,6 +709,15 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
       let nums;
       try { nums = rozbehNumbers(pose, a.sex, a.height, gatesFor(r)); } catch { patch(r.id, x => { x.algo = RB_ALGO; }); continue; }
       patch(r.id, x => Object.assign(x, nums.error ? { error: 'Odraz sa vo videu nenašiel. Ťukni a skús znova.', algo: RB_ALGO } : { ...nums, runupSig: runupSig(r), error: null, hasPose: true, algo: RB_ALGO }));
+    }
+    // a run-up still failed after that goes to the server once more when the server has changed since
+    // (SERVER_REV), from its stored clip, while his finger is off the screen: no "Skúsiť znova" to tap
+    if (!cloudReady()) return;
+    for (const r of load().filter(x => x.error && !x.pending && x.hasClip && (x.srv ?? 0) < SERVER_REV)) {
+      await whenIdle();
+      if (inFlight.has(r.id) || load().find(x => x.id === r.id)?.pending) continue;
+      patch(r.id, x => { x.srv = SERVER_REV; });
+      await retry(r.id);
     }
   }
   async function retry(id) {

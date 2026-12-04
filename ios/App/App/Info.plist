@@ -28,6 +28,8 @@
 	<string>Appka počúva čipy Freelap a prevezme z nich časy behu.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Appka natáča šprinty priamo, 120 snímok za sekundu.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Video natočené v appke má aj zvuk.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Spomalené video sa z Fotiek vezme ako originál v plných snímkach (240 fps), nie spomalená kópia v 30 fps.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

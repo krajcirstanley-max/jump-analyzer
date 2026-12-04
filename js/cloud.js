@@ -8,6 +8,11 @@ const JOBS_KEY = 'ja-cloud-jobs';
 const OLD_JOB_KEY = 'ja-cloud-job';   // single entry written by earlier versions
 const JOB_KEEP_MS = 7 * 24 * 3600_000; // the server forgets a job after a week
 const JOBS_MAX = 20;
+// Bumped with every server change that can turn a failed clip into a good one. On opening the app, a
+// failed jump, run-up, sprint or RSI clip still stored on the phone goes to the server once more when it
+// failed under an older value (2026-12-04, Stanley: "nastav tak že len otvorím appku a všetko sa prepočíta
+// správne"). 1: the athlete picked across pieces of the track (chainS), 12:42's run-up.
+export const SERVER_REV = 1;
 export const MAX_UPLOAD = 300 * 1024 * 1024;
 
 const POLL_MS = 1500;

@@ -806,8 +806,14 @@ final class RecorderViewController: UIViewController, AVCaptureFileOutputRecordi
         // Freelap off means off (Stanley, 2026-11-15): no listening, no times, no ring in the video.
         if freelapOn { ear.start() }
         AVCaptureDevice.requestAccess(for: .video) { ok in
-            DispatchQueue.main.async {
-                if ok { self.configure() } else { self.show("Skok nemá povolenú kameru. Zapni ju v Nastavenia → Skok → Kamera.", hold: true) }
+            guard ok else {
+                DispatchQueue.main.async { self.show("Skok nemá povolenú kameru. Zapni ju v Nastavenia → Skok → Kamera.", hold: true) }
+                return
+            }
+            // sound with the picture (2026-12-04, Stanley: "nech ide zvuk na tých videách"); without the
+            // microphone allowed it still films, silent
+            AVCaptureDevice.requestAccess(for: .audio) { mic in
+                DispatchQueue.main.async { self.configure(sound: mic) }
             }
         }
     }
@@ -968,7 +974,7 @@ final class RecorderViewController: UIViewController, AVCaptureFileOutputRecordi
     private func recordingOrientation() -> AVCaptureVideoOrientation { .portrait }
 
     // The back wide camera at 1080p and the asked frame rate (or the best it reaches).
-    private func configure() {
+    private func configure(sound: Bool) {
         queue.async {
             self.session.beginConfiguration()
             self.session.sessionPreset = .inputPriority
@@ -980,6 +986,7 @@ final class RecorderViewController: UIViewController, AVCaptureFileOutputRecordi
                 return
             }
             self.session.addInput(input)
+            if sound { self.addMicrophone() }
             self.session.addOutput(self.output)
             self.output.metadata = [SprintBurner.fullSpeed]
             let fits: (AVCaptureDevice.Format, Double) -> Bool = { f, rate in
@@ -1018,6 +1025,23 @@ final class RecorderViewController: UIViewController, AVCaptureFileOutputRecordi
                 if !ok { self.show("Kamera sa nenastavila na \(self.fps) fps, len na 30. Zatvor kameru a otvor ju znova.", hold: true) }
             }
         }
+    }
+
+    // The microphone into the clip. The app sets the audio session itself so music already playing on
+    // the phone keeps playing (and is heard in the clip) instead of stopping when the camera opens.
+    // Any failure here only leaves the clip silent; the picture and its frame rate don't depend on it.
+    private func addMicrophone() {
+        guard let mic = AVCaptureDevice.default(for: .audio), let input = try? AVCaptureDeviceInput(device: mic),
+              session.canAddInput(input) else { return }
+        let audio = AVAudioSession.sharedInstance()
+        do {
+            try audio.setCategory(.playAndRecord, mode: .videoRecording, options: [.mixWithOthers, .defaultToSpeaker, .allowBluetoothA2DP])
+            try audio.setActive(true)
+            session.automaticallyConfiguresApplicationAudioSession = false
+        } catch {
+            session.automaticallyConfiguresApplicationAudioSession = true
+        }
+        session.addInput(input)
     }
 
     @objc private func toggleRecord() {

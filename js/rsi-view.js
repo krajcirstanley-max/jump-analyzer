@@ -8,7 +8,8 @@ import { marksTimeline } from './hud.js';
 import { burnAndSave } from './burn.js';
 import { scrubAttr } from './scrub.js';
 import { withPath, trimJump, pickOriginals, trimRange } from './viewcopy.js';
-import { analyzeInCloud, cloudReady, CloudError, warmCloud } from './cloud.js';
+import { analyzeInCloud, cloudReady, CloudError, warmCloud, SERVER_REV } from './cloud.js';
+import { whenIdle } from './idle.js';
 import { screenRsi } from './analysis/rsi.js';
 import { rsiWhatIf, rsiCard, rsiStrength, drillHistory, drillKind, zo, GOAL_MS } from './analysis/rsi-advice.js';
 // 2: contact edges against the frames by hand, the stand's last piece on the box (2026-11-18)
@@ -551,13 +552,16 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
   // the app was closed on, the server had read every one, and the recalculation passed them by).
   const redoTries = r => r.redoTries ?? (r.redone >= RSI_ALGO ? 1 : 0);
   async function redoOne({ id, who, force }) {
+    if (force === 'srv') await whenIdle();
     while (busy) await new Promise(r => setTimeout(r, 800));
     const r = load(who).find(x => x.id === id);
-    if (!r || !r.hasClip || r.pending || r.error) return;
-    if (force === 'leg' ? false : force ? (r.algo ?? 1) >= RSI_ALGO || redoTries(r) >= 2 : (r.rechecked ?? 0) >= 1 || !suspect(r)) return;
+    // a failed clip (pending with its error, no numbers) once more after a server change (SERVER_REV, 2026-12-04)
+    if (!r || !r.hasClip || (force === 'srv' ? !r.error : r.pending || r.error)) return;
+    if (force === 'srv') { if ((r.srv ?? 0) >= SERVER_REV) return; patch(who, id, x => { x.srv = SERVER_REV; x.error = null; x.stage = 'Posielam znova na server'; }); renderHistory(); }
+    else if (force === 'leg' ? false : force ? (r.algo ?? 1) >= RSI_ALGO || redoTries(r) >= 2 : (r.rechecked ?? 0) >= 1 || !suspect(r)) return;
     if (force !== 'leg') patch(who, id, x => { if (force) { x.redoTries = redoTries(x) + 1; x.redone = RSI_ALGO; } else x.rechecked = (x.rechecked ?? 0) + 1; });
     const blob = await loadClip(id).catch(() => null);
-    if (!blob) return;
+    if (!blob) { if (force === 'srv') { patch(who, id, x => { x.error = 'Video sa v telefóne nenašlo.'; x.stage = null; }); renderHistory(); } return; }
     await analyze(new File([blob], 'rsi.mov', { type: blob.type || 'video/quicktime' }), null, { id, who }, true).catch(() => {});
   }
   async function runRechecks() {
@@ -594,6 +598,8 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
     const todo = Object.keys(athletes).flatMap(a => load(a).map(r => ({ r, a })))
       .filter(({ r }) => String(r.at) >= '2026-11-18' && (r.algo ?? 1) < RSI_ALGO && r.hasClip && !r.pending && !r.error && redoTries(r) < 2)
       .sort((x, y) => String(y.r.at).localeCompare(String(x.r.at)));
+    // failed clips too, once per server change (SERVER_REV)
+    Object.keys(athletes).forEach(a => load(a).filter(r => r.error && r.hasClip && r.pending && !(r.jumps?.length || r.standing?.length) && (r.srv ?? 0) < SERVER_REV).forEach(r => recheck(r.id, a, 'srv')));
     if (!todo.length) return;
     redoTotal = redoLeft = todo.length;
     onRedo({ left: redoLeft, total: redoTotal });
@@ -955,7 +961,7 @@ export function initRsi({ root, athletes, getAthlete, roster, rememberAthlete, c
       if (bg) return;
       prog.textContent = msg;
       // a clip uploaded again keeps the numbers it had when the new reading fails
-      const x = patch(pwho, pid, r => { r.error = msg; r.stage = null; if (r.jumps?.length || r.standing?.length) r.pending = false; });
+      const x = patch(pwho, pid, r => { r.error = msg; r.stage = null; r.srv = SERVER_REV; if (r.jumps?.length || r.standing?.length) r.pending = false; });
       if (x && current?.rec.id === pid) show(x, pwho);
       onDone({ rec: x, who: pwho }, { quiet: true });
       if (filmed) cam.finalize({ id: filmed.id, marks: [] }).catch(() => {});   // saved as filmed, never lost

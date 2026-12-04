@@ -31,7 +31,7 @@ import { sessionContext, fitContext } from './session-ctx.js';
 import { CLOUD_URL } from './config.js';
 import { md } from './md.js';
 import { whenIdle } from './idle.js';
-import { cloudReady, getCloudToken, setCloudToken, analyzeInCloud, enableNotifications, pendingCloudJob, resumeCloudJob, warmCloud, askAboutJump, askStart, askResult } from './cloud.js';
+import { cloudReady, getCloudToken, setCloudToken, analyzeInCloud, enableNotifications, pendingCloudJob, resumeCloudJob, warmCloud, askAboutJump, askStart, askResult, SERVER_REV } from './cloud.js';
 import { whatIf, idealTakeoff } from './analysis/whatif.js';
 import { jumpTimeline, hudOverlay } from './hud.js';
 import { burnAndSave } from './burn.js';
@@ -41,7 +41,7 @@ initScrub();
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.54.5';
+const APP_VERSION = '0.54.6';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -2003,7 +2003,11 @@ async function followBackground(ctx, start) {
     else bgSet(id, { stage: 'nepodarilo sa · ťukni a skús znova', error: true });
   } finally {
     background.delete(id);
-    bgJobs.drop(id);
+    // a failed one is kept with its stored clip, so its row is there after a restart and it goes again
+    // by itself once the server has changed (resumeBackground)
+    const s = bgState.get(id);
+    if (s?.error) bgJobs.add({ id, athlete: s.athlete ?? a, clip: ctx.clip, jobId: null, failed: true, srv: SERVER_REV, at: Date.now() });
+    else bgJobs.drop(id);
     bgStatus();
   }
 }
@@ -2104,9 +2108,10 @@ const bgJobs = {
   drop(id) { this.write(this.list().filter(x => x.id !== id)); },
 };
 async function resumeBackground() {
-  const waiting = [];
+  const waiting = [], failed = [];
   for (const e of bgJobs.list()) {
     if (background.has(e.id)) continue;
+    if (e.failed) { failed.push(e); continue; }
     if (!e.jobId) {   // never sent: send it now from the stored clip
       const file = cloudReady() ? await hist.loadOriginal(e.id) : null;
       if (file) { background.set(e.id, null); waiting.push({ id: e.id, file, clip: e.clip, athlete: e.athlete }); } else bgJobs.drop(e.id);
@@ -2120,7 +2125,26 @@ async function resumeBackground() {
     followBackground(ctx, opts => resumeCloudJob(e.jobId, opts));
   }
   for (const w of waiting) bgSet(w.id, { athlete: w.athlete, clip: w.clip, at: Date.parse(w.clip?.recordedAt) || Date.now(), stage: 'čaká v rade', error: false });
-  if (waiting.length) { bgStatus(); await runQueue(waiting); }
+  if (waiting.length) { bgStatus(); runQueue(waiting); }
+  // Failed jumps: their rows come back, and one that failed under an older server goes again from its
+  // stored clip, once, while his finger is off the screen (2026-12-04, Stanley: "len otvorím appku a
+  // všetko sa prepočíta správne"). Kept two weeks.
+  for (const e of failed) {
+    const file = await hist.loadOriginal(e.id).catch(() => null);
+    if (!file || Date.now() - (e.at ?? 0) > 14 * 86400_000) { bgJobs.drop(e.id); if (file) hist.dropIfOrphan(e.id); continue; }
+    bgSet(e.id, { athlete: e.athlete, clip: e.clip, at: Date.parse(e.clip?.recordedAt) || Date.now(), stage: 'nepodarilo sa · ťukni a skús znova', error: true });
+  }
+  if (!cloudReady()) return;
+  for (const e of failed.filter(x => (x.srv ?? 0) < SERVER_REV)) {
+    await whenIdle();
+    const s = bgState.get(e.id);
+    if (!s?.error || background.has(e.id)) continue;
+    const file = await hist.loadOriginal(e.id).catch(() => null);
+    if (!file) continue;
+    bgJobs.add({ ...e, srv: SERVER_REV });
+    bgSet(e.id, { stage: 'posiela sa znova', error: false });
+    runQueue([{ id: e.id, file, clip: e.clip, athlete: e.athlete }]);
+  }
 }
 // Until jump run `run` is uploading (it can then finish in the background) or is over.
 async function onItsWay(run) {
