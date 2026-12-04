@@ -2376,7 +2376,7 @@ if (splash) setTimeout(() => { splash.classList.add('gone'); setTimeout(() => sp
 // Saved jumps are read again with today's code from their stored pose, as Rozbeh does, so the list's
 // scores follow every fix without opening each jump (2026-11-25, Stanley: "znovu dať analýzy by malo
 // byť aj pri skokoch"). On the phone, from the stored pose: no server, no upload. Bumped with the reading.
-const JUMP_ALGO = 5;   // 5 (2026-12-01): a landing read on someone else after the take-off is left out; Freelap + flight estimates without the runway;  4 (2026-11-27): 1-11 m from the video's steps with the phone's angle; 3 (2026-11-25): last-step speed from the body scale without the runway; 2 (2026-11-25): the Let tile is the result, phases from 2 numbers; 1 (2026-11-25): one score, the board touchdown never moved later, Freelap at the take-off only
+const JUMP_ALGO = 6;   // 6 (2026-12-04): the step count survives a leg-swap flicker (Miška's "2 kroky"); 5 (2026-12-01): a landing read on someone else after the take-off is left out; Freelap + flight estimates without the runway;  4 (2026-11-27): 1-11 m from the video's steps with the phone's angle; 3 (2026-11-25): last-step speed from the body scale without the runway; 2 (2026-11-25): the Let tile is the result, phases from 2 numbers; 1 (2026-11-25): one score, the board touchdown never moved later, Freelap at the take-off only
 async function rereadJumps() {
   for (const a of Object.keys(ATHLETES)) {
     const who = ATHLETES[a], list = (await hist.listAttempts(a)).filter(r => (r.algo ?? 0) < JUMP_ALGO && r.media?.pose && !r.jump?.error);
