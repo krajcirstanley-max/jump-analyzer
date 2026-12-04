@@ -88,7 +88,16 @@ export function countSteps(track, { td, foot, fps, first = 0 }, o = STEP) {
   // Flickers where the feet only just come apart (IMG_4677 at 399 and 409, as the far athlete
   // becomes readable) are not contacts. A phase cut by missing frames (IMG_4676 at 85-92, before
   // a hole) or by the touchdown (the board) is short for that reason, so it stays.
-  const ph = all.filter((p, i) => i === all.length - 1 || p.cutBefore || p.cutAfter || (p.b - p.a + 1) / fps >= o.blip);
+  const kept = all.filter((p, i) => i === all.length - 1 || p.cutBefore || p.cutAfter || (p.b - p.a + 1) / fps >= o.blip);
+  // A dropped flicker leaves the contact it cut through in two pieces of the same foot: one contact
+  // again (2026-12-04, Miška's sprint-1795549785: a 4-frame leg swap at 826-829 split the third
+  // contact from the board into r 813-825 + r 830-841, and the count stopped there at "2 kroky").
+  const ph = [];
+  for (const p of kept) {
+    const c = ph.at(-1);
+    if (c && c.foot === p.foot && !p.holeBefore && (p.a - c.b) / fps <= o.blip) ph[ph.length - 1] = { ...c, b: p.b, peak: Math.max(c.peak, p.peak), cutAfter: p.cutAfter };
+    else ph.push(p);
+  }
   const board = ph.at(-1);
   if (board.foot !== foot || board.b < td - Math.round(0.1 * fps)) return null;
   let k = ph.length - 1, why = 'start';

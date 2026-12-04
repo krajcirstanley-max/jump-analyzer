@@ -270,7 +270,9 @@ export function withEvents(track, contacts, e, fps, takeoffFoot = null) {
   const make = (f, td, to, tag) => ({ foot: f, td, to, dir, contactTime: (to - td + 1) / fps, forced: tag });
   const forced = [];
   // The third-last contact's toe-off isn't asked for; the detected contact supplies it.
-  const t3 = e.td3 != null ? contacts.find(c => Math.abs(c.td - e.td3) <= 4) : null;
+  // A touchdown set by hand can sit further from the detected one: the nearest contact within 0.15 s.
+  const near3 = Math.max(4, Math.round(0.15 * fps));
+  const t3 = e.td3 != null ? contacts.filter(c => Math.abs(c.td - e.td3) <= near3 && c.to > e.td3).sort((a, b) => Math.abs(a.td - e.td3) - Math.abs(b.td - e.td3))[0] ?? null : null;
   if (t3) forced.push(make(foot, e.td3, t3.to, 'td3'));
   if (e.penTD != null && e.penTO != null) forced.push(make(other, e.penTD, e.penTO, 'pen'));
   forced.push(make(foot, e.TD, e.TO, 'TO'));
@@ -409,6 +411,8 @@ export function keyFrames(track, contacts, fps, sex = 'male', opts = {}) {
     }
     if (found != null) landing = found;
   }
+  // A landing frame set by hand on the replay wins over every rule above.
+  if (Number.isInteger(o.events?.landHand) && o.events.landHand > takeoff.to) landing = o.events.landHand;
 
   // Lowest centre of mass over the last two contacts (penultimate lowering).
   let lowCom = null;

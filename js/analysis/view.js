@@ -687,13 +687,13 @@ export function showCoach(els, coach0) {
 // els: slots from index.html. player: null when the clip is no longer on the phone.
 // Hand-set contact frames (2026-11-15, Stanley: an "Upraviť" button first, then "Dotyk je tu").
 // Editing stays on across the re-render that follows a change, off for a new attempt.
-const EDGE_SET = { penTD: 'Dotyk predposledného', penTO: 'Odlepenie predposledného', TD: 'Dotyk', TO: 'Odraz' };
-const EDGE_HINT = { penTD: 'prvú snímku, keď je chodidlo na zemi', penTO: 'poslednú snímku, keď je špička ešte na zemi', TD: 'prvú snímku, keď je chodidlo na doske', TO: 'poslednú snímku, keď je špička ešte na doske' };
+const EDGE_SET = { td3: 'Dotyk 3. od konca', penTD: 'Dotyk predposledného', penTO: 'Odlepenie predposledného', TD: 'Dotyk', TO: 'Odraz', land: 'Dopad' };
+const EDGE_HINT = { td3: 'prvú snímku, keď je chodidlo na zemi', land: 'prvú snímku, keď sa päty dotknú piesku', penTD: 'prvú snímku, keď je chodidlo na zemi', penTO: 'poslednú snímku, keď je špička ešte na zemi', TD: 'prvú snímku, keď je chodidlo na doske', TO: 'poslednú snímku, keď je špička ešte na doske' };
 // '+1 snímka', '−2 snímky': the player counts frames from the start of its cut, so the bar speaks in steps
 const steps = n => `${n > 0 ? '+' : '−'}${Math.abs(n)} ${Math.abs(n) === 1 ? 'snímka' : Math.abs(n) < 5 ? 'snímky' : 'snímok'}`;
 // How far from the analysis' frame a hand edit may go: 0,1 s (12 frames at 120 fps). It was 3
 // frames, and IMG_4933's toe-off came 7 frames early (2026-11-16): it could not be fixed by hand.
-const EDGE_REACH_S = 0.1;
+const EDGE_REACH_S = 0.25;   // 2026-12-04: 0,1 s was too short to fix a contact read a step off
 let editOn = false, editSel = null;   // the phase being edited stays selected after the numbers are read again
 export const stopEdit = () => { editOn = false; editSel = null; };
 // opts.topTen: the athlete's top-speed ten in seconds (app.js topTenOf), the speed lever's own target.
@@ -746,12 +746,12 @@ export function renderResult(els, jump, player, { noReplayNote, awaitingCoach = 
   const markChip = () => els.chips.querySelectorAll('.kf[data-frame]').forEach(b => b.classList.toggle('on', +b.dataset.frame === chipFrame));
   if (player) player.onFrame = f => { chipFrame = f; markChip(); drawBar(); };
   // "Upraviť" and its bar: one "… je tu · frame" button per contact edge of the phase, live only
-  // within 0,1 s of the analysis' frame, so a slip of the finger can't move it far.
+  // within 0,25 s of the analysis' frame, so a slip of the finger can't move it far.
   const EDGE_REACH = Math.max(3, Math.round(EDGE_REACH_S * (jump.fps > 0 ? jump.fps : 120)));
   const edgesOf = p => (p?.keyFrames ?? []).filter(k => k.frame != null && EDGE_SET[k.id]);
   function editHtml(p) {
     if (!onEdge || !player || !edgesOf(p).length) return '';
-    return `<button class="kf kf-edit" data-edit>${editOn ? 'Hotovo' : 'Upraviť'}</button>`;
+    return `<button class="kf kf-edit" data-edit>${editOn ? 'Hotovo' : '✎ Posunúť dotyk'}</button>`;
   }
   // On the video: which frame the analysis has, and "… je tu · frame" for the one on screen.
   function drawBar() {

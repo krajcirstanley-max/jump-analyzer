@@ -297,7 +297,9 @@ export function tapeFix(g, tape, from) {
 // { penTD, penTO, TD, TO }. They win over the pose track and over the server's names, and are not
 // moved by the touchdown refinement: at 120 fps neither the detectors nor a zoomed look settle a
 // touchdown to one frame every time (16 edges checked by hand on four clips), so the person decides.
-export const EDGE_KEYS = ['penTD', 'penTO', 'TD', 'TO'];
+// 2026-12-04 (Stanley: "nech viem posunúť snímky dotykov keď by boli zlé"): also the third-last
+// touchdown (td3) and the landing (land).
+export const EDGE_KEYS = ['td3', 'penTD', 'penTO', 'TD', 'TO', 'land'];
 export function cleanEdges(e) {
   const out = {};
   for (const k of EDGE_KEYS) if (Number.isInteger(e?.[k])) out[k] = e[k];
@@ -434,8 +436,9 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   if (hand) {
     const base = { td3: named?.td3 ?? ev.third?.td ?? null, penTD: ev.pen?.td ?? named?.penTD ?? null, penTO: named?.penTO ?? ev.pen?.to ?? null,
       TD: named?.TD ?? ev.takeoff.td, TO: named?.TO ?? ev.takeoff.to, ...(named?.landing != null ? { landing: named.landing } : {}), ...(result.events?.kind ? { kind: result.events.kind } : {}) };
-    const e = { ...base, ...hand };
-    const order = [e.penTD, e.penTO, e.TD, e.TO].filter(v => v != null);
+    const { land, ...rest } = hand;
+    const e = { ...base, ...rest, ...(land != null ? { landHand: land } : {}) };
+    const order = [e.td3, e.penTD, e.penTO, e.TD, e.TO, land].filter(v => v != null);
     if (order.every((v, k) => k === 0 || v > order[k - 1]) && e.TO > e.TD) {
       const c2 = withEvents(clean, detected, e, fps, takeoffFoot), ev2 = keyFrames(clean, c2, fps, sex, { events: e, height });
       if (!ev2.error) { contacts = c2; ev = ev2; handUsed = hand; }
