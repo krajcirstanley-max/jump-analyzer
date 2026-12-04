@@ -5,7 +5,7 @@ import { countSteps } from './stepcount.js';
 import { adjustForRunup, judgedSteps, workingSteps, expectedDistance } from './runup.js';
 import { videoSplit } from './videosplit.js';
 import { measure, flightMetrics, scoreMetric, viewYaw, scaleReason, NORMS, bandStatus, infoFor, normMeta } from './metrics.js';
-import { flightAnalysis } from './flight.js';
+import { flightAnalysis, fitParabola } from './flight.js';
 import { groundAnalysis } from './ground.js';
 import { refineTouchdowns, refineClaudeEdges } from './refine.js';
 import { sharpen, has, P, torsoLength, centreOfMass, dropParts, comAboveFootLow } from './kinematics.js';
@@ -349,6 +349,45 @@ function stepLengths(smooth, times, contacts, ev, flight, fps, { sex, height, le
   return { ref: R.ref, est: R.est, lam: R.lam, speed: R.edge != null ? +R.edge.toFixed(3) : null, speedOff: R.speedOff, side: R.side, behind: R.behind, change, footOdd, steps: R.steps };
 }
 
+// The foot lower in the picture over frames a..b (heels and toes), or null.
+function lowerFootOver(track, a, b) {
+  const y = s => { let t = 0, n = 0; for (let i = a; i <= b; i++) { const k = track[i]; if (!k) continue; for (const p of [s + 'heel', s + 'bigtoe']) if (has(k, p)) { t += P(k, p)[1]; n++; } } return n ? t / n : NaN; };
+  const l = y('l'), r = y('r');
+  return Number.isFinite(l) && Number.isFinite(r) ? (l > r ? 'l' : 'r') : null;
+}
+// A take-off named on the wrong foot is not the take-off (2026-12-04: both athletes always take off
+// from the right; of 59 stored named take-offs 55 were on the right, and today's three on the left were
+// all wrong). Two ways it goes wrong:
+//  - one contact late: the "contact" is the free leg reaching down in the hitch-kick, in the air
+//    (1796389366: named 1012-1021 on the left in the flight, the board contact 987-1001 named as the
+//    penultimate). The centre of mass there lies on the flight's own parabola (0.02-0.06 torso off it;
+//    a real board contact sits 0.1-0.7 torso below it), and the named penultimate on the right is the
+//    board contact: the names move one contact back and the pose finds the steps before it.
+//  - a run-up step (1796390399: 526-540 on the left, a second and a half before the board at 684):
+//    the names are dropped and the pose's own take-off stands.
+export function checkNamedTakeoff(track, e, takeoffFoot, sex = 'male') {
+  if (!e || !takeoffFoot) return e;
+  const foot = lowerFootOver(track, e.TD, e.TO);
+  if (foot == null || foot === takeoffFoot) return e;
+  const penOk = Number.isInteger(e.penTD) && Number.isInteger(e.penTO) && e.penTO < e.TD && lowerFootOver(track, e.penTD, e.penTO) === takeoffFoot;
+  const airborne = (() => {
+    if (!penOk || !Number.isInteger(e.landing) || e.landing - e.TO < 12) return false;
+    const t = [], y = [];
+    for (let i = e.TO + 3; i <= e.landing - 3; i++) { const m = track[i] && centreOfMass(track[i], sex); if (m) { t.push(i - e.TO); y.push(m[1]); } }
+    if (t.length < 10) return false;
+    const f = fitParabola(t, y);
+    let worst = 0;
+    for (let i = e.TD; i <= e.TO; i++) {
+      const k = track[i], m = k && centreOfMass(k, sex), x = i - e.TO;
+      if (!m || !has(k, 'lsho', 'rsho', 'lhip', 'rhip')) continue;
+      worst = Math.max(worst, Math.abs(m[1] - (f.a * x * x + f.b * x + f.c)) / torsoLength(k));
+    }
+    return f.a > 0 && worst < 0.1;
+  })();
+  if (airborne) return { TD: e.penTD, TO: e.penTO, landing: e.landing, ...(e.kind ? { kind: e.kind } : {}) };
+  return null;
+}
+
 // preGround: the server's pass before the runway is measured; the horizontal-speed floor waits for it.
 // trustTakeoff: the take-off the server named stands even when the flight's speeds look wrong
 // (Rozbeh only, 2026-11-19: a run-up has no flight to measure; Miška's IMG_4655 read vx −11 m/s
@@ -365,6 +404,7 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   // the board, IMG_1083); the frame Claude saw is still in the answer, so a stored jump analyses too.
   const sand = result.locate?.seen?.sand;
   if (named0?.kind === 'runthrough' && named0.landing == null && Number.isInteger(sand) && (sand - named0.TO) / fps >= 0.1 && (sand - named0.TO) / fps <= 1.3) named0 = { ...named0, landing: sand };
+  named0 = checkNamedTakeoff(smooth, named0, takeoffFoot, sex);
   // Edges Claude read itself (no pose contact there) first get both ends from the raw foot.
   // Those keep their new frames; refineTouchdowns' narrower search would nudge them again.
   const claudeFixed = named0 ? refineClaudeEdges(result, named0, result.locate?.edges, { height }) : null;
@@ -431,18 +471,23 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   // Frames set by hand: the jump's own key frames with those replaced, run through the same path
   // as the server's names. Kept only when they stay in order (pen touchdown < pen toe-off < board
   // touchdown < toe-off) and the jump is still found.
-  const hand = cleanEdges(edges);
-  let handUsed = null;
-  if (hand) {
-    const base = { td3: named?.td3 ?? ev.third?.td ?? null, penTD: ev.pen?.td ?? named?.penTD ?? null, penTO: named?.penTO ?? ev.pen?.to ?? null,
-      TD: named?.TD ?? ev.takeoff.td, TO: named?.TO ?? ev.takeoff.to, ...(named?.landing != null ? { landing: named.landing } : {}), ...(result.events?.kind ? { kind: result.events.kind } : {}) };
-    const { land, ...rest } = hand;
-    const e = { ...base, ...rest, ...(land != null ? { landHand: land } : {}) };
+  // The server's pixel edges (server/footedge.py, 2026-12-04) go the same way, under the hand ones:
+  // the shoe against the ground, to the frame (Stanley: "Sú tam posuny plus mínus 2-3 snímky").
+  const own = cleanEdges(edges), px = cleanEdges(result.edgesPx);
+  let handUsed = null, pxUsed = false;
+  const evBase = { td3: named?.td3 ?? ev.third?.td ?? null, penTD: ev.pen?.td ?? named?.penTD ?? null, penTO: named?.penTO ?? ev.pen?.to ?? null,
+    TD: named?.TD ?? ev.takeoff.td, TO: named?.TO ?? ev.takeoff.to, ...(named?.landing != null ? { landing: named.landing } : {}), ...(result.events?.kind ? { kind: result.events.kind } : {}) };
+  // hand over pixels; if the two together fall out of order, the hand frames alone, then the pixels alone
+  const tries = [own && px ? [{ ...px, ...own }, own, true] : null, own ? [own, own, false] : null, px ? [px, null, true] : null].filter(Boolean);
+  for (const [set, byHand, usesPx] of tries) {
+    const { land, ...rest } = set;
+    const e = { ...evBase, ...rest, ...(land != null ? { landHand: land } : {}) };
     const order = [e.td3, e.penTD, e.penTO, e.TD, e.TO, land].filter(v => v != null);
-    if (order.every((v, k) => k === 0 || v > order[k - 1]) && e.TO > e.TD) {
-      const c2 = withEvents(clean, detected, e, fps, takeoffFoot), ev2 = keyFrames(clean, c2, fps, sex, { events: e, height });
-      if (!ev2.error) { contacts = c2; ev = ev2; handUsed = hand; }
-    }
+    if (!(order.every((v, k) => k === 0 || v > order[k - 1]) && e.TO > e.TD)) continue;
+    const c2 = withEvents(clean, detected, e, fps, takeoffFoot), ev2 = keyFrames(clean, c2, fps, sex, { events: e, height });
+    if (ev2.error) continue;
+    contacts = c2; ev = ev2; handUsed = byHand; pxUsed = usesPx;
+    break;
   }
   ev.keyFrames = ev.keyFrames.map(k => ({ ...k, label: KF_LABELS[k.id] ?? k.label, ...(handUsed?.[k.id] != null ? { hand: true } : {}) }));
   contacts = approachToeOffs(contacts, [ev.pen, ev.takeoff], fps);
@@ -459,7 +504,15 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   // runway at all a panning phone can turn the speed around (Miška's 240 fps pop-up from the track,
   // 2026-11-16: vx −10,5): that clip says why it can't be measured instead of showing nonsense.
   // Metres from the runway when the server found it; the gravity scale is only the fallback.
-  const ground = result.ground && !air.error ? groundAnalysis(result.ground, smooth, ev, times, sex, height) : null;
+  const ground0 = result.ground && !air.error ? groundAnalysis(result.ground, smooth, ev, times, sex, height) : null;
+  // Runway metres that place the body where no jump puts it are a wrong runway (2026-12-04, Miška's
+  // 1796388321, a 5,75 m jump: toe 4,7 m behind the line, the centre of mass 4,0 m behind the toe at the
+  // take-off, "jump" 0,48 m). A long jump's take-off distance is a few tenths of a metre and the
+  // landing reach 0,5-0,8 m (metrics.js norms, finalists); a runway reading
+  // outside -0,1-0,8 and -0,2-1,1 m is not used at all (the two landings' gap is no test: good runways
+  // read 0,5-0,9 m on IMG_4677, 1085 and 4954).
+  const ground = ground0 && !ground0.error && (!(ground0.takeoffDist > -0.1 && ground0.takeoffDist < 0.8)
+    || (Number.isFinite(ground0.landingReach) && !(ground0.landingReach > -0.2 && ground0.landingReach < 1.1))) ? null : ground0;
   // With the runway measured its speed is the horizontal one checked: a pop-up's low arc gives the
   // gravity scale nothing to hold (2026-11-19, Miška's run-through IMG_1084: vx −49 m/s from the arc,
   // the runway measured fine, the jump refused as "no take-off").
@@ -515,13 +568,17 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   // board (0.48-0.74), so vy = (g·T²/2 - 0.6) / T, not g·T/2 (that read 21-26° for 12-22°); the
   // take-off is 0.8 m/s slower than the 1-11 m speed (0.2-1.45); take-off + landing reach 0.95 m
   // (0.82-1.08). An angle the arc measured stays. Estimates, labelled as such.
+  // No distance from it (2026-12-04, six jumps with the tape: 5,41 for 5,75 and 5,70 m, 7,15-7,43 for
+  // 6,80-6,85 m, Stanley "o vzdialenosti sa ani nemusíme baviť"). The take-off's speed loss is not one
+  // constant (by the tape and the flight time it was about 0,3 m/s for Miška and 1,0-1,6 for him), and
+  // the toe's place behind the board needs the board in the picture. The typed tape is the distance.
   const Tair = Number.isFinite(times?.[ev.landing]) && Number.isFinite(times?.[ev.takeoff?.to]) ? times[ev.landing] - times[ev.takeoff.to] : NaN;
   const flEst = typedOk && airOnly0 !== air && Tair > 0.4 && Tair < 1.1 ? (() => {
     const vx = 10 / split - 0.8;
     const arcAngle = air.angleOk && Number.isFinite(air.takeoffAngle) && air.takeoffAngle > 5 && air.takeoffAngle < 35 ? air.takeoffAngle : null;
     const vy = arcAngle != null ? vx * Math.tan(arcAngle * Math.PI / 180) : (9.81 * Tair * Tair / 2 - 0.6) / Tair;
     if (!(vx > 3 && vy > 0.5 && vy < 4.5)) return null;
-    return { fromFreelap: true, flAngle: arcAngle == null, vxTO: vx, vyTO: vy, takeoffAngle: (Math.atan2(vy, vx) * 180) / Math.PI, peakHeight: (vy * vy) / (2 * 9.81) * 100, estDistance: vx * Tair + 0.95, takeoffSpeed: Math.hypot(vx, vy) };
+    return { fromFreelap: true, flAngle: arcAngle == null, vxTO: vx, vyTO: vy, takeoffAngle: (Math.atan2(vy, vx) * 180) / Math.PI, peakHeight: (vy * vy) / (2 * 9.81) * 100, estDistance: NaN, takeoffSpeed: Math.hypot(vx, vy) };
   })() : null;
   const airOnly1 = flEst ? { ...airOnly0, ...flEst } : airOnly0;
   // No runway and no Freelap: the vertical speed from the time in the air and how much lower the
@@ -587,7 +644,7 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   const by = Object.fromEntries(metrics.map(m => [m.key, m]));
   const last = result.last ?? clean.length - 1;
   return {
-    ...ev, dir, fps, flight, metrics, score, eventsSource: handUsed ? 'hand' : named ? 'claude' : 'pose', edgesUsed: handUsed, kind: result.events?.kind === 'runthrough' ? 'runthrough' : 'jump', landingLost: ev.landingLost ?? null,
+    ...ev, dir, fps, flight, metrics, score, eventsSource: handUsed ? 'hand' : pxUsed ? 'pixels' : named ? 'claude' : 'pose', edgesUsed: handUsed, kind: result.events?.kind === 'runthrough' ? 'runthrough' : 'jump', landingLost: ev.landingLost ?? null,
     coach: coaching(metrics, sex),
     phases: withPenFlex(buildPhases(ev, metrics, score, last, runThrough), by.penKnee),
     speed: speedCard(flight, by, ev, smooth),

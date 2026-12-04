@@ -5,6 +5,7 @@
 import { createListener, nativeBle } from './freelap/listen.js';
 import { cleanLegs } from './freelap/frame.js';
 import { modeOfRun, runMetres } from './analysis/sprint.js';
+import { scrubAttr } from './scrub.js';
 
 const KEY = 'jump.freelap';
 const SESSION_KEY = 'jump.freelap.session';
@@ -249,7 +250,9 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
     if (n < 2) return '';
     const laps = runs.map(r => r.lap), lo = Math.min(...laps), hi = Math.max(...laps);
     const W = 150, H = 30, gap = n > 16 ? 1.5 : 3, w = Math.min(10, (W - gap * (n - 1)) / n);
-    return `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${runs.map((r, i) => {
+    const hm = t => { const d = new Date(t); return `${d.getDate()}. ${d.getMonth() + 1}. ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    const scrub = scrubAttr(runs.map((r, i) => ({ x: i * (w + gap) + w / 2, lines: [hm(r.at), `${sec(r.lap)} s${r === g.best ? ' · najlepší' : ''}`, ...(r.legs?.length > 1 ? [r.legs.map(sec).join(' + ')] : [])] })));
+    return `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"${scrub}>${runs.map((r, i) => {
       const h = 7 + (hi > lo ? (hi - r.lap) / (hi - lo) : 1) * (H - 7);
       return `<rect x="${(i * (w + gap)).toFixed(1)}" y="${(H - h).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(2, w / 2).toFixed(1)}" fill="${r === g.best ? '#2b59ff' : '#0b0b0c'}"/>`;
     }).join('')}</svg>`;
@@ -375,7 +378,9 @@ export function initFreelap({ root, athletes, ble = nativeBle(), detailRoot = nu
       o += `<text x="${cx}" y="${y0 + 28 + fs * 0.36}" text-anchor="middle" font-size="${fs}" font-weight="800" letter-spacing="-.8" fill="${blue ? '#2b59ff' : '#0b0b0c'}">${sec(l)}<tspan font-size="12" fill="#8b8b90" letter-spacing="0" dx="2">s</tspan></text>`;
       o += `<text x="${cx}" y="${y0 + h + 17}" text-anchor="middle" font-size="11.5" fill="#8b8b90" font-weight="600">${n > 6 ? sec(acc) : `spolu ${sec(acc)}`}</text>`;
     });
-    return `<div class="lane"><svg viewBox="0 0 ${W} ${y0 + h + 22}" role="img" aria-label="Úseky po 10 m s časmi">${o}</svg><div class="cap">modrá desiatka je najrýchlejšia · pod ňou čas od štartu</div></div>`;
+    let run = 0;
+    const scrub = scrubAttr(L.map((l, i) => { run += l; return { x: (i + 0.5) * m, lines: [`${from + i * 10}–${from + i * 10 + 10} m${i === fast ? ' · najrýchlejšia' : ''}`, `${sec(l)} s · ${(10 / l).toFixed(2).replace('.', ',')} m/s`, `od štartu ${sec(run)} s`] }; }));
+    return `<div class="lane"><svg viewBox="0 0 ${W} ${y0 + h + 22}" role="img" aria-label="Úseky po 10 m s časmi"${scrub}>${o}</svg><div class="cap">modrá desiatka je najrýchlejšia · pod ňou čas od štartu</div></div>`;
   }
   // every 10 m in the sprint screen's table: the time bold, the running total and the speed grey
   function tensHtml(r) {

@@ -317,8 +317,19 @@ export function keyFrames(track, contacts, fps, sex = 'male', opts = {}) {
   // at the board, IMG_5155 and 5158) the pose's noise alone rose 0.76-0.86 torso after a step.
   const big = Math.max(...contacts.map(c => torso(c.td)).filter(Number.isFinite));
   const nearSize = c => !o.runup || !(big > 0) || torso(c.td) >= 0.7 * big;
-  const ti = o.events ? contacts.findIndex(c => c.forced === 'TO') : contacts.findIndex((c, k) => nearSize(c) && (rise(c, k) >= o.jumpRise || longFlight(k)));
+  let ti = o.events ? contacts.findIndex(c => c.forced === 'TO') : contacts.findIndex((c, k) => nearSize(c) && (rise(c, k) >= o.jumpRise || longFlight(k)));
   if (ti < 0) return { error: 'No takeoff found: the body never rises like a jump.', contacts };
+  // A run-up ending in a pop-up into the sand: the board, then a step too long (the flight), then one
+  // too short (the landing and the first run-out step), and the rise rule fires on the sand step after
+  // (2026-12-04, Miška's rb…155: board 761 by eye, flight to about 806, the sand step 824 picked; the
+  // steps then read 5,00 / 2,79 / 6,32 kr/s against 3,9 for the run-up). Against the run-up's own
+  // touchdown-to-touchdown period, the pair is ≥ 1.25 and ≤ 0.8 of it; a step by step run-up never is.
+  if (o.runup && !o.events && ti >= 8) {
+    const td = k => contacts[k].td;
+    const per = Array.from({ length: 6 }, (_, j) => td(ti - 2 - j) - td(ti - 3 - j)).sort((a, b) => a - b);
+    const P = (per[2] + per[3]) / 2;
+    if (td(ti - 1) - td(ti - 2) >= 1.25 * P && td(ti) - td(ti - 1) <= 0.8 * P && nearSize(contacts[ti - 2])) ti -= 2;
+  }
   const takeoff = contacts[ti];
   const approach = contacts.slice(0, ti).filter(c => c.to < takeoff.td);
   const pen = approach.at(-1), third = approach.at(-2);

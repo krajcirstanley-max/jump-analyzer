@@ -29,6 +29,7 @@ export const STEP = {
   runInPeak: 0.8,  // torso lengths: mean foot gap of a run-in stays under this (0.5-0.7 on our clips)
   runInGap: 0.4,   // torso lengths: the run-up from the mark lifts the feet at least this much more
   markPeak: 1.0,   // torso lengths: the first phase this high is the mark contact
+  lateStart: 0.1,  // s: a phase starting this soon after the track does may be cut by it (a step is 0.22-0.33)
 };
 
 // Phases of one foot being clearly lower, up to the board touchdown.
@@ -101,9 +102,14 @@ export function countSteps(track, { td, foot, fps, first = 0 }, o = STEP) {
   const board = ph.at(-1);
   if (board.foot !== foot || board.b < td - Math.round(0.1 * fps)) return null;
   let k = ph.length - 1, why = 'start';
+  // A phase that begins soon after the track does begins where the athlete became readable, not
+  // where the foot landed (2026-12-04: the far athlete first tracked 4-6 frames before the first
+  // phase on 1796387549, 1796391423 and 1796389736; a phase timed from there passed for the landing
+  // on the mark, and 8, 10 and 12 steps showed as seen where all of them ran 14).
+  const cut = p => p.a - start < o.lateStart * fps;
   while (k > 0) {
     const p = ph[k - 1], q = ph[k];
-    if (p.a <= start + 2) { why = 'clip'; break; }       // phase cut by the start of the track
+    if (cut(p)) { why = 'clip'; break; }                 // phase cut by the start of the track
     // Step time from the phase starts, or from the ends when a start was cut by missing frames.
     const step = (!p.cutBefore && !q.cutBefore ? q.a - p.a : !p.cutAfter && !q.cutAfter ? q.b - p.b : (q.a + q.b - p.a - p.b) / 2) / fps;
     // A short hole in the track is fine while the rhythm carries across it (IMG_4676 loses the
@@ -118,9 +124,9 @@ export function countSteps(track, { td, foot, fps, first = 0 }, o = STEP) {
     }
     k--;
   }
-  if (k === 0 && ph[0].a <= start + 2) why = 'clip';
+  if (k === 0 && cut(ph[0])) why = 'clip';
   let chain = ph.slice(k);
-  if (why === 'clip' && chain[0].a <= start + 2) chain = chain.slice(1);
+  if (why === 'clip' && cut(chain[0])) chain = chain.slice(1);
   let seen = false;
   // A run-in in view gives the mark however the chain ended (IMG_4676 opens on the run-in).
   const m = runInSplit(chain, foot, o);

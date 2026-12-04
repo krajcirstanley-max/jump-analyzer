@@ -557,7 +557,10 @@ export async function measureGround({ frames, track, jump, boxes, backS = 1.7 })
     // the frames after toe-off below.
     if (!d.error && d.corners.sand) dets.push({ i, d });
   }
-  if (!dets.length) return { error: 'runway not found', ms: Date.now() - t0 };
+  // No runway (a run-up on the track: no pit, no board) still has its cones: 4 Dec 2026, all seven
+  // run-ups of the day came back "runway not found" and so with no cone at all, the 5.2 and 15.2 m
+  // discs and the 10.2 m Freelap cone plainly in the picture. They go out beside the error.
+  if (!dets.length) return { error: 'runway not found', cones: await conesAlone(frames, want, boxes, get), ms: Date.now() - t0 };
   // Contact frames that also showed the board lead, as they did before sand-only frames counted.
   const boardDets = dets.filter(x => x.d.corners.white), base = boardDets.length ? boardDets : dets;
   const ref = base[0].i, d0 = base[0].d;
@@ -600,7 +603,7 @@ export async function measureGround({ frames, track, jump, boxes, backS = 1.7 })
   // Two clear frames at least: one alone was wrong on IMG_4676 (motion blur read the strip as
   // 7 px instead of about 30 and every distance came out 14 % long).
   const lineDets = onPlank ? plankClear : clear.length >= 2 ? clear : boardDets;
-  if (!lineDets.length) return { error: 'take-off line not found', ms: Date.now() - t0 };
+  if (!lineDets.length) return { error: 'take-off line not found', cones: threaded ? roundCones(threaded.cones) : await conesAlone(frames, want, boxes, get), ms: Date.now() - t0 };
   // Every detection into the reference frame; corners that agree within 6 px are averaged.
   const med = v => [...v].sort((a, b) => a - b)[v.length >> 1];
   const toRef = (dets, get) => {
@@ -675,6 +678,32 @@ export async function measureGround({ frames, track, jump, boxes, backS = 1.7 })
     lineOffsetPx: offs.length ? +[...offs].sort((a, b) => a - b)[offs.length >> 1].toFixed(1) : null,
     trackRms: +Math.max(...Object.values(g).map(v => v.rms)).toFixed(2), ms: Date.now() - t0,
   };
+}
+
+const roundCones = raw => { const out = {}; for (const [i, c] of Object.entries(raw ?? {})) if (c?.length) out[i] = c.map(p => p.map(x => +x.toFixed(1))); return out; };
+// detectCones over the frames `want` without the runway: on worker threads from the decoded file on the
+// server (the frames up to the last one are decoded by then: measureGround picked it), else one by one.
+async function conesAlone(frames, want, boxes, get) {
+  if (!want.length) return {};
+  if (frames.fd) {
+    try {
+      await frames.get(want.at(-1));
+      const fd = await frames.fd(), { W, H } = frames, to = want.at(-1);
+      const { Worker } = await import('node:worker_threads');
+      const bx = Array.from({ length: to + 1 }, (_, i) => boxes?.[i] ?? null);
+      const run = task => new Promise((res, rej) => {
+        const w = new Worker(new URL('./ground-worker.mjs', import.meta.url), { workerData: { fd, W, H, task } });
+        w.once('message', m => (m.error ? rej(new Error(m.error)) : res(m.out)));
+        w.once('error', rej);
+      });
+      const parts = 5, size = Math.ceil(want.length / parts);
+      const cs = await Promise.all(Array.from({ length: parts }, (_, k) => want.slice(k * size, (k + 1) * size)).filter(l => l.length).map(list => run({ kind: 'cones', list, boxes: bx })));
+      return roundCones(Object.assign({}, ...cs));
+    } catch (e) { console.error('cones alone failed:', e?.message || e); }
+  }
+  const px = await frames.pick(want), out = {};
+  for (const i of want) { const f = px.get(i) ?? get(i); const c = f && detectCones(f, frames.W, frames.H, { box: boxes?.[i] }); if (c?.length) out[i] = c; }
+  return roundCones(out);
 }
 
 // trackGround's two directions and detectCones over `cones` (frame list) on worker threads.

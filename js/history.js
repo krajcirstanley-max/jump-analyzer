@@ -6,6 +6,7 @@ import { fromWire } from './cloud.js';
 import { sameFilm } from './dedupe.js';
 import { sessions, skoky, dayLabel } from './sessions.js';
 import { runupTable, FULL } from './analysis/runup.js';
+import { scrubAttr } from './scrub.js';
 
 const DB = 'jump-analyzer', STORE = 'attempts', BLOBS = 'blobs', DIR = 'attempts';
 export const SCHEMA = 2;   // records without `schema` predate v1: numbers only, no replay
@@ -321,14 +322,15 @@ export function pbBarHtml({ pb, goal }, emptyNote) {
     <p class="pb-note">${gap > 0.004 ? `Do cieľa chýba <b>${metres(gap)}</b>.` : 'Cieľ je splnený.'}</p>`;
 }
 
-function sparkline(values) {
+function sparkline(values, dates = []) {
   const pts = values.map((v, i) => [i, v]).filter(([, v]) => v != null);
   if (pts.length < 2) return '<span class="spark-none">málo pokusov</span>';
   const W = 120, H = 32;
   const x = i => (i / (values.length - 1)) * (W - 8) + 4, y = v => H - 4 - (v / 100) * (H - 8);
   const d = pts.map(([i, v], k) => `${k ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
   const [li, lv] = pts.at(-1);
-  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${x(li).toFixed(1)}" cy="${y(lv).toFixed(1)}" r="4" fill="currentColor" stroke="var(--card)" stroke-width="2"/></svg>`;
+  const scrub = scrubAttr(pts.map(([i, v]) => ({ x: x(i), ys: [y(v)], lines: [dates[i] ?? `${i + 1}. pokus`, `skóre ${Math.round(v)}`] })));
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-hidden="true"${scrub}><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${x(li).toFixed(1)}" cy="${y(lv).toFixed(1)}" r="4" fill="currentColor" stroke="var(--card)" stroke-width="2"/></svg>`;
 }
 
 // Score over attempts on a fixed 0-100 axis, so two weeks can be compared by eye. The newest big;
@@ -423,7 +425,7 @@ export function progressHtml(records, profile, name, id) {
   const rows = PHASE_LABELS.map(([id, label]) => {
     const vals = seen.map(r => r.phases?.find(p => p.id === id)?.score ?? null);
     const last = vals.findLast(v => v != null);
-    return `<div class="trend"><span>${label}</span><span class="sp-w">${sparkline(vals)}</span><b>${last == null ? '–' : Math.round(last)}</b></div>`;
+    return `<div class="trend"><span>${label}</span><span class="sp-w">${sparkline(vals, seen.map(r => fmtDate(r.recordedAt)))}</span><b>${last == null ? '–' : Math.round(last)}</b></div>`;
   }).join('');
   // Newest training first, one heading per day with its jump count.
   const list = records.length

@@ -4,6 +4,7 @@
 // centimetres), the strong point, the three numbers to confirm, the video with its moments, the picked
 // phase against the finalists, the last three contacts, and fold rows for the rest. Renders a finished
 // jump into the slots of index.html; nothing the old screen showed is gone, secondary things sit in folds.
+import { scrubAttr } from '../scrub.js';
 import { profileHtml, rhythmHtml, wireCharts } from './charts.js';
 import { MAX_YAW } from './metrics.js';
 import { whatIf } from './whatif.js';
@@ -502,7 +503,15 @@ function pictureSvg(jump, runup) {
       <text x="${f((x1 + xl) / 2)}" y="${g + 30}" text-anchor="middle" font-size="19" font-weight="800" letter-spacing="-.4" fill="${INK}">${tape == null ? '≈ ' : ''}${num(dist, 2)} m</text>`;
   }
   const label = `Skok: ${[...chain, take].map(s => `${name[s.id]} ${Number.isFinite(s.contactMs) ? `${Math.round(s.contactMs)} ms` : ''}`).join(', ')}${flight != null ? `, let ${num(flight, 2)} s` : ''}${dist != null ? `, dĺžka ${num(dist, 2)} m` : ''}`;
-  return `<svg class="jump-pic" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${o}</svg>`;
+  // a finger over the picture: each contact with its ground time and the step after it, then the landing
+  const pts = [...chain, take].map((s, k) => {
+    const cx = k < chain.length ? xs[k] : x1;
+    return { x: cx, ys: [g], lines: [name[s.id] === '3.' ? '3. od konca' : name[s.id] === 'predposl.' ? 'predposledný' : name[s.id],
+      ...(Number.isFinite(s.contactMs) ? [`zem ${Math.round(s.contactMs)} ms`] : []),
+      ...(k < chain.length ? [`krok ${s.est ? '≈ ' : ''}${num(s.length, 2)} m`] : flight != null ? [`let ${num(flight, 2)} s`] : [])] };
+  });
+  if (dist != null) pts.push({ x: xl, ys: [g], lines: ['dopad', `${tape == null ? '≈ ' : ''}${num(dist, 2)} m${tape != null ? ' z pásma' : ''}`] });
+  return `<svg class="jump-pic" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}"${scrubAttr(pts)}>${o}</svg>`;
 }
 
 // ---------- the blue card: what this jump can still give ----------

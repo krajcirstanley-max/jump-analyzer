@@ -6,6 +6,7 @@ import { analysisSteps } from './progress-steps.js';
 import { sameFilm } from './dedupe.js';
 import { marksTimeline } from './hud.js';
 import { burnAndSave } from './burn.js';
+import { scrubAttr } from './scrub.js';
 import { withPath, trimJump, pickOriginals, trimRange } from './viewcopy.js';
 import { analyzeInCloud, cloudReady, CloudError, warmCloud } from './cloud.js';
 import { screenRsi } from './analysis/rsi.js';
@@ -123,6 +124,7 @@ function hopsSvg(rec, bk) {
     const width = (r === 0 ? lead0 : 0) + ms(line, r) * k + gaps(line);
     let x = linesN === 1 && width < 300 ? (W - width) / 2 : 9;
     let o = `<rect x="0" y="${g}" width="${W}" height="3" rx="1.5" fill="${INK}"/>`;
+    const sp = [];   // a finger over the series: each rebound's numbers (scrub.js)
     if (r === 0 && box) {
       const bh = box * s;
       o += `<rect x="${x.toFixed(1)}" y="${(g - bh).toFixed(1)}" width="30" height="${bh.toFixed(1)}" rx="4" fill="#e4e4e8"/>`
@@ -144,11 +146,12 @@ function hopsSvg(rec, bk) {
         + `<text x="${(x + c / 2).toFixed(1)}" y="${g + 21}" text-anchor="middle" font-size="10" font-weight="600" fill="${SUB}">${j.contactMs}</text>`
         + `<text x="${(x + c / 2).toFixed(1)}" y="${g + 38}" text-anchor="middle" font-size="12.5" font-weight="800" fill="${col}">${num(j.rsi, 2)}</text>`;
       x += j.contactMs * k;
+      sp.push({ x: x + w / 2, ys: [g - 2 - h], lines: [`${idx + 1}. odraz${best ? ' · najlepší' : ''}`, `RSI ${num(j.rsi, 2)}`, `zem ${j.contactMs} ms`, `výška ${num(j.heightCm, 1)} cm`, `let ${j.flightMs} ms`] });
       o += arc(x, w, h, best, false)
         + `<text x="${(x + w / 2).toFixed(1)}" y="${(g - h - 8).toFixed(1)}" text-anchor="middle" font-size="${best ? 12 : 10.5}" font-weight="${best ? 800 : 600}" fill="${best ? BLUE : SUB}">${num(j.heightCm, 1)}</text>`;
       x += w;
     });
-    return `<svg viewBox="0 ${top} ${W} ${150 - top}" role="img" aria-label="Odrazy série: výška, čas na zemi a RSI">${o}</svg>`;
+    return `<svg viewBox="0 ${top} ${W} ${150 - top}" role="img" aria-label="Odrazy série: výška, čas na zemi a RSI"${scrubAttr(sp)}>${o}</svg>`;
   }).join('');
   const broken = lines.some(line => gaps(line) > 0);
   const cap = `oblúk je výška odrazu v cm · pásik je čas na zemi v ms, plný pod ${GOAL_MS} ms · pod ním RSI${broken ? ' · medzera je neprečítaný odraz' : ''}`;
@@ -161,14 +164,16 @@ function standSvg(all, top) {
   const maxH = Math.max(...all.map(j => j.heightCm)), s = 70 / Math.max(maxH, 30), y0 = Math.max(0, Math.floor(g - maxH * s - 24));
   const width = all.reduce((a, j) => a + j.flightMs * k, 0) + (n - 1) * GAPS;
   let x = (W - width) / 2, o = `<rect x="0" y="${g}" width="${W}" height="3" rx="1.5" fill="${INK}"/>`;
+  const sp = [];
   for (const j of all) {
     const w = j.flightMs * k, h = j.heightCm * s, best = j === top;
+    sp.push({ x: x + w / 2, ys: [g - 2 - h], lines: [`${sp.length + 1}. výskok${best ? ' · najvyšší' : ''}`, `výška ${num(j.heightCm, 1)} cm`, `let ${j.flightMs} ms`] });
     o += `<path d="M${x.toFixed(1)} ${g - 2} Q${(x + w / 2).toFixed(1)} ${(g - 2 - 2 * h).toFixed(1)} ${(x + w).toFixed(1)} ${g - 2}" fill="none" stroke="${best ? BLUE : ARC}" stroke-width="${best ? 2.8 : 1.8}" stroke-linecap="round"/>`
       + `<text x="${(x + w / 2).toFixed(1)}" y="${(g - h - 8).toFixed(1)}" text-anchor="middle" font-size="${best ? 12 : 10.5}" font-weight="${best ? 800 : 600}" fill="${best ? BLUE : SUB}">${num(j.heightCm, 1)}</text>`
       + `<text x="${(x + w / 2).toFixed(1)}" y="${g + 21}" text-anchor="middle" font-size="10" font-weight="600" fill="${SUB}">${j.flightMs}</text>`;
     x += w + GAPS;
   }
-  return `<div class="lane hops"><svg viewBox="0 ${y0} ${W} ${122 - y0}" role="img" aria-label="Výskoky: výška a čas letu">${o}</svg><div class="cap">oblúk je výška výskoku v cm · pod ním let v ms</div></div>`;
+  return `<div class="lane hops"><svg viewBox="0 ${y0} ${W} ${122 - y0}" role="img" aria-label="Výskoky: výška a čas letu"${scrubAttr(sp)}>${o}</svg><div class="cap">oblúk je výška výskoku v cm · pod ním let v ms</div></div>`;
 }
 
 function cueHtml(c) {
@@ -207,7 +212,8 @@ function daysHtml(rec, all, standing) {
   const mine = new Date(rec.at).toLocaleDateString('sv-SE');
   // the days left to right, oldest first; the dot of this clip's day is blue
   const pts = vals.map((v, i) => [6 + (i / (vals.length - 1)) * (w - 12), h - 7 - ((v - lo) / (hi - lo || 1)) * (h - 14)]);
-  const spark = days.length > 2 ? `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline fill="none" stroke="${ARC}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')}"/>${pts.map((p, i) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="4" fill="${days[i].day === mine ? BLUE : INK}"/>`).join('')}</svg>` : '';
+  const daySp = scrubAttr(pts.map((p, i) => { const o = days[i]; return { x: p[0], ys: [p[1]], lines: standing ? [dm(o), `${num(o.b.heightCm, 1)} cm`, `let ${o.b.flightMs} ms`] : [`${dm(o)}${o.box ? ` · ${o.box} cm` : ''}`, `RSI ${num(o.b.rsi, 2)}`, `zem ${o.b.contactMs} ms`, `výška ${num(o.b.heightCm, 1)} cm`] }; }));
+  const spark = days.length > 2 ? `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"${daySp}><polyline fill="none" stroke="${ARC}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')}"/>${pts.map((p, i) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="4" fill="${days[i].day === mine ? BLUE : INK}"/>`).join('')}</svg>` : '';
   const body = days.slice(-8).reverse().map(o => (standing
     ? `<tr><td>${dm(o)}</td><td class="k${o.day === mine ? ' best' : ''}">${num(o.b.heightCm, 1)}</td><td>${o.b.flightMs}</td><td>${o.n}</td></tr>`
     : `<tr><td>${dm(o)}${o.box ? ` · ${o.box} cm` : ''}</td><td class="k${o.day === mine ? ' best' : ''}">${num(o.b.rsi, 2)}</td><td>${o.b.contactMs}</td><td>${num(o.b.heightCm, 1)}</td><td>${o.n}</td></tr>`)).join('');
@@ -354,8 +360,10 @@ function historyHtml(list) {
       return `<li><span>${d.getDate()}. ${d.getMonth() + 1}.${boxShown(r) ? ` · ${boxShown(r)} cm` : ''}</span><b>${b ? num(r.best5?.rsi ?? b.rsi, 2) : `${num(r.standing?.[0]?.heightCm, 1)} cm`}</b><small>${b ? `${r.best5?.contactMs ?? b.contactMs} ms` : 'výška'}</small></li>`;
     }).join('');
     const spark = vals.length > 1 ? (() => { const lo = Math.min(...vals), hi = Math.max(...vals), w = 120, h = 28;
-      const pts = vals.map((v, i) => `${((i / (vals.length - 1)) * w).toFixed(1)},${(h - 3 - ((v - lo) / (hi - lo || 1)) * (h - 6)).toFixed(1)}`).join(' ');
-      return `<svg class="rsi-spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${pts}"/></svg>`; })() : '';
+      const P = vals.map((v, i) => [(i / (vals.length - 1)) * w, h - 3 - ((v - lo) / (hi - lo || 1)) * (h - 6)]);
+      const pts = P.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+      const dated = rs.filter(r => Number.isFinite(r.best5?.rsi ?? bestOf(r)?.rsi)).map(r => { const d = new Date(r.at); return `${d.getDate()}. ${d.getMonth() + 1}.`; });
+      return `<svg class="rsi-spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"${scrubAttr(P.map((p, i) => ({ x: p[0], ys: [p[1]], lines: [dated[i] ?? '', `RSI ${num(vals[i], 2)}`] })))}><polyline points="${pts}"/></svg>`; })() : '';
     return `<div class="rsi-group"><div class="rsi-gh"><b>${esc(NAMES[ex] ?? ex)}</b><small>${esc(LEG[leg] ?? '')}</small>${spark}</div><ul>${items}</ul></div>`;
   }).join('');
   return groups;

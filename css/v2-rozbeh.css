@@ -23,13 +23,16 @@
 /* the tiles: a degree sign sits close to its number */
 .v2-rozbeh .t b small { margin-left: 2px; }
 
-/* every step in pairs: seven columns at 375 px */
-.v2-rozbeh .gt.rb-pairs td { font-size: 14px; }
-.v2-rozbeh .gt.rb-pairs td.k { font-size: 15px; }
-.v2-rozbeh .gt.rb-pairs td:first-child, .v2-rozbeh .gt.rb-pairs th:first-child { width: 30px; }
+/* every step, one row each in running order: six columns at 375 px */
+.v2-rozbeh .gt.rb-steps td { font-size: 14px; }
+.v2-rozbeh .gt.rb-steps td.k { font-size: 15px; }
+.v2-rozbeh .gt.rb-steps td:first-child, .v2-rozbeh .gt.rb-steps th:first-child { width: 34px; }
+.v2-rozbeh .gt.rb-steps td:nth-child(2) { color: var(--muted); font-weight: 600; }
 /* a tap on a step shows its touchdown in the video (rozbeh-view.js data-rb-seek) */
-.v2-rozbeh .gt.rb-pairs td[data-rb-seek] { cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.v2-rozbeh .gt.rb-pairs td[data-rb-seek]:active { background: #f4f4f6; }
+.v2-rozbeh .gt.rb-steps tr[data-rb-seek] { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.v2-rozbeh .gt.rb-steps tr[data-rb-seek]:active td { background: #f4f4f6; }
+/* the step rate picture */
+.v2-rozbeh .rb-rate svg text { font-family: inherit; font-variant-numeric: tabular-nums; }
 
 /* the stretches: eight columns, a size down; the 1-11 m line as a sum */
 .v2-rozbeh .gt.rb-st th { font-size: 10.5px; }

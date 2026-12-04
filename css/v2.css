@@ -234,3 +234,14 @@
 .v2 .stale { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--muted); margin: -2px 0 10px; }
 .v2 .stale button { flex: none; width: auto; min-height: 0; min-width: 0; border: 0; border-radius: 10px; background: var(--soft); color: var(--text); font: inherit; font-size: 12.5px; font-weight: 700; padding: 6px 10px; box-shadow: none; cursor: pointer; touch-action: manipulation; }
 .v2 .stale button:disabled { color: var(--muted); }
+
+/* A finger over a chart shows its numbers (js/scrub.js, 2026-12-04): horizontal drags go to the chart,
+   vertical ones still scroll the page. */
+svg[data-scrub] { touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: crosshair; }
+.scrub-line { stroke: #0b0b0c; stroke-width: 1; stroke-dasharray: 3 3; opacity: .55; }
+.scrub-dot { fill: #fff; stroke: #2b59ff; stroke-width: 2.4; }
+.scrub-tip { position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; background: #0b0b0c; color: #fff;
+  border-radius: 10px; padding: 6px 9px; font-size: 12.5px; line-height: 1.35; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.18);
+  display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
+.scrub-tip b { font-weight: 700; color: #9db2ff; font-size: 11.5px; }
+.trend-chart { touch-action: pan-y; }

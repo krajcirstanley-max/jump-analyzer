@@ -34,10 +34,13 @@ import { cloudReady, getCloudToken, setCloudToken, analyzeInCloud, enableNotific
 import { whatIf, idealTakeoff } from './analysis/whatif.js';
 import { jumpTimeline, hudOverlay } from './hud.js';
 import { burnAndSave } from './burn.js';
+import { initScrub } from './scrub.js';
+// a finger over any chart shows its numbers (scrub.js, 2026-12-04)
+initScrub();
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.53.5';
+const APP_VERSION = '0.54.0';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -173,6 +176,8 @@ const rozbehView = initRozbeh({
   onAsk: id => openFocusChat('rozbeh', id),
   // the run-up's step lengths on the same Freelap stretches as a jump's (runLegs, runSplit below)
   legsOf: run => ({ legs: runLegs(run), split: runSplit(run) }),
+  // "Toto je skok" on a run-up's screen: the same clip analysed as a jump (retypeToJump)
+  onRetype: rec => retypeToJump(rec),
 });
 // Two jumps side by side: each its own player with its skeleton and angles, lined up on the jump.
 // the day's video reads the same speed target as the jump's card: each athlete with his top-speed ten
@@ -454,8 +459,27 @@ const STAGES = {
 function showProgress(stage, pct = null) {
   $('res-empty').classList.add('hidden');
   $('res-progress').classList.remove('hidden');
-  $('pose-steps').innerHTML = analysisSteps({ stage, pct, find: 'Hľadám postavu a fázy skoku', result: 'Fázy, uhly, rýchlosť, rada', note: 'Výsledok sa ukáže sám, keď rozbor dobehne.' });
+  $('pose-steps').innerHTML = analysisSteps({ stage, pct, find: 'Hľadám postavu a fázy skoku', result: 'Fázy, uhly, rýchlosť, rada', note: 'Výsledok sa ukáže sám, keď rozbor dobehne.' })
+    .replace('</h2>', `</h2>${pendingRunHtml()}`);
   playerToProgress();
+}
+// The Freelap time of the jump on its way, on the screen at once (2026-12-04, Stanley: "na čas musíš
+// čakať ako dement"): the run the camera heard while filming, else the one run of this athlete that
+// came in during the clip. The jump's own pairing (jumpRun, by the take-off) still decides afterwards.
+function pendingRun() {
+  if (!current || !currentClip) return null;   // the clip on screen is read (not the one before)
+  const filmed = filmedRuns.get(currentClip.file?.name);
+  if (filmed) return filmed;
+  const t = typeof currentClip.recordedAt === 'string' ? Date.parse(currentClip.recordedAt) : currentClip.recordedAt, dur = currentClip.duration;
+  if (!t || !(dur > 0)) return null;
+  const near = freelapView.runs().filter(r => r.type !== 'accel' && r.type !== 'fly' && r.legs?.length && (!resultAthlete || !r.who || r.who === resultAthlete)
+    && r.at >= t && r.at <= t + (dur + 20) * 1000 && !runOwner.has(r.key));
+  return near.length === 1 ? near[0] : null;
+}
+function pendingRunHtml() {
+  const s = splitsOf(pendingRun()?.legs), c = x => x.toFixed(2).replace('.', ',');
+  if (!(s?.s1_11 > 0)) return '';
+  return `<div class="pd-step done"><span class="pd-dot">✓</span>Freelap 11–1 m: ${c(s.s1_11)} s${s.s21_11 > 0 ? `<small>21–11 m: ${c(s.s21_11)} s</small>` : ''}</div>`;
 }
 function progressFrom({ stage, done, total }) {
   const pct = total ? Math.min(100, Math.round((100 * done) / total)) : 0;
@@ -468,6 +492,8 @@ function showMsg(kind, title, text, actions = '') {
   setBusy(false);
   const m = $('res-msg');
   m.classList.remove('hidden');
+  // a run-up filmed as a jump often ends here (no landing to find): it can still become a run-up
+  if (kind === 'bad' && current && currentFile) actions += RETYPE_BTN;
   m.innerHTML = `<div class="banner ${kind}"><strong>${esc(title)}</strong>${esc(text)}</div>${actions ? `<div class="row msg-actions">${actions}</div>` : ''}`;
 }
 
@@ -491,13 +517,69 @@ $('res-msg').addEventListener('click', e => {
   runAnalysis(currentFile, runId, b.dataset.retry === 'local');
 });
 
+// ---------- a clip of the wrong kind ----------
+// Stanley 2026-12-04: a run-up filmed as a jump by mistake "označiť a vybrať a zmeniť ho sa absolútne
+// nedá". The jump's screen (on its way, failed or done) has "Toto je rozbeh": the same clip goes to the
+// run-up analysis under the same athlete and the jump goes away. The run-up's screen has "Toto je skok"
+// (rozbeh-view onRetype) for the other way. Either is the athlete's own tap, so the clip goes to the
+// server for it like an upload.
+const RETYPE_BTN = '<button class="btn" data-retype="rozbeh">Toto je rozbeh, nie skok</button>';
+$('res-del').insertAdjacentHTML('beforebegin', RETYPE_BTN);
+$('res-cancel').insertAdjacentHTML('beforebegin', RETYPE_BTN);
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-retype="rozbeh"]');
+  if (b && !b.disabled) { b.disabled = true; retypeToRozbeh().catch(err => alert(`Rozbeh sa nepodarilo spraviť: ${err?.message ?? err}`)).finally(() => { b.disabled = false; }); }
+});
+// the stored clip read into memory: deleting its record removes the stored file under the Blob
+const inMemory = async (blob, name, t) => new File([await blob.arrayBuffer()], name, { type: blob.type || 'video/quicktime', lastModified: t || Date.now() });
+async function retypeToRozbeh() {
+  const a = resultAthlete ?? athlete, oldId = resultId;
+  let file = null;
+  if (oldId) {
+    await saved;
+    const rec = await hist.getAttempt(oldId), blob = await hist.loadOriginal(oldId);
+    if (!blob) return alert('Video tohto skoku už v telefóne nie je, rozbeh sa z neho spraviť nedá.');
+    const nm = (typeof rec?.file === 'string' ? rec.file : rec?.file?.name) ?? 'skok.mov', t = typeof rec?.recordedAt === 'string' ? Date.parse(rec.recordedAt) : rec?.recordedAt;
+    file = await inMemory(blob, nm.replace(/^skok-/, 'rozbeh-'), t);
+  } else if (currentFile) {
+    file = new File([currentFile], currentFile.name.replace(/^skok-/, 'rozbeh-'), { type: currentFile.type || 'video/quicktime', lastModified: currentFile.lastModified });
+  }
+  if (!file) return;
+  runId++;
+  clearResult();   // stops following the jump's server job and drops its unsaved clip
+  setWho(null);
+  if (oldId) { await hist.deleteAttempt(oldId); refreshRunOwner(); }
+  // the run-up takes the athlete of the header (getAthlete): the jump's athlete until its record exists
+  const keep = athlete;
+  let back = false;
+  const restore = () => { if (!back) { back = true; athlete = keep; } };
+  athlete = a;
+  trainProgress('Otváram rozbeh…');
+  try {
+    await rozbehView.upload(file, { onRecord: id => { restore(); trainProgress(''); openDetail('rozbeh', id); } });
+  } finally { restore(); }
+  refreshFeeds(); renderLists();
+}
+async function retypeToJump(rec) {
+  if (!rec?.id) return;
+  const blob = (await hist.loadOriginal(rec.id)) ?? (await hist.loadClip(rec.id));
+  if (!blob) return alert('Video tohto rozbehu už v telefóne nie je, skok sa z neho spraviť nedá.');
+  const name = String(rec.file ?? `skok-${rec.recordedAt ?? Date.now()}.mov`).replace(/^(rozbeh|sprint)-/, 'skok-');
+  const file = await inMemory(blob, name, rec.recordedAt);
+  // its Freelap run, when the run-up had one, pairs with the jump as a filmed one does
+  const run = rec.runKey ? freelapView.runs().find(r => r.key === rec.runKey) : null;
+  if (run) filmedRuns.set(name, run);
+  rozbehView.remove(rec.id);
+  analyzeFile(file, rec.who ?? athlete);
+}
+
 // ---------- analysis ----------
-async function analyzeFile(file) {
+async function analyzeFile(file, who = athlete) {
   detachRunning();   // a jump still on its way keeps going in the background
   const run = ++runId;
   screenJob = null;
   clearResult();
-  setWho(athlete);
+  setWho(who);
   openResultTab();
   showProgress('Kontrolujem video');
 
@@ -2376,7 +2458,7 @@ if (splash) setTimeout(() => { splash.classList.add('gone'); setTimeout(() => sp
 // Saved jumps are read again with today's code from their stored pose, as Rozbeh does, so the list's
 // scores follow every fix without opening each jump (2026-11-25, Stanley: "znovu dať analýzy by malo
 // byť aj pri skokoch"). On the phone, from the stored pose: no server, no upload. Bumped with the reading.
-const JUMP_ALGO = 6;   // 6 (2026-12-04): the step count survives a leg-swap flicker (Miška's "2 kroky"); 5 (2026-12-01): a landing read on someone else after the take-off is left out; Freelap + flight estimates without the runway;  4 (2026-11-27): 1-11 m from the video's steps with the phone's angle; 3 (2026-11-25): last-step speed from the body scale without the runway; 2 (2026-11-25): the Let tile is the result, phases from 2 numbers; 1 (2026-11-25): one score, the board touchdown never moved later, Freelap at the take-off only
+const JUMP_ALGO = 7;   // 7 (2026-12-04): named take-off checked (left foot falls back), runway range gate, distance withheld without the board line, step count cut at the clip's start, pixel contact edges; 6: 6 (2026-12-04): the step count survives a leg-swap flicker (Miška's "2 kroky"); 5 (2026-12-01): a landing read on someone else after the take-off is left out; Freelap + flight estimates without the runway;  4 (2026-11-27): 1-11 m from the video's steps with the phone's angle; 3 (2026-11-25): last-step speed from the body scale without the runway; 2 (2026-11-25): the Let tile is the result, phases from 2 numbers; 1 (2026-11-25): one score, the board touchdown never moved later, Freelap at the take-off only
 async function rereadJumps() {
   for (const a of Object.keys(ATHLETES)) {
     const who = ATHLETES[a], list = (await hist.listAttempts(a)).filter(r => (r.algo ?? 0) < JUMP_ALGO && r.media?.pose && !r.jump?.error);

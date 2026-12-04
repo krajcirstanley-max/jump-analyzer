@@ -1,6 +1,7 @@
 // The one entry point on the server: pose, analyzeJump, coaching, all through the same JS the
 // phone runs. One shot: node server/analyze.mjs <clip> <out.json> --sex male|female --name <n> [--history file]
 // Long-lived (Modal keeps models on the GPU between jobs): node server/analyze.mjs --serve
+import { pixelEdges } from './footedge.mjs';
 import { identifyAthlete } from './identify.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -86,7 +87,7 @@ export async function analyzeClip(engine, { clip, sex = 'male', name = '', heigh
       try {
         const g = await measureGround({ frames, track: fromWire(result).smooth, jump: jumpGuess, boxes: res.boxes, backS: mode === 'rozbeh' ? 3.4 : 1.7 });
         if (!g.error) result.ground = g;
-        else result.groundError = g.error;
+        else { result.groundError = g.error; if (g.cones && Object.keys(g.cones).length) result.cones = g.cones; }
       } catch (e) {
         console.error('ground failed:', e?.message || e);
         result.groundError = String(e?.message || e).slice(0, 300);
@@ -191,6 +192,15 @@ export async function analyzeClip(engine, { clip, sex = 'male', name = '', heigh
         const own = analyzeJump({ ...fromWire(result), events: { kind: 'runthrough' } }, sex, meta.ts, { height, pb, preGround: true, trustTakeoff: true });
         if (!own.error && Math.abs(own.takeoff.td - result.events.TD) > 6) { delete result.groundError; await runGround(own); }
       }
+    }
+    // The contact edges to the frame from the pixels of the shoe (footedge.py, 2026-12-04): the pose
+    // and the step pass were 2-5 frames off at 120 fps. The phone uses them over its own edges.
+    if (mode === 'jump' && result.events?.TD != null) {
+      const px = await pixelEdges({ fd: process.platform === 'linux' && frames.fd ? await frames.fd() : null, W: meta.W, H: meta.H, fps: meta.fps, clean: result.clean, events: result.events })
+        .catch(e => ({ edges: null, error: String(e?.message || e).slice(0, 300) }));
+      if (px?.edges) result.edgesPx = px.edges;
+      if (px) result.edgesPxInfo = { raw: px.raw, foot: px.foot, ...(px.error ? { error: px.error } : {}) };
+      mark('edges');
     }
     onProgress?.({ stage: 'analysis', done: 0, total: 1 });
     // split: Freelap's 1-11 m time the phone paired with this clip (2026-11-20), as if typed

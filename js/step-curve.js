@@ -12,6 +12,7 @@
 // No number on the points (2026-11-29, "pozri na čísla pri grafe"): labels sat over their neighbours
 // and read as theirs. The numbers under the chart are means of steps, the same ones the cards show;
 // every single value is in the table.
+import { scrubAttr } from './scrub.js';
 const n2 = x => Number(x).toFixed(2).replace('.', ',');
 const mean = a => a.reduce((s, x) => s + x, 0) / a.length;
 // a rate over several steps is steps over their time (as the analysis counts it), not the mean of the rates
@@ -112,7 +113,9 @@ function chart(P, m, { sum = null } = {}) {
     const f = list => m.fmt(m.avg ? m.avg(list) : mean(list.map(m.val)));
     line = sum ?? `${where[0]} <b>${f(a0)}</b> → ${where[1]} <b>${f(a1)}</b> ${m.unit}`;
   }
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${m.name}, každý krok">${svg.join('')}</svg>
+  // a finger over the chart: each step's own value (scrub.js)
+  const scrub = scrubAttr(V0.map(p => ({ x: X(p.n), ys: [Y(m.val(p))], lines: [`krok ${p.no ?? p.n}${p.pre ? ' · pred Freelapom' : ''}`, `${m.fmt(m.val(p))} ${m.unit}`] })));
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${m.name}, každý krok"${scrub}>${svg.join('')}</svg>
     <p class="sp-sum">${line}</p>`;
 }
 
@@ -214,13 +217,18 @@ function plot(series, m, { pairs, preTo = 0 }) {
   for (const s of series.filter(x => x.area)) { const P = s.pts.map(p => [X(p[0]), Y(p[1])]); if (P.length > 1) o.push(`<path d="${ease(P)}L${P.at(-1)[0].toFixed(1)} ${Y(lo)}L${P[0][0].toFixed(1)} ${Y(lo)}Z" fill="${s.color}" opacity=".07"/>`); }
   for (const s of series) { const P = s.pts.map(p => [X(p[0]), Y(p[1])]); if (P.length > 1) o.push(`<path d="${ease(P)}" fill="none" stroke="${s.color}" stroke-width="${s.width}" stroke-linecap="round"/>`); }
   for (const s of series) for (const p of s.pts) o.push(`<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="${s.width > 2.8 ? 3.6 : 3.2}" fill="${s.dots === 'full' ? s.color : '#fff'}" stroke="${s.color}" stroke-width="${s.width > 2.8 ? 2.4 : 2}"/>`);
-  const every = pairs <= 12 ? 1 : 2;
+  const every = pairs <= 12 ? 1 : pairs <= 24 ? 2 : 5;
   for (let k = 0; k < pairs; k++) if (k % every === 0 || k === pairs - 1) o.push(`<text x="${X(k).toFixed(1)}" y="${H - B + 18}" text-anchor="middle" font-size="10.5" fill="${GREY}">${k + 1}</text>`);
-  o.push(`<text x="${((L + W - R) / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle" font-size="10.5" fill="${GREY}">pár krokov</text>`);
+  o.push(`<text x="${((L + W - R) / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle" font-size="10.5" fill="${GREY}">krok</text>`);
   // the key sits over the picture as text, so two long labels go on two lines and never over each other
   const [s0, s1] = series;
   const key = `<div class="leg"><b style="color:${s0.color}">${s0.label}</b>${s1 ? `<span>${s1.label}</span>` : ''}</div>`;
-  return `${key}<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${m.name}, kroky po pároch">${o.join('')}</svg>`;
+  // a finger over the chart: that step's value in every line (scrub.js)
+  const at = [];
+  for (const s of series) for (const p of s.pts) (at[p[0]] ??= []).push([s, p[1]]);
+  const scrub = scrubAttr(at.map((list, k) => list && { x: X(k), ys: list.map(([, v]) => Y(v)),
+    lines: [`krok ${k + 1}${k < preTo ? ' · pred Freelapom' : ''}`, ...list.map(([s, v]) => `${s.name ? `${s.name} ` : ''}${m.fmt(v)} ${m.unit}`)] }).filter(Boolean));
+  return `${key}<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${m.name}, každý krok"${scrub}>${o.join('')}</svg>`;
 }
 
 // rows: stepRows(a) of this run; best: { rows, label } of the run it is set against (label "najlepší ·
@@ -228,9 +236,10 @@ function plot(series, m, { pairs, preTo = 0 }) {
 export function stepChartV2Html(rows, { best = null } = {}) {
   const P = rows.filter(p => Number.isFinite(p.freq));
   if (P.length < 4) return '';
-  const { rows: pr, first } = pairSteps(P), bp = best?.rows?.length >= 4 ? pairSteps(best.rows.filter(p => Number.isFinite(p.freq))).rows : null;
-  const preTo = pr.filter(r => (r.a ?? r.b).pre).length;
-  const foot = { r: 'pravá', l: 'ľavá' }, other = first === 'r' ? 'l' : 'r';
+  // one point per step at its place in the run (Stanley 2026-12-04: "skôr každý krok ako páry krokov")
+  const bp = best?.rows?.length >= 4 ? best.rows.filter(p => Number.isFinite(p.freq)) : null;
+  const preTo = P.filter(p => p.pre).length;
+  const foot = { r: 'pravá', l: 'ľavá' };
   const views = [];
   for (const [key, m0] of Object.entries(METRICS)) {
     const m = { ...m0, key }, vals = P.filter(p => Number.isFinite(m.val(p)));
@@ -239,15 +248,15 @@ export function stepChartV2Html(rows, { best = null } = {}) {
     const u = v => `${m.fmt(v)} ${m.unit}`;
     const ser = (get, list) => list.map((r, k) => [k, get(r)]).filter(p => p[1] != null);
     // left and right: the foot with the right in ink, the left in grey (as the footprints and the bars)
-    const R = ser(r => valOf(m, [first === 'r' ? r.a : r.b]), pr), Lf = ser(r => valOf(m, [first === 'l' ? r.a : r.b]), pr);
-    const mk = (pts, f) => ({ pts, color: f === 'r' ? INK : GREY, dots: f === 'r' ? 'full' : 'ring', width: 2.6, label: `${f === 'r' ? '▬' : '▭'} ${foot[f]} · ${u(valOf(m, P.filter(p => p.foot === f)))}` });
-    const lr = R.length >= 2 && Lf.length >= 2 ? plot([mk(R, 'r'), mk(Lf, 'l')], m, { pairs: pr.length, preTo })
-      : plot([{ pts: ser(r => valOf(m, [r.a, r.b]), pr), color: INK, dots: 'full', width: 2.6, label: `tento beh · ${u(valOf(m, vals))}` }], m, { pairs: pr.length, preTo });
+    const R = ser(r => (r.foot === 'r' ? valOf(m, [r]) : null), P), Lf = ser(r => (r.foot === 'l' ? valOf(m, [r]) : null), P);
+    const mk = (pts, f) => ({ pts, color: f === 'r' ? INK : GREY, dots: f === 'r' ? 'full' : 'ring', width: 2.6, name: foot[f], label: `${f === 'r' ? '▬' : '▭'} ${foot[f]} · ${u(valOf(m, P.filter(p => p.foot === f)))}` });
+    const lr = R.length >= 2 && Lf.length >= 2 ? plot([mk(R, 'r'), mk(Lf, 'l')], m, { pairs: P.length, preTo })
+      : plot([{ pts: ser(r => valOf(m, [r]), P), color: INK, dots: 'full', width: 2.6, label: `tento beh · ${u(valOf(m, vals))}` }], m, { pairs: P.length, preTo });
     let vs = '';
     if (bp) {
-      const mine = ser(r => valOf(m, [r.a, r.b]), pr), his = ser(r => valOf(m, [r.a, r.b]), bp), hv = best.rows.filter(p => Number.isFinite(m.val(p)));
-      vs = plot([{ pts: mine, color: BLUE, dots: 'ring', width: 3, area: true, label: `tento beh · ${u(valOf(m, vals))}` },
-        ...(his.length >= 2 ? [{ pts: his, color: MID, dots: 'ring', width: 2.6, label: `${best.label} · ${u(valOf(m, hv))}` }] : [{ pts: [], color: MID, label: `${best.label} · bez tohto čísla` }])].sort((x, y) => (y.area ? 1 : 0) - (x.area ? 1 : 0)), m, { pairs: Math.max(pr.length, his.length ? his.at(-1)[0] + 1 : 0), preTo });
+      const mine = ser(r => valOf(m, [r]), P), his = ser(r => valOf(m, [r]), bp), hv = best.rows.filter(p => Number.isFinite(m.val(p)));
+      vs = plot([{ pts: mine, color: BLUE, dots: 'ring', width: 3, area: true, name: 'tento', label: `tento beh · ${u(valOf(m, vals))}` },
+        ...(his.length >= 2 ? [{ pts: his, color: MID, dots: 'ring', width: 2.6, name: best.label.split(' · ')[0], label: `${best.label} · ${u(valOf(m, hv))}` }] : [{ pts: [], color: MID, label: `${best.label} · bez tohto čísla` }])].sort((x, y) => (y.area ? 1 : 0) - (x.area ? 1 : 0)), m, { pairs: Math.max(P.length, his.length ? his.at(-1)[0] + 1 : 0), preTo });
     }
     if (lr || vs) views.push({ key, m, lr, vs });
   }

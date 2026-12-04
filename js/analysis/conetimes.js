@@ -27,7 +27,7 @@ const median = a => { const s = a.filter(Number.isFinite).sort((x, y) => x - y);
 // cones: { [frame]: [[x, base, h, w?], ...] } in image pixels; track: keypoints per frame;
 // ts: frame times; td: the take-off touchdown frame; legs: Freelap [21-11, 11-1] if paired.
 // Returns { crossings: [{ cone, mark, frame, t }], marks: { [m]: t } } or { error }.
-export function coneTimes(cones, track, ts, { td, sex = 'male', legs = null } = {}) {
+export function coneTimes(cones, track, ts, { td, sex = 'male', legs = null, debug = false } = {}) {
   if (!cones || !Number.isInteger(td) || !ts?.length) return { error: 'no cones' };
   const tor = i => (track[i] && has(track[i], 'lsho', 'rsho', 'lhip', 'rhip') ? torsoLength(track[i]) : NaN);
   // the hips, not the centre of mass: the Freelap chip sits on the belt, and with the forward lean far
@@ -50,27 +50,27 @@ export function coneTimes(cones, track, ts, { td, sex = 'male', legs = null } = 
     (best ?? (tracks.push([]), tracks.at(-1))).push({ i, x: c[0], y: c[1] });
   }
 
-  const crossings = [];
+  const crossings = [], rejects = [];
   for (const t of tracks) {
     if (t.length < 6) continue;
     const rows = t.map(o => ({ ...o, dx: comX(o.i) - o.x }));
     const n = rows.findIndex((o, k) => k > 0 && Number.isFinite(o.dx) && Number.isFinite(rows[k - 1].dx) && Math.sign(o.dx) !== Math.sign(rows[k - 1].dx) && o.i - rows[k - 1].i <= 4);
-    if (n < 0) continue;
+    if (n < 0) { if (debug && t.length >= 30) rejects.push({ why: 'not crossed', from: t[0].i, to: t.at(-1).i, x: t[0].x, y: t[0].y }); continue; }
     const at = rows[n].i, T = tor(at);
     // on the athlete's line: the base within about a torso of the feet (5151-5158: 0.2-0.8 torso
     // below them, the cones and the disc standing at the runway's near edge); the track's tapes lie
     // several torsos lower, nearer the phone
     const dy = (rows[n].y - footY(at)) / T;
-    if (!(T > 0) || !(dy > -0.6 && dy < 1.3)) continue;
+    if (!(T > 0) || !(dy > -0.6 && dy < 1.3)) { if (debug) rejects.push({ why: 'off line', frame: at, dy: +dy.toFixed(2), x: rows[n].x, y: rows[n].y, n: t.length }); continue; }
     const win = rows.filter(o => Math.abs(o.i - at) <= 8 && Number.isFinite(o.dx));
-    if (win.length < 5 || !(win[0].dx * win.at(-1).dx < 0)) continue;
+    if (win.length < 5 || !(win[0].dx * win.at(-1).dx < 0)) { if (debug) rejects.push({ why: 'short window', frame: at, x: rows[n].x, y: rows[n].y, n: t.length }); continue; }
     const tt = win.map(o => ts[o.i]), vv = win.map(o => o.dx);
     const mt = tt.reduce((a, b) => a + b, 0) / tt.length, mv = vv.reduce((a, b) => a + b, 0) / vv.length;
     let num = 0, den = 0; for (let k = 0; k < tt.length; k++) { num += (tt[k] - mt) * (vv[k] - mv); den += (tt[k] - mt) ** 2; }
     const sl = num / den; if (!(Math.abs(sl) > 0)) continue;
     crossings.push({ frame: at, t: mt - mv / sl, dy: +dy.toFixed(2), n: t.length, at: rows.filter(o => Math.abs(o.i - at) <= 10).map(o => [o.i, o.x, o.y]) });
   }
-  if (!crossings.length) return { error: 'no cone passed' };
+  if (!crossings.length) return { error: 'no cone passed', ...(debug ? { rejects } : {}) };
 
   // which cone: the board cone is passed around the take-off touchdown (the foot lands on the board
   // ahead of the centre of mass: 5151-5158, -0.06 to +0.09 s); the others by how long before it, at
@@ -83,14 +83,36 @@ export function coneTimes(cones, track, ts, { td, sex = 'male', legs = null } = 
   const vFar = L.length >= 2 ? 10 / L.at(-2) : vNear * 0.97;
   // the time before the board cone at which cone D is expected (the run slows a little further up)
   const expect = D => (D <= 10 ? D / vNear : 10 / vNear + (D - 10) / vFar);
-  const out = board ? [{ cone: 0.2, ...board }] : [];
-  for (const D of CONES.slice(1)) {
-    const e = expect(D - 0.2), tol = Math.max(0.12, 0.12 * e);
-    const c = crossings.filter(x => x !== board && Math.abs((t0 - x.t) - e) <= tol).sort((a, b) => Math.abs((t0 - a.t) - e) - Math.abs((t0 - b.t) - e))[0];
-    if (c) out.push({ cone: D, ...c });
+  // Seen from across the hall every time before the board is stretched by one factor (the athlete's
+  // bearing from the phone, see the top): 8 % on 20 Nov, 10-15 % on 4 Dec with the phone further
+  // back, where a window of ±12 % around the unstretched times lost the 10.2 and 15.2 m cones of all
+  // seven run-ups (Freelap 1.06 s for 11-1 m, the 10.2 m cone passed 1.19 s before the board). So one
+  // stretch k is fitted: the k (0.85-1.35) that puts the most crossings on cones, each within 6 %
+  // + 30 ms of k x its time, then the least misfit, then the k nearest the usual 1.08. Cones are
+  // 5 m apart, so a k inside that range can't mistake one cone for its neighbour once two are seen.
+  // With no board cone seen the board's moment floats too, up to 0.3 s either way (half a cone's
+  // spacing): 4 Dec, rb…5840's take-off touchdown came 0.27 s before the board, and anchored on it the
+  // 5.2 m disc was left out.
+  const shifts = []; if (board) shifts.push(0); else for (let d = -0.3; d <= 0.3001; d += 0.01) shifts.push(d);
+  let best = null;
+  for (const d of shifts) {
+    const T0 = t0 + d, before = crossings.filter(x => x !== board && T0 - x.t > 0.15);
+    for (let k = 0.85; k <= 1.3501; k += 0.0025) {
+      const used = new Set(), got = [];
+      let err = 0;
+      for (const D of CONES.slice(1)) {
+        const e = k * expect(D - 0.2), tol = 0.06 * e + 0.03;
+        const c = before.filter(x => !used.has(x) && Math.abs((T0 - x.t) - e) <= tol).sort((a, b) => Math.abs((T0 - a.t) - e) - Math.abs((T0 - b.t) - e))[0];
+        if (c) { used.add(c); got.push({ cone: D, ...c }); err += ((T0 - c.t) / e - 1) ** 2; }
+      }
+      const score = err + 0.05 * Math.log(k / 1.08) ** 2 + 0.2 * d * d;
+      if (!best || got.length > best.got.length || (got.length === best.got.length && score < best.score)) best = { k, got, score };
+    }
   }
-  // the chip's point: 0.8 m before the cone, at the speed there
+  const k = best?.got.length ? best.k : 1;
+  const out = (board ? [{ cone: 0.2, ...board }] : []).concat(best?.got ?? []);
+  // the chip's point: 0.8 m before the cone, at the speed there (in the picture's stretched time)
   const marks = {};
-  for (const c of out) { const v = c.cone <= 10.2 ? vNear : vFar; c.mark = Math.round(c.cone + CHIP); c.tMark = c.t - CHIP / v; marks[c.mark] = +c.tMark.toFixed(4); }
-  return { crossings: out.sort((a, b) => a.cone - b.cone), marks };
+  for (const c of out) { const v = c.cone <= 10.2 ? vNear : vFar; c.mark = Math.round(c.cone + CHIP); c.tMark = c.t - k * CHIP / v; marks[c.mark] = +c.tMark.toFixed(4); }
+  return { crossings: out.sort((a, b) => a.cone - b.cone), marks, stretch: +k.toFixed(3), ...(debug ? { all: crossings, rejects, tracks: tracks.map(t => ({ n: t.length, a: t[0], b: t.at(-1) })) } : {}) };
 }

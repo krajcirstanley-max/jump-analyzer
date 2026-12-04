@@ -5,6 +5,7 @@
 // routes.
 import { modeOfRun, isFlyRun } from './analysis/sprint.js';
 import { airLabel } from './history.js';
+import { scrubAttr } from './scrub.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (x, dp) => (Number.isFinite(x) ? Number(x).toFixed(dp).replace('.', ',') : '–');
@@ -175,7 +176,7 @@ function byDay(points, lowerBetter) {
   }
   return [...m.values()].sort((x, y) => x.at - y.at);
 }
-function chartSvg(series, lowerBetter, dp) {
+function chartSvg(series, lowerBetter, dp, unit = '') {
   if (series.length < 2) return '';
   const v = series.map(p => p.v), W = 340, H = 124, L = 38, R = 10, T = 10, B = 24;
   let a = Math.min(...v), b = Math.max(...v);
@@ -190,7 +191,9 @@ function chartSvg(series, lowerBetter, dp) {
   const pts = series.map((p, i) => [x(p, i), y(p.v)]);
   const f = n => n.toFixed(1);
   const top = lowerBetter ? Math.min(...v) : Math.max(...v), bot = lowerBetter ? Math.max(...v) : Math.min(...v);
-  return `<svg class="tb-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Graf po dňoch">`
+  // a finger over the chart: that day's number (scrub.js)
+  const scrub = scrubAttr(series.map((p, i) => ({ x: pts[i][0], ys: [pts[i][1]], lines: [shortDay(p.at), `${num(p.v, dp)}${unit ? ` ${unit}` : ''}${p.v === best ? ' · najlepšie' : ''}`, ...(p.n > 1 ? [`${p.n}× v ten deň`] : [])] })));
+  return `<svg class="tb-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Graf po dňoch"${scrub}>`
     + `<line class="ax" x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}"/>`
     + `<text class="yl" x="${L - 7}" y="${f(y(top) + 4)}" text-anchor="end">${num(top, dp)}</text>`
     + (Math.abs(y(bot) - y(top)) > 14 ? `<text class="yl" x="${L - 7}" y="${f(y(bot) + 4)}" text-anchor="end">${num(bot, dp)}</text>` : '')
@@ -220,7 +223,7 @@ function trendBlock(label, series, { unit = '', dp = 2, lowerBetter = false, per
   return `<section class="tb"><p class="tb-l">${esc(label)}<small>${per === 'mean' ? 'priemer dňa' : 'najlepší v deň'}</small></p>`
     + `<div class="tb-n"><b class="tb-v">${num(last.v, dp)}${unit ? `<small>${unit}</small>` : ''}</b>${side}</div>`
     + `<p class="tb-m">${when}</p>`
-    + (series.length > 1 ? chartSvg(series, lowerBetter, dp) : '<p class="tb-one">Krivka pribudne s ďalším dňom.</p>')
+    + (series.length > 1 ? chartSvg(series, lowerBetter, dp, unit) : '<p class="tb-one">Krivka pribudne s ďalším dňom.</p>')
     + `<details class="fold tb-days"><summary>Každý deň<small>${dni(series.length)}</small></summary><div class="fold-in">${table}</div></details></section>`;
 }
 

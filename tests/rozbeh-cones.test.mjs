@@ -88,7 +88,10 @@ test('target plan: options, shape kept, times add up, steps from the 21-11 m zon
   assert.ok(Math.abs(P.rate1 * P.len1 - P.v1) < 1e-9);
   assert.ok(P.ct1 < P.ct0);
   assert.equal(targetPlan(null, marks, steps, ts, 0.98), null);
-  assert.match(targetCard([1.08, 1.05], null, steps, ts, 0.98), /kužeľ pri doske/);
+  // no cone in the picture: Freelap's 21-11 and 11-1 m carry the plan alone (4 Dec 2026)
+  const P2 = targetPlan([1.08, 1.05], null, null, null, 0.98);
+  assert.equal(P2.now.length, 2); assert.ok(Math.abs(P2.t21 - 1.08 * 0.98 / 1.05) < 1e-9);
+  assert.match(targetCard([1.08, 1.05], null, steps, ts, 0.98), /21–11 a 11–1 m \(Freelap\)/);
   assert.match(targetCard(null, marks, steps, ts, 0.98), /časy z Freelapu/);
 });
 
@@ -166,7 +169,7 @@ test('run-up screen: head, lane, target, tiles, sides, every step in pairs, fold
     view.open('rb5155');
     const before = root.innerHTML;
     assert.match(before, /class="v2 v2-rozbeh"/); assert.match(before, /1,05<small>s<\/small>/); assert.match(before, /Cieľ z tohto rozbehu/);
-    assert.match(before, /Každý krok/); assert.match(before, /class="gt rb-pairs"/); assert.match(before, /Ľavá a pravá/); assert.match(before, /data-fold="rb-target"/);
+    assert.match(before, /Každý krok/); assert.match(before, /class="gt rb-steps"/); assert.match(before, /Ľavá a pravá/); assert.match(before, /data-fold="rb-target"/);
     assert.match(before, /≈2,/);   // before the re-read: the stretch speed x step time, marked
     for (let i = 0; i < 50 && !JSON.parse(mem.get('jump.rozbeh'))[0].runupSig; i++) await new Promise(r => setTimeout(r, 20));
     const rec = JSON.parse(mem.get('jump.rozbeh'))[0];

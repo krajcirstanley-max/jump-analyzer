@@ -15,10 +15,11 @@ import { cleanLegs } from './freelap/frame.js';
 import { legsFormHtml, parseLegs, fieldVals } from './freelap-view.js';
 import { sprintTimeline, hudOverlay } from './hud.js';
 import { burnAndSave } from './burn.js';
+import { scrubAttr } from './scrub.js';
 import { sprintAdvice, runSummary, flyWhatIf, accelWhatIf, whatIfText, sidesNote, upTo } from './analysis/sprint-advice.js';
 import { analyzeInCloud, cloudReady, CloudError, warmCloud } from './cloud.js';
 import { analyzeSprint, pairRun, modeOfRun, isFlyRun, runMetres, cleanSteps, guessKind, SPRINT_ALGO } from './analysis/sprint.js';
-import { stepChartV2Html, stepRows, pairSteps } from './step-curve.js';
+import { stepChartV2Html, stepRows } from './step-curve.js';
 import { accelStallHtml, bandsHtml } from './analysis/accel-stall.js';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -150,15 +151,22 @@ function laneSvg(a, hi) {
     for (const p of pts) { const cx = px(p.x); if (cx < 7 || cx > W - 7) continue; g += p.foot === 'l' ? `<rect x="${(cx - 5).toFixed(1)}" y="${yy('l') - 3}" width="10" height="6" rx="3" fill="#fff" stroke="#0b0b0c" stroke-width="1.4"/>` : `<rect x="${(cx - 5).toFixed(1)}" y="${yy('r') - 3}" width="10" height="6" rx="3" fill="#0b0b0c"/>`; }
     o += `<g clip-path="url(#lane-c)">${g}</g>`;
   }
-  return { svg: `<svg viewBox="0 0 ${W} ${y0 + h + 22}" role="img" aria-label="Úseky po 10 m s časmi a krokmi">${o}</svg>`, prints, tint, labels: prints && P.some(p => p.len != null) };
+  // a finger over the lane: each footprint's step, else each 10 m (scrub.js)
+  const tenLine = d => { const i = Math.floor(d / 10), l = L[i]; return l ? `${from + i * 10}–${from + i * 10 + 10} m: ${n2(l.time)} s · ${n1(l.speed)} m/s` : null; };
+  const scrub = scrubAttr(prints
+    ? P.filter(p => px(p.x) >= 7 && px(p.x) <= W - 7).map(p => ({ x: px(p.x), ys: [p.foot === 'l' ? y0 + 60 : y0 + 88], lines: [`krok ${P.indexOf(p) + 1} · ${p.foot === 'l' ? 'ľavá' : 'pravá'}`,
+      ...(p.len != null ? [`krok ${n2(p.len)} m`] : []), tenLine((p.x + p.end) / 2)].filter(Boolean) }))
+    : L.map((l, i) => ({ x: (i * 10 + 5) * m, lines: [`${from + i * 10}–${from + i * 10 + 10} m`, `${n2(l.time)} s`, `${n1(l.speed)} m/s`, ...(l.stepLength != null ? [`krok ${n2(l.stepLength)} m`] : [])] })));
+  return { svg: `<svg viewBox="0 0 ${W} ${y0 + h + 22}" role="img" aria-label="Úseky po 10 m s časmi a krokmi"${scrub}>${o}</svg>`, prints, tint, labels: prints && P.some(p => p.len != null) };
 }
 
 // the mockup's sparkline: the values in running order, the last one a blue dot
-function spark(v) {
+function spark(v, unit = '', dp = 2) {
   v = v.filter(Number.isFinite);
   if (v.length < 3) return '';
   const lo = Math.min(...v), hi = Math.max(...v), X = i => 4 + (i * 142) / (v.length - 1), Y = q => 29 - ((q - lo) / (hi - lo || 1)) * 24;
-  return `<svg viewBox="0 0 150 34" aria-hidden="true"><polyline fill="none" stroke="#0b0b0c" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" points="${v.map((q, i) => `${X(i).toFixed(1)},${Y(q).toFixed(1)}`).join(' ')}"/><circle cx="${X(v.length - 1).toFixed(1)}" cy="${Y(v.at(-1)).toFixed(1)}" r="3" fill="#2b59ff"/></svg>`;
+  const scrub = scrubAttr(v.map((q, i) => ({ x: X(i), ys: [Y(q)], lines: [`krok ${i + 1}`, `${q.toFixed(dp).replace('.', ',')} ${unit}`] })));
+  return `<svg viewBox="0 0 150 34" aria-hidden="true"${scrub}><polyline fill="none" stroke="#0b0b0c" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" points="${v.map((q, i) => `${X(i).toFixed(1)},${Y(q).toFixed(1)}`).join(' ')}"/><circle cx="${X(v.length - 1).toFixed(1)}" cy="${Y(v.at(-1)).toFixed(1)}" r="3" fill="#2b59ff"/></svg>`;
 }
 
 // The blue card (sprint-advice.js flyWhatIf / accelWhatIf): the 10 m and the run, each as what it could
@@ -195,25 +203,25 @@ function sidesHtml(a, say) {
     </div>${say ? `<p class="say">${nb(esc(say))}</p>` : ''}`;
 }
 
-// Every step, in pairs as they were run: the step from one foot, then from the other, each a bold number
-// and two grey ones (the table rule, RULES 2026-12-03). cols: [[heading, step => text], …], the first bold.
+// Every step in running order, one row each (Stanley 2026-12-04: "skôr každý krok ako páry krokov"):
+// its number, the foot, a bold number and grey ones (the table rule, RULES 2026-12-03).
+// cols: [[heading, step => text], …], the first bold.
 function pairTable(a, cols, { groups = true } = {}) {
   const steps = (a.steps ?? []).map((s, i) => ({ ...s, i }));
   if (!steps.length) return '';
-  const { first, rows } = pairSteps(steps), name = { r: 'Z pravej', l: 'Z ľavej' }, other = first === 'r' ? 'l' : 'r';
+  const name = { r: 'pravá', l: 'ľavá' };
   // a tap on a step's cells shows that touchdown in the video (data-sp-seek: its frame in the clip)
   const sk = s => (Number.isFinite(s?.frames?.[0]) ? ` data-sp-seek="${s.frames[0]}"` : '');
-  const cells = s => cols.map(([, f], k) => `<td${k ? '' : ' class="k"'}${sk(s)}>${s ? f(s) : '–'}</td>`).join('');
-  let at = null, out = `<tr><th></th><th class="g" colspan="${cols.length}">${name[first]}</th><th class="gap"></th><th class="g" colspan="${cols.length}">${name[other]}</th></tr>
-    <tr><th>pár</th>${cols.map(c => `<th>${c[0]}</th>`).join('')}<th class="gap"></th>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr>`;
-  rows.forEach((r, k) => {
-    const s = r.a ?? r.b, here = s.pre ? 'pre' : s.leg ?? null;
+  const cells = s => cols.map(([, f], k) => `<td${k ? '' : ' class="k"'}${sk(s)}>${f(s)}</td>`).join('');
+  let at = null, out = `<tr><th>krok</th><th>noha</th>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr>`;
+  steps.forEach((s, k) => {
+    const here = s.pre ? 'pre' : s.leg ?? null;
     if (groups && here !== at && here != null) {
       const L = here === 'pre' ? null : a.legStats?.[here];
-      out += `<tr class="grp"><td colspan="${2 * cols.length + 2}">${here === 'pre' ? 'Pred Freelapom<small>bez dĺžky kroku</small>' : `${legName(a, here)}${L ? `<small>${n2(L.time)} s · ${n1(L.speed)} m/s</small>` : ''}`}</td></tr>`;
+      out += `<tr class="grp"><td colspan="${cols.length + 2}">${here === 'pre' ? 'Pred Freelapom<small>bez dĺžky kroku</small>' : `${legName(a, here)}${L ? `<small>${n2(L.time)} s · ${n1(L.speed)} m/s</small>` : ''}`}</td></tr>`;
     }
     at = here;
-    out += `<tr><td>${k + 1}</td>${cells(r.a)}<td class="gap"></td>${cells(r.b)}</tr>`;
+    out += `<tr><td>${k + 1}</td><td>${name[s.foot] ?? '–'}</td>${cells(s)}</tr>`;
   });
   return `<table class="gt">${out}</table>`;
 }
@@ -280,7 +288,7 @@ export function resultHtml(rec, a, run, runs, athletes, { vals = null, others = 
   let tiles = '';
   if (steps.length) {
     const lens = steps.filter(s => !s.pre && s.length != null).map(s => s.length), times = steps.filter(s => !s.pre && s.step).map(s => s.step);
-    const tile = (label, v, unit, sub, sp) => `<div class="t"><i>${label}</i><b>${v}<small>${unit}</small></b>${sub ? `<em>${sub}</em>` : ''}${spark(sp)}</div>`;
+    const tile = (label, v, unit, sub, sp) => `<div class="t"><i>${label}</i><b>${v}<small>${unit}</small></b>${sub ? `<em>${sub}</em>` : ''}${spark(sp, unit, unit === 's' ? 3 : 2)}</div>`;
     const t4 = v => [avg(v.slice(0, 4)), avg(v.slice(-4))];
     const second = lens.length >= 2
       ? (fly ? tile('Krok', n2(avg(lens)), 'm', '', lens) : tile('Krok', n2(t4(lens)[1]), 'm', `z ${n2(t4(lens)[0])} na štarte`, lens))
@@ -312,7 +320,7 @@ export function resultHtml(rec, a, run, runs, athletes, { vals = null, others = 
   const inote = nSteps ? `<details class="inote"><summary>Presnosť: ${acc}. Ťukni pre viac.</summary><div>
       ${zoneNote ? `<p>${zoneNote}</p>` : ''}${outside ? `<p>${outside}</p>` : ''}
       <p>${a.kind === 'accel' && a.fit ? 'Dĺžky krokov 1–4 ±0,15 m, od 5. ±0,05 m. ' : ''}Zem a let ±10 ms. Frekvencia a dĺžka jedného kroku ±5 %, za desiatku presnejšie.${few ? ' Z mála krokov je frekvencia a dĺžka ±4 %.' : ''}</p>
-      <p>${metres ? 'Dĺžka kroku je rýchlosť desiatky z Freelapu krát čas kroku z videa. ' : ''}Zem a let sú z videa, jedna snímka je 8 ms. V grafe je bod jeden pár krokov.</p>
+      <p>${metres ? 'Dĺžka kroku je rýchlosť desiatky z Freelapu krát čas kroku z videa. ' : ''}Zem a let sú z videa, jedna snímka je 8 ms. V grafe je bod každý krok.</p>
       ${w?.state === 'target' && fly ? '<p>Modrá karta: desiatka je 10 m delené najdlhším krokom krát najrýchlejšou frekvenciou, aké máš zmerané v desiatkach rovnakého behu. Je to odhad z tvojich čísel, nie zmeraný čas.</p>' : w?.state === 'target' ? '<p>Modrá karta: jedna desiatka za tvoj najlepší čas z Freelapu, ostatné ako v tomto behu.</p>' : ''}
     </div></details>` : '';
   // ----- fold rows: what is secondary -----
