@@ -317,7 +317,11 @@ export function keyFrames(track, contacts, fps, sex = 'male', opts = {}) {
   // at the board, IMG_5155 and 5158) the pose's noise alone rose 0.76-0.86 torso after a step.
   const big = Math.max(...contacts.map(c => torso(c.td)).filter(Number.isFinite));
   const nearSize = c => !o.runup || !(big > 0) || torso(c.td) >= 0.7 * big;
-  let ti = o.events ? contacts.findIndex(c => c.forced === 'TO') : contacts.findIndex((c, k) => nearSize(c) && (rise(c, k) >= o.jumpRise || longFlight(k)));
+  // A jump with no named take-off: the board is near full size (2026-12-04, Stanley 13:53: a step at
+  // 786-792, far up the runway at a third of the board's size, rose like a jump in the pose's noise; the
+  // board was 929-947). Not by the foot: a profile naming the other leg leaves the picture's reading.
+  const jumpOk = c => o.runup || !(big > 0) || torso(c.td) >= 0.6 * big;
+  let ti = o.events ? contacts.findIndex(c => c.forced === 'TO') : contacts.findIndex((c, k) => nearSize(c) && jumpOk(c) && (rise(c, k) >= o.jumpRise || longFlight(k)));
   if (ti < 0) return { error: 'No takeoff found: the body never rises like a jump.', contacts };
   // A run-up ending in a pop-up into the sand: the board, then a step too long (the flight), then one
   // too short (the landing and the first run-out step), and the rise rule fires on the sand step after

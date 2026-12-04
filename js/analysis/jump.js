@@ -388,6 +388,22 @@ export function checkNamedTakeoff(track, e, takeoffFoot, sex = 'male') {
   return null;
 }
 
+// A take-off named on a run-up step (2026-12-04, Miška 14:08, 5,70 m: named 891-904, two steps before
+// the board at 948-962): the pose sees her run on, the other foot down 0.16 s after the named toe-off and
+// the same foot 0.37 s after it. After a real take-off the next contacts are the hitch-kick's free leg in
+// the air (14:19: 0.09 s) and then the sand, 0.45 s or more later (14:19: 0.56 s); after a run-through's
+// pop-up the first sand step is 0.3 s or more away.
+export function runStepTakeoff(contacts, e, fps) {
+  // a sand frame named after it holds the take-off: a run-through's pop-up can be 0.22 s long, its sand
+  // step down at 0.13 s (IMG_1083)
+  if (!e || !Number.isInteger(e.TO) || !(fps > 0) || Number.isInteger(e.landing)) return false;
+  const named = contacts.find(c => Math.abs(c.to - e.TO) <= 3 && Math.abs(c.td - e.TD) <= 4);
+  if (!named) return false;
+  const after = contacts.filter(c => c.td > e.TO);
+  const other = after.find(c => c.foot !== named.foot), same = after.find(c => c.foot === named.foot);
+  return !!other && !!same && other.td < same.td && (other.td - e.TO) / fps <= 0.22 && (same.td - e.TO) / fps <= 0.45 && (other.to - other.td) / fps >= 0.06;
+}
+
 // A board toe-off named while the foot is already in the air (2026-12-04, Stanley 14:50, 6,70 m: TO
 // named 1121, on zoomed frames the toe is on the board through 1116 and clearly up from 1117). The
 // pose swapped his legs for 1110-1114 in the middle of that contact, so the lower foot of the two is
@@ -429,6 +445,13 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   const sand = result.locate?.seen?.sand;
   if (named0?.kind === 'runthrough' && named0.landing == null && Number.isInteger(sand) && (sand - named0.TO) / fps >= 0.1 && (sand - named0.TO) / fps <= 1.3) named0 = { ...named0, landing: sand };
   named0 = checkNamedTakeoff(smooth, named0, takeoffFoot, sex);
+  const detected = detectContacts(clean, result.first, result.last, fps);
+  if (!trustTakeoff && runStepTakeoff(detected, named0, fps)) named0 = null;
+  // names dropped: nothing of theirs stays, the kind ("výbeh") and the sand frame went with that wrong
+  // take-off (2026-12-04, Miška 14:19, 5,85 m: named on a run-up step 1.2 s early and called a
+  // run-through, the board 684-699 found by the pose and the jump shown as a "výbeh" with no landing)
+  const droppedKind = !trustTakeoff && result.events && !named0 ? result.events.kind ?? null : null;
+  if (!trustTakeoff && result.events && !named0) result = { ...result, events: null };
   // Edges Claude read itself (no pose contact there) first get both ends from the raw foot.
   // Those keep their new frames; refineTouchdowns' narrower search would nudge them again.
   const claudeFixed = named0 ? refineClaudeEdges(result, named0, result.locate?.edges, { height }) : null;
@@ -440,10 +463,14 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   // touchdown stands there.
   if (refined && result.ground?.lineM != null && Number.isInteger(claudeFixed.events.TD)) refined.events.TD = claudeFixed.events.TD;
   const named = refined ? lateToeOff(clean, refined.events) : null;
-  const detected = detectContacts(clean, result.first, result.last, fps);
   let contacts = withEvents(clean, detected, named, fps, takeoffFoot);
-  let ev = keyFrames(clean, contacts, fps, sex, { events: named, height, runup: trustTakeoff });
+  let ev = keyFrames(clean, contacts, fps, sex, { events: named, height, runup: trustTakeoff, takeoffFoot });
   if (ev.error) return { ...ev, error: 'V zázname sa nenašiel odraz.' };
+  // A run-through whose named take-off was wrong: the pose alone finds no pop-up (it barely rises) and
+  // its first rise is a step in the sand (2026-12-04, Stanley 13:53: board 929-947 by eye, the pose's
+  // pick 1075-1090 in the run-out, score 37). With no landing after it there is nothing to stand on:
+  // no numbers rather than wrong ones. A real jump found this way has its flight (14:19: landing 775).
+  if (droppedKind === 'runthrough' && ev.landing == null) return { error: 'V zázname sa nenašiel odraz.', contacts };
   // The track jumping to someone else in the air (2026-12-01, Stanley: "let 0,63 je podcenený, to nie je
   // absolútne"; 30 Nov 18:15: as he came down into the sand the box went from him, 174 px wide, to a
   // coach standing behind, 78 px, at frame 889, and the coach's feet on the floor gave a landing at 891

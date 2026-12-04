@@ -29,7 +29,9 @@ const stepsOk = (sc, truth) => sc && (sc.seen ? sc.count === truth : Array.isArr
 export function checkJump(c) {
   const a = ATH[c.who], r = load(c.pose);
   const j = analyzeJump(r, a.sex, r.ts, { height: a.height, takeoffFoot: 'r', sideLam: a.sideLam, split: c.legs?.at(-1) ?? null, legs: legsOf(c.legs) });
-  const out = { found: !j.error ? null : `no jump: ${j.error}` };
+  // noneOk: a clip the pose can't read (a run-through whose pop-up it doesn't see): no numbers is right,
+  // numbers must still hold (hand.to)
+  const out = { found: !j.error || c.noneOk ? null : `no jump: ${j.error}` };
   if (j.error) return out;
   out.steps = stepsOk(j.stepCount, c.steps) ? null : `steps ${j.stepCount?.count} seen ${j.stepCount?.seen} range ${JSON.stringify(j.stepCount?.range)} (truth ${c.steps})`;
   const est = (j.metrics ?? []).find(m => m.key === 'estDistance'), v = est && est.status !== 'hidden' && Number.isFinite(est.value) ? est.value : null;
