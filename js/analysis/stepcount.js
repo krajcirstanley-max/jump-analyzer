@@ -124,6 +124,10 @@ export function countSteps(track, { td, foot, fps, first = 0 }, o = STEP) {
       // A slow or quick contact on the take-off foot right before the first step is the landing on
       // the mark (walking in, a skip).
       else if (p.foot === foot && q.foot !== foot) k--;
+      // the other foot down too soon before the first step is a contact broken up by someone passing
+      // in front or missing frames, not a mark: the start is not seen (2026-12-04, Miška's run-up 12:42:
+      // a man walked past the phone, her left contact came out as 0.12 s, and "2 steps, start seen" showed)
+      else if (step < o.minStep && p.foot !== foot) why = 'hole';
       break;
     }
     k--;

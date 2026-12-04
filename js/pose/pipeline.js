@@ -4,7 +4,7 @@
 //
 // frames: { N, W, H, fps, get(i) -> rgba, sequential(from, to, step) -> async iterable of { i, rgba } }
 // engine: PoseEngine with 'detector', fast and accurate models loaded.
-import { linkTracks, pickAthlete, rejoinTracks, personBox, predictBox, searchRoi, bestMatch, interpolateBoxes, boxFromKeypoints, boxH, iou, boxColors, COLOR_WEIGHT } from './tracker.js';
+import { linkTracks, chainTracks, pickAthlete, pickSummary, rejoinTracks, personBox, predictBox, searchRoi, bestMatch, interpolateBoxes, boxFromKeypoints, boxH, iou, boxColors, COLOR_WEIGHT } from './tracker.js';
 import { meanScore } from './engine.js';
 import { MODELS, boxToCenterScale, poseInput } from './models.js';
 import { cleanTrack } from './clean.js';
@@ -36,7 +36,11 @@ export async function runPipeline(frames, engine, opts = {}) {
     samples.push({ frame: i, boxes: o.dropWide ? boxes.filter(b => personBox(b, W, H)) : boxes });
     progress('Finding the jumper', i, N);
   }
-  const tracks = linkTracks(samples, 1.2, 3, { color: colorW });
+  const linked = linkTracks(samples, 1.2, 3, { color: colorW });
+  // opts.chainS: pieces of one person's track within that many seconds are joined before the pick
+  // (chainTracks); jumps and run-ups ask for it
+  const tracks = o.chainS ? chainTracks(linked, o.chainS * (frames.fps || 30)) : linked;
+  const picks = pickSummary(tracks, W, H, { fps: frames.fps });
   const athlete = pickAthlete(tracks, W, H, { fps: frames.fps });
   if (!athlete) return { error: 'No person found in this clip.' };
   // opts.dropWide: leave out the detections no athlete makes (personBox); jumps and run-ups ask for it.
@@ -177,7 +181,7 @@ export async function runPipeline(frames, engine, opts = {}) {
       posed: posedN, coarse: o.coarse > 1 ? o.coarse : 1, filled: filled.length, posedAt: i => posed[i] === 1,
       stats: {
         redetects, heavyFrames: heavyCount, posed: posedN, spent: { ...spent }, seconds: (performance.now() - t0) / 1000, ms: engine.ms,
-        swappedLegs: swapped.legs.size, swappedArms: swapped.arms.size, spikes: flagged.size,
+        swappedLegs: swapped.legs.size, swappedArms: swapped.arms.size, spikes: flagged.size, picks, samples: samples.length, sampleStep: o.sampleStep, chainS: o.chainS ?? null, tracks: [linked.length, tracks.length],
       },
       // every frame of these stretches through the models, and the track built again
       densify: async ranges => {

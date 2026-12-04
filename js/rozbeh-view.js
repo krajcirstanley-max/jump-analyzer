@@ -23,7 +23,7 @@ const rbSteps = rec => analysisSteps({ hasClip: rec.hasClip, stage: rec.stage, e
 
 const KEY = 'jump.rozbeh';
 // Bumped when the reading changes: saved run-ups are read again from their stored answer on start.
-const RB_ALGO = 13;   // 13 (2026-12-04): board estimated from the 10.2-5.2 m cone times when the feet are lost, late sprint-pass touchdowns ignored; 12: 12 (2026-12-04): cones without a runway, the pop-up board rule, a flight flagged as a jump; 11: 10 (2026-11-22): overlay timing and cone places; 9 (2026-11-21): sprint-pass step edges, cone passings at the hips; 8: cone marks read in the picture, the run-through take-off rule; 7: 5 m splits from the cones, steps back 3.4 s; 6: run-up toe-offs at the toe peak
+const RB_ALGO = 14;   // 14 (2026-12-04): a contact broken up by someone passing in front no longer reads as the mark; 13 (2026-12-04): board estimated from the 10.2-5.2 m cone times when the feet are lost, late sprint-pass touchdowns ignored; 12: 12 (2026-12-04): cones without a runway, the pop-up board rule, a flight flagged as a jump; 11: 10 (2026-11-22): overlay timing and cone places; 9 (2026-11-21): sprint-pass step edges, cone passings at the hips; 8: cone marks read in the picture, the run-through take-off rule; 7: 5 m splits from the cones, steps back 3.4 s; 6: run-up toe-offs at the toe peak
 export const RUNUP_STEPS = 18;   // Stanley 2026-11-19: "rozbehy sú vždy 18 krokov"
 const MAX = 120;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

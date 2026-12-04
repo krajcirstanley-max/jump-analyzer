@@ -147,16 +147,51 @@ export function hallSpeed(track, cam, fps) {
 // short tracks). Measured on those 13 clips: the wrongly picked bystanders moved 0.35-1.05 body
 // heights/s (80th percentile), the runners 1.2-5.2. Below 0.6 the score drops to a tenth; from
 // 1.6 up it is unchanged.
-export function pickAthlete(tracks, W, H, { fps = null } = {}) {
+export function scoreTracks(tracks, W, H, { fps = null } = {}) {
   const cam = fps > 0 ? cameraShifts(tracks) : null;
+  return tracks.map(t => {
+    const base = athleteScore(t, W, H), v = cam ? hallSpeed(t, cam, fps) : null;
+    return { t, base, v, s: v != null ? base * Math.min(1, Math.max(0.1, v - 0.6)) : base };
+  });
+}
+export function pickAthlete(tracks, W, H, opts = {}) {
   let best = null, bestScore = -1;
-  for (const t of tracks) {
-    let s = athleteScore(t, W, H);
-    const v = cam ? hallSpeed(t, cam, fps) : null;
-    if (v != null) s *= Math.min(1, Math.max(0.1, v - 0.6));
-    if (s > bestScore) { bestScore = s; best = t; }
-  }
+  for (const { t, s } of scoreTracks(tracks, W, H, opts)) if (s > bestScore) { bestScore = s; best = t; }
   return best;
+}
+// Pieces of one person's track joined before the pick (2026-12-04, Miška's run-up 12:42: a man with a
+// vacuum hose walked close past the phone, big for 1.2 s, while the phone followed her small and in two
+// pieces, 752-1088 and 1112-1472, split where he passed in front of her. Each piece alone scored under
+// him and he was posed instead of her; joined, she wins). A piece joins when it starts within maxGap
+// frames after another ended, within 0.6 body heights to the side, under 2.5 times bigger or smaller (as rejoinTracks: a box
+// clipped by the person passing in front is small at the join).
+export function chainTracks(tracks, maxGap) {
+  const sorted = [...tracks].sort((a, b) => a.points[0].frame - b.points[0].frame), used = new Set(), out = [];
+  for (const t of sorted) {
+    if (used.has(t)) continue;
+    used.add(t);
+    const pts = [...t.points];
+    for (;;) {
+      const end = pts[pts.length - 1];
+      const next = sorted.find(u => !used.has(u) && u.points[0].frame > end.frame && u.points[0].frame - end.frame <= maxGap
+        && Math.abs(cx(u.points[0].box) - cx(end.box)) < 0.6 * Math.max(boxH(end.box), boxH(u.points[0].box))
+        && Math.abs(Math.log(boxH(u.points[0].box) / boxH(end.box))) < Math.log(2.5));
+      if (!next) break;
+      used.add(next);
+      pts.push(...next.points);
+    }
+    out.push(pts.length === t.points.length ? t : { ...t, points: pts });
+  }
+  return out;
+}
+
+// What the pick saw, for the server's stats: the best few tracks with their span and size.
+export function pickSummary(tracks, W, H, opts = {}, n = 6) {
+  const med = v => { const a = [...v].sort((x, y) => x - y); return a[a.length >> 1]; };
+  return scoreTracks(tracks, W, H, opts).sort((a, b) => b.s - a.s).slice(0, n).map(({ t, base, v, s }) => ({
+    from: t.points[0].frame, to: t.points.at(-1).frame, n: t.points.length, h: +(med(t.points.map(p => boxH(p.box))) / H).toFixed(3), h0: +(boxH(t.points[0].box) / H).toFixed(3), h1: +(boxH(t.points.at(-1).box) / H).toFixed(3),
+    x0: Math.round(cx(t.points[0].box)), x1: Math.round(cx(t.points.at(-1).box)), y: Math.round(med(t.points.map(p => p.box[3]))),
+    base: +base.toFixed(2), v: v == null ? null : +v.toFixed(2), s: +s.toFixed(2) }));
 }
 
 // Joins to the athlete's track the tracks that pick up where it was lost, within maxGap frames

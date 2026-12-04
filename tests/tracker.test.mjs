@@ -111,3 +111,17 @@ test('a full hall: picks the small runner over a big child standing still, with 
   const a = pickAthlete(tracks(), W, H, { fps: 120 });
   assert.notEqual(a.points[0].box[1], 700, 'the runner, not the child');
 });
+
+// 4 Dec 2026, Miška's run-up 12:42: her two pieces join and outscore a big passer-by.
+test('chainTracks joins the pieces of a small runner split by a passer-by', async () => {
+  const { chainTracks, pickAthlete } = await import('../js/pose/tracker.js');
+  const W = 1080, H = 1920, box = (x, h, y = 1100) => [x - h * 0.2, y - h, x + h * 0.2, y, 0.9];
+  const run = (a, b, h0, h1) => ({ points: Array.from({ length: (b - a) / 8 + 1 }, (_, i) => ({ frame: a + 8 * i, box: box(600, H * (h0 + (h1 - h0) * i / ((b - a) / 8))) })) });
+  const man = { points: Array.from({ length: 19 }, (_, i) => ({ frame: 1024 + 8 * i, box: box(1050 - 55 * i, 0.214 * H, 1404) })) };
+  const tracks = [run(752, 1088, 0.04, 0.06), man, run(1112, 1472, 0.062, 0.09)];
+  assert.equal(pickAthlete(tracks, W, H), man);   // the pieces alone lose
+  const chained = chainTracks(tracks, 60);
+  assert.equal(chained.length, 2);
+  const pick = pickAthlete(chained, W, H);
+  assert.equal(pick.points[0].frame, 752); assert.equal(pick.points.at(-1).frame, 1472);
+});

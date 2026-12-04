@@ -207,7 +207,8 @@ test('the result is out before the coaching call starts, and a locate or coachin
   const engine = {
     ms: {},
     async detect(rgba, W, H, roi) { if (roi) return []; const b = boxes.get(s); s += 8; return b ? [b] : []; },
-    async pose(rgba, W, H, box, key) { return toF(key === 'rtmpose-m' ? fx.fast[fastAt[f++]] : fx.accurate[accAt[a++]]); },
+    // past the saved frames (the pick now joins the pieces of the athlete's track, chainTracks): an empty pose
+    async pose(rgba, W, H, box, key) { const v = key === 'rtmpose-m' ? fx.fast[fastAt[f++]] : fx.accurate[accAt[a++]]; return v ? toF(v) : new Float32Array(fx.fast[fastAt[0]].length).fill(NaN); },
   };
   const order = [];
   // The same client first names the key frames (locate), then writes the coaching.

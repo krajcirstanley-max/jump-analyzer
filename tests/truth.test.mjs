@@ -18,7 +18,6 @@ const TAPE_TOL = 0.25;   // m: a shown distance further than this from the tape 
 
 // "<pose file> <check>" still failing on the date the set was made
 export const KNOWN = new Set([
-  'rb1796384681679541 found',   // Miška 12:42: the board isn't found in the run-up (the screen says so)
 ]);
 
 const legsOf = l => (l?.length === 2 ? [{ from: 21, to: 11, s: l[0] }, { from: 11, to: 1, s: l[1] }] : null);
