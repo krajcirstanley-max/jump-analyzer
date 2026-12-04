@@ -37,7 +37,7 @@ import { burnAndSave } from './burn.js';
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.53.3';
+const APP_VERSION = '0.53.4';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -399,6 +399,7 @@ async function swapAthlete() {
   // The numbers again with the other athlete's sex; the coaching from the server named the wrong
   // person, so the template stands in.
   cloudCoach = null; awaitingCoach = false;
+  await refreshRunOwner();
   if (!showJump()) return;
   await saved;
   const newId = resultId;
@@ -570,6 +571,7 @@ async function runAnalysis(file, run, forceLocal) {
   const who = ATHLETES[resultAthlete];
   showProgress('Posielam video', 0);
   staleClip = null;
+  refreshRunOwner();   // the screen pairs the Freelap run as soon as the numbers come
   // The clip goes on the phone first: if the app is closed after the upload, the job can
   // be picked up again and still has its replay.
   // A newer clip can take the screen during the awaits below; this one then finishes in the
@@ -1184,6 +1186,7 @@ async function openAttempt(id) {
   jump.runup = rec.runup ?? null;
   jump.measured = rec.measured ?? null;
   jump.split = rec.split ?? null;
+  jump.runKey = rec.runKey ?? jump.runKey ?? null;   // the run the time came from (saved on the record, not always in its jump)
   jump.tapeFrom = rec.tapeFrom ?? null;
   jump.edges = cleanEdges(rec.edges);
   awaitingCoach = !!rec.coachPending;
@@ -1300,9 +1303,16 @@ function jumpRun(clip, who = null, tTake = null, self = null) {
 }
 // Runs the app's own camera heard, by the clip's file name: those need no time window.
 const filmedRuns = new Map();
-// Which jump each Freelap run went to (runKey -> attempt id), from the history at start.
+// Which jump each Freelap run went to (runKey -> attempt id), read again from the stored jumps before
+// every pairing. Read once at the app's start it went stale: an attempt deleted, merged into another
+// record of the same clip or moved to the other athlete kept "its" run, and the run then never paired
+// again (4 Dec 2026: Stanley's jump of 30 Nov 18:38 re-sent twice came back with 1-11 m 1,00 s "z videa"
+// while Freelap had 1,13 s at its take-off; reproduced with an owner record deleted after the start).
 const runOwner = new Map();
-hist.listAttempts().then(l => { for (const r of l) if (r.runKey) runOwner.set(r.runKey, r.id); }).catch(() => {});
+function refreshRunOwner() {
+  return hist.listAttempts().then(l => { runOwner.clear(); for (const r of l) if (r.runKey) runOwner.set(r.runKey, r.id); }).catch(() => {});
+}
+refreshRunOwner();
 const runSplit = run => { const s = splitsOf(run?.legs)?.s1_11; return s > 0.8 && s < 2.5 ? +s.toFixed(3) : null; };
 // The paired run's two timed stretches before the board, for the run-up's step lengths (jump.js legs):
 // 21 -> 11 m and 11 -> 1 m, each in its own time. null with one stretch (the 1-11 m time alone does it).
@@ -1892,13 +1902,14 @@ async function saveNumbers(ctx, result, jobId) {
   // the server's reading, else the chip heard while filming, else the guess (who-check.js)
   const a = pickAthlete({ serverWho: result?.who?.id ?? null, runWho: chipOwner(filmedRuns.get(ctx.clip?.file?.name), CHIPS, athleteIds), guess: ctx.athlete, ids: athleteIds }), who = ATHLETES[a];
   let j = result && !result.error ? analyzeJump(result, who.sex, result.ts ?? null, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb, sideLam: who.sideLam ?? null }) : { error: 'no result' };
+  await refreshRunOwner();
   const fl = jumpRun(ctx.clip, a, takeoffTime(j, result, result?.ts), hist.attemptId(a, ctx.clip.file)), split = runSplit(fl);
   if (split) runOwner.set(fl.key, hist.attemptId(a, ctx.clip.file));
   if (split) j = analyzeJump(result, who.sex, result.ts ?? null, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb, split, legs: runLegs(fl), sideLam: who.sideLam ?? null });
   // the row says whose it is by the reading too, and a retry goes under that name
   if (j.error) { bgSet(ctx.id, { athlete: a, stage: 'skok sa nenašiel · ťukni a skús znova', error: true }); return null; }
   j.coach = null;
-  if (split) j.split = split;   // Freelap's time stands like a typed one
+  if (split) { j.split = split; j.runKey = fl.key; }   // Freelap's time stands like a typed one, with its run
   scoreJump(j, a, hist.attemptId(a, ctx.clip.file));
   const rec = hist.attemptRecord(j, { athlete: a, ...ctx.clip });
   rec.algo = JUMP_ALGO;

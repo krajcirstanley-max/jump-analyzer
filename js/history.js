@@ -142,6 +142,9 @@ async function mergeSameClip(rec) {
   for (const o of others) uploads += o.uploads ?? 1;
   const keep = [prev, ...others].filter(Boolean).sort((a, b) => String(b.analysedAt).localeCompare(String(a.analysedAt)));
   for (const k of ['runup', 'measured', 'tapeFrom', 'feel', 'split']) if (rec[k] == null) { const o = keep.find(r => r[k] != null); if (o) rec[k] = o[k]; }
+  // A Freelap time carried over keeps the run it came from, so the screen can still check that the run
+  // ends at this reading's take-off (4 Dec 2026: the time came over without its run and stood as typed).
+  if (rec.runKey == null && rec.split != null) { const o = keep.find(r => r.runKey && r.split === rec.split); if (o) { rec.runKey = o.runKey; if (rec.jump) rec.jump.runKey = o.runKey; } }
   if (uploads > 1) rec.uploads = uploads;
   for (const o of others) await deleteAttempt(o.id);
 }
