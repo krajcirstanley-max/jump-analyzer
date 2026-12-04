@@ -611,11 +611,14 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
 
   // The run's record exists from the start (pending), with its clip, so the video plays at once.
   const patch = (id, f) => { const l = load(), x = l.find(r => r.id === id); if (x) { f(x); store(l); } return x; };
-  async function upload(file, filmed = null, retryId = null, onServer = null, fresh = false, quiet = false) {
+  // silent: a re-send the app started by itself (SERVER_REV): only its own row says how it goes, no line
+  // on the training screen (4 Dec 2026: a failed sprint of 18 Nov put its error over the Skok tab)
+  async function upload(file, filmed = null, retryId = null, onServer = null, fresh = false, quiet = false, silent = false) {
+    const tell = silent ? () => {} : say;
     if (busy > 0 && !filmed && !retryId) return;
     if (retryId && inFlight.has(retryId)) return;
-    if (!cloudReady()) { say('Najprv ulož prístupový kľúč v nastaveniach.'); draw(); return; }
-    busy++; say(filmed ? 'Rozoberám natočený šprint…' : 'Nahrávam video…');
+    if (!cloudReady()) { tell('Najprv ulož prístupový kľúč v nastaveniach.'); draw(); return; }
+    busy++; tell(filmed ? 'Rozoberám natočený šprint…' : 'Nahrávam video…');
     let pid = retryId;
     // the same clip uploaded again: its record, not a second one (dedupe.js, 2026-12-01)
     if (!pid) {
@@ -662,7 +665,7 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
         onProgress: p => {
           const t = `${p.stage}${p.total > 1 ? ` ${Math.round((100 * p.done) / p.total)} %` : ''}…`;
           if (t === lastStage) return;
-          lastStage = t; onProgress(t);
+          lastStage = t; if (!silent) onProgress(t);
           const now = Date.now();
           const x = now - lastSave > 1000 ? (lastSave = now, patch(pid, r => { r.stage = t; })) : Object.assign(load().find(r => r.id === pid) ?? {}, { stage: t });
           // only the steps are redrawn: a full draw() would rebuild the <video> and restart it
@@ -692,12 +695,12 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
       const off = (filmed?.freelap === false || x0?.filmed?.freelap === false || old?.noFreelap) && !String(old?.runKey ?? '').startsWith('hand:');
       // the pending record becomes the analysis; its clip is already stored under the same id
       const rec = patch(pid, x => Object.assign(x, { at: video.recordedAt ?? x.at, video, runKey: off ? null : run?.key ?? x.runKey ?? null, run: off ? null : run ?? x.run ?? null, noFreelap: off || undefined, jobId: undefined, who: run?.who ?? x.run?.who ?? result.who?.id ?? me.id ?? null, pending: false, stage: null, error: null, filmed: null }));
-      say('');
+      tell('');
       // the screen was opened when the run was filmed: only refresh the lists now, no jump
       if (rec) onDone(rec, { quiet: true });
     } catch (err) {
       const msg = err?.message || 'Analýza zlyhala. Skús to znova.';
-      say(msg); patch(pid, x => { x.error = msg; x.srv = SERVER_REV; });
+      tell(msg); patch(pid, x => { x.error = msg; x.stage = null; x.srv = SERVER_REV; });
     } finally {
       busy = Math.max(0, busy - 1); inFlight.delete(pid); draw();
     }
@@ -909,13 +912,13 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
   // A run left pending by a reloaded app picks up where it was (2026-11-15: three runs were left
   // as "zlyhala" though the server had one of them done): the clip is in the phone and the server
   // finds a job it already made from it, so this only uploads what never arrived.
-  function retry(id) {
+  function retry(id, silent = false) {
     const r0 = load().find(r => r.id === id);
     if (inFlight.has(id)) return Promise.resolve(true);
     if (!r0 || !loadClip) return Promise.resolve(false);
     return loadClip(id).then(blob => {
       if (!blob) return false;
-      return upload(new File([blob], 'sprint.mov', { type: blob.type || 'video/quicktime', lastModified: r0.at ?? Date.now() }), r0.filmed ?? null, id).then(() => true);
+      return upload(new File([blob], 'sprint.mov', { type: blob.type || 'video/quicktime', lastModified: r0.at ?? Date.now() }), r0.filmed ?? null, id, null, false, silent, silent).then(() => true);
     }).catch(() => false);
   }
   async function resumeAll() {
@@ -936,7 +939,7 @@ export function initSprint({ root, athletes, freelap, getAthlete = () => null, r
       await whenIdle();
       if (inFlight.has(r.id)) continue;
       patch(r.id, x => { x.srv = SERVER_REV; x.error = null; x.stage = 'Pokračujem v analýze'; });
-      if (!(await retry(r.id))) patch(r.id, x => { x.error = 'Video sa v telefóne nenašlo.'; });
+      if (!(await retry(r.id, true))) patch(r.id, x => { x.error = 'Video sa v telefóne nenašlo.'; });
     }
   }
   // Analyses made with an older contact rule, from the last three days and with their clip in the
