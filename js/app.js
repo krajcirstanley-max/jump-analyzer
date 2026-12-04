@@ -40,7 +40,7 @@ initScrub();
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.54.1';
+const APP_VERSION = '0.54.2';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -353,7 +353,8 @@ function adoptWho(result) {
   if (!(id in ATHLETES)) return;
   rememberAthlete(id);
   if (id === resultAthlete) return;
-  if (held) { staleClip = held.id; hold({ ...held, id: hist.attemptId(id, held.file), athlete: id }); }
+  // the clip stays stored under the guess's id (clipId): a resume after the app was closed reads it there
+  if (held) { staleClip = held.clipId ?? held.id; hold({ ...held, id: hist.attemptId(id, held.file), athlete: id, clipId: held.clipId ?? held.id }); }
   setWho(id);
 }
 
@@ -405,8 +406,11 @@ async function swapAthlete() {
   // person, so the template stands in.
   cloudCoach = null; awaitingCoach = false;
   await refreshRunOwner();
-  if (!showJump()) return;
-  await saved;
+  swapping = oldId;
+  try {
+    if (!showJump()) return;
+    await saved;
+  } finally { swapping = null; }
   const newId = resultId;
   const corrected = old.measured != null || old.split != null || !!cleanEdges(old.edges);
   if (old.feel != null || old.runup != null || corrected || old.tapeFrom != null || old.edges) await hist.patchAttempt(newId, { feel: old.feel ?? null, runup: old.runup ?? null, measured: old.measured ?? null, split: old.split ?? null, tapeFrom: old.tapeFrom ?? null, edges: cleanEdges(old.edges) });
@@ -778,7 +782,7 @@ function releaseHeld() {
   try { localStorage.removeItem(HOLD_KEY); } catch { /* storage blocked */ }
 }
 function dropHeld() {
-  if (held) hist.dropIfOrphan(held.id);
+  if (held) { hist.dropIfOrphan(held.id); if (held.clipId && held.clipId !== held.id) hist.dropIfOrphan(held.clipId); }
   // The clip stored under the guess before the server named the other athlete (adoptWho): when no
   // attempt was saved (the jump could not be measured, or the screen was left) it went nowhere and
   // stayed on the phone under the wrong name (30 Nov 2026, 18:00:20 and 18:27:03).
@@ -786,13 +790,51 @@ function dropHeld() {
   releaseHeld();
 }
 
+// One clip, one jump (4 Dec 2026: 13:53:34 was on the phone under both athletes, Stanley's attempt and
+// a clip left under Miška's id from the guess). Once an attempt is saved, the same file under the other
+// athlete goes: its attempt (the analysis named this athlete, or the athlete moved it) and its media.
+let swapping = null;   // the attempt a swap is moving away from: the swap deletes it itself, after the player let go
+async function dropTwins(rec) {
+  const file = { name: rec.file?.name ?? rec.file, size: rec.size ?? rec.file?.size };
+  if (!file.name || !(file.size > 0)) return;
+  for (const a of athleteIds) {
+    const id = hist.attemptId(a, file);
+    if (id === rec.id || id === swapping || id === held?.id || id === held?.clipId || background.has(id)) continue;
+    if (await hist.getAttempt(id)) await hist.deleteAttempt(id);
+    else await hist.dropIfOrphan(id);
+  }
+}
+// At start, the clips already left that way: media under another athlete's id of a saved attempt's
+// file, with no attempt of its own. Only such twins go; a clip with no attempt anywhere stays.
+async function sweepTwins() {
+  try {
+    const keep = new Set([held?.id, held?.clipId].filter(Boolean));
+    try { const h = JSON.parse(localStorage.getItem(HOLD_KEY)); if (h) { keep.add(h.id); if (h.clipId) keep.add(h.clipId); } } catch { /* storage blocked */ }
+    for (const r of await hist.listAttempts()) {
+      const file = { name: r.file?.name ?? r.file, size: r.size ?? r.file?.size };
+      if (!file.name || !(file.size > 0)) continue;
+      for (const a of athleteIds) { const id = hist.attemptId(a, file); if (id !== r.id && !keep.has(id)) await hist.dropIfOrphan(id); }
+    }
+  } catch (e) { console.warn('Twin sweep failed', e); }
+}
+
 // Opened again from the push (or after iOS killed the app) while a job was still running.
 async function resumeHeld() {
   let h = null;
   try { h = JSON.parse(localStorage.getItem(HOLD_KEY)); } catch { /* storage blocked */ }
   if (!h) return;
-  const job = h.jobId ? pendingCloudJob(h.jobId) : null;
-  const clip = cloudReady() ? await hist.loadOriginal(h.id) : null;
+  // 4 Dec 2026, Stanley's jump 14:50:27: filmed under Miška, the server named Stanley, adoptWho moved the
+  // held id to his while the clip stayed stored under hers; the job finished while the app was in the
+  // background, and on the next start the clip "was not there" and the jump was dropped. The clip is
+  // looked for under every athlete's id of that file, and a job that finished meanwhile (gone from the
+  // pending list) is fetched by its id: nothing is uploaded again, only the stored answer read.
+  let clip = null, clipId = null;
+  if (cloudReady()) for (const cid of new Set([h.clipId, h.id, ...athleteIds.map(a => hist.attemptId(a, h.file))].filter(Boolean))) {
+    clip = await hist.loadOriginal(cid);
+    if (clip) { clipId = cid; break; }
+  }
+  const recent = Date.now() - (Date.parse(h.recordedAt) || 0) < 3 * 86400e3;
+  const job = h.jobId ? pendingCloudJob(h.jobId) ?? (recent ? { jobId: h.jobId } : null) : null;
   // closed before its upload went out: it goes now, in the background, from the stored clip
   if (clip && !h.jobId) { releaseHeld(); background.set(h.id, null); return void runQueue([{ id: h.id, file: clip, clip: { file: h.file, recordedAt: h.recordedAt }, athlete: h.athlete }]); }
   if (!clip || !job) { held = h; dropHeld(); return; }
@@ -808,7 +850,8 @@ async function resumeHeld() {
     current = r;
     currentFile = clip;
     currentClip = { file: h.file, recordedAt: h.recordedAt };
-    hold(h);
+    hold(clipId && clipId !== h.id ? { ...h, clipId } : h);
+    if (clipId && clipId !== h.id) staleClip = clipId;   // dropped once the attempt is saved under h.id
     screenJob = job.jobId;
     await openPlayer(r, () => run === runId, clip);
     if (run !== runId || !player) return;
@@ -1079,8 +1122,9 @@ function showJump() {
   $('res-del').dataset.del = rec.id;
   const stale = staleClip !== rec.id ? staleClip : null;
   staleClip = null;
-  saved = hist.saveAttempt(rec, { clip: currentFile, pose }).then(out => {
+  saved = hist.saveAttempt(rec, { clip: currentFile, pose }).then(async out => {
     if (stale) hist.dropIfOrphan(stale);
+    if (out.ok) await dropTwins(rec);
     renderLists();
     if (out.ok) showPlace(rec.id, rec.athlete);
     if (out.ok && !out.media.clip) console.warn('Replay not kept: no space for the clip');
@@ -2005,6 +2049,7 @@ async function saveNumbers(ctx, result, jobId) {
   rec.coachJob = jobId;
   await hist.saveAttempt(rec, { clip: ctx.file, pose: result });
   if (rec.id !== ctx.id) hist.dropIfOrphan(ctx.id);
+  await dropTwins(rec);
   const watched = bgWatch === ctx.id;
   bgDone(ctx.id);
   if (watched) { bgWatchStop(); if (tab === 'detail') openAttempt(rec.id); }
@@ -2113,7 +2158,7 @@ drawKind(); drawWho(); drawFreelapMini(); refreshFeeds();
 
 renderLists();
 resumeCoaches();
-resumeHeld();
+resumeHeld().finally(() => sweepTwins());
 resumeBackground();
 rozbehView.resume();
 
@@ -2458,7 +2503,7 @@ if (splash) setTimeout(() => { splash.classList.add('gone'); setTimeout(() => sp
 // Saved jumps are read again with today's code from their stored pose, as Rozbeh does, so the list's
 // scores follow every fix without opening each jump (2026-11-25, Stanley: "znovu dať analýzy by malo
 // byť aj pri skokoch"). On the phone, from the stored pose: no server, no upload. Bumped with the reading.
-const JUMP_ALGO = 7;   // 7 (2026-12-04): named take-off checked (left foot falls back), runway range gate, distance withheld without the board line, step count cut at the clip's start, pixel contact edges; 6: 6 (2026-12-04): the step count survives a leg-swap flicker (Miška's "2 kroky"); 5 (2026-12-01): a landing read on someone else after the take-off is left out; Freelap + flight estimates without the runway;  4 (2026-11-27): 1-11 m from the video's steps with the phone's angle; 3 (2026-11-25): last-step speed from the body scale without the runway; 2 (2026-11-25): the Let tile is the result, phases from 2 numbers; 1 (2026-11-25): one score, the board touchdown never moved later, Freelap at the take-off only
+const JUMP_ALGO = 8;   // 8 (2026-12-04): a toe-off named with the foot in the air moved back (lateToeOff), camera-free take-off check with a following phone, left/right ± in step lengths; 7: 7 (2026-12-04): named take-off checked (left foot falls back), runway range gate, distance withheld without the board line, step count cut at the clip's start, pixel contact edges; 6: 6 (2026-12-04): the step count survives a leg-swap flicker (Miška's "2 kroky"); 5 (2026-12-01): a landing read on someone else after the take-off is left out; Freelap + flight estimates without the runway;  4 (2026-11-27): 1-11 m from the video's steps with the phone's angle; 3 (2026-11-25): last-step speed from the body scale without the runway; 2 (2026-11-25): the Let tile is the result, phases from 2 numbers; 1 (2026-11-25): one score, the board touchdown never moved later, Freelap at the take-off only
 async function rereadJumps() {
   for (const a of Object.keys(ATHLETES)) {
     const who = ATHLETES[a], list = (await hist.listAttempts(a)).filter(r => (r.algo ?? 0) < JUMP_ALGO && r.media?.pose && !r.jump?.error);

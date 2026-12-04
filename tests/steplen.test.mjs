@@ -109,7 +109,9 @@ test('11 Nov, two jumps with Freelap: five steps each, the old fields untouched'
   assert.equal(j.runupSteps.ref, 'freelap'); assert.equal(j.runupSteps.est, false);
   const s = byN(j);
   // step 5 and 3 from the left foot, 4 and 2 from the right, 1 the step onto the board
-  for (const [n, L] of [[5, 2.19], [4, 2.33], [3, 1.94], [2, 2.12], [1, 1.98]]) { close(s[n].length, L, 0.03, `IMG_4677 step ${n}`); assert.ok(s[n].pm <= 0.08); }
+  // pm up to 9 cm: the far steps carry the view term's own uncertainty (lamSd, 4 Dec: 4-5 cm here)
+  for (const [n, L] of [[5, 2.19], [4, 2.33], [3, 1.94], [2, 2.12], [1, 1.98]]) { close(s[n].length, L, 0.03, `IMG_4677 step ${n}`); assert.ok(s[n].pm <= 0.09, `${n} ${s[n].pm}`); }
+  assert.ok(s[5].viewPm > s[2].viewPm && j.runupSteps.lrPm > 0.03 && j.runupSteps.lrPm < 0.1, `${s[5].viewPm} ${s[2].viewPm} ${j.runupSteps.lrPm}`);
   assert.deepEqual([5, 4, 3, 2, 1].map(n => s[n].foot), ['l', 'r', 'l', 'r', 'l']);
   assert.equal(s[2].id, 'third'); assert.equal(s[1].id, 'pen'); assert.equal(s[1].lengthBy, 'board');
   // the steps inside the stretch run at the stretch's speed: length = 9.09 m/s x the time between instants

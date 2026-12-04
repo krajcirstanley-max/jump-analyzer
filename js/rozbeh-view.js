@@ -22,7 +22,7 @@ const rbSteps = rec => analysisSteps({ hasClip: rec.hasClip, stage: rec.stage, e
 
 const KEY = 'jump.rozbeh';
 // Bumped when the reading changes: saved run-ups are read again from their stored answer on start.
-const RB_ALGO = 12;   // 12 (2026-12-04): cones without a runway, the pop-up board rule, a flight flagged as a jump; 11: 10 (2026-11-22): overlay timing and cone places; 9 (2026-11-21): sprint-pass step edges, cone passings at the hips; 8: cone marks read in the picture, the run-through take-off rule; 7: 5 m splits from the cones, steps back 3.4 s; 6: run-up toe-offs at the toe peak
+const RB_ALGO = 13;   // 13 (2026-12-04): board estimated from the 10.2-5.2 m cone times when the feet are lost, late sprint-pass touchdowns ignored; 12: 12 (2026-12-04): cones without a runway, the pop-up board rule, a flight flagged as a jump; 11: 10 (2026-11-22): overlay timing and cone places; 9 (2026-11-21): sprint-pass step edges, cone passings at the hips; 8: cone marks read in the picture, the run-through take-off rule; 7: 5 m splits from the cones, steps back 3.4 s; 6: run-up toe-offs at the toe peak
 export const RUNUP_STEPS = 18;   // Stanley 2026-11-19: "rozbehy sú vždy 18 krokov"
 const MAX = 120;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -76,15 +76,18 @@ export function stepsBack(clean, first, last, fps, takeoff, pen, { backS = 2.6 }
 }
 
 // The server's sprint-pass contacts (toe against track, result.motionSteps, 2026-11-21) replace the
-// pose's edges of the step they match (touchdown within 3 frames). Filmed across the hall, against two
-// blind readers on 108 steps: toe-offs within a frame 75 % from the pose, 85 % with these; touchdowns
-// 86 → 87 %, the pose's −0.4 frame toe-off bias gone.
+// pose's edges of the step they match (touchdown within 3 frames), except a touchdown 3 frames later than
+// the pose's. Filmed across the hall, against two blind readers on 108 steps: toe-offs within a frame
+// 75 % from the pose, 85 % with these; touchdowns 86 → 90 % (4 Dec 2026), the −0.4 frame toe-off bias gone.
 export function withMotion(steps, motion, fps) {
   if (!motion?.length) return steps;
   const out = steps.map(s => {
     if (s.missing || s.to == null) return { ...s };
     const m = motion.filter(q => Math.abs(q[0] - s.td) <= 3).sort((a, b) => Math.abs(a[0] - s.td) - Math.abs(b[0] - s.td))[0];
-    return m && m[1] > m[0] ? { ...s, td: m[0], to: m[1], motion: true } : { ...s };
+    // a sprint-pass touchdown 3 frames after the pose's is late (4 Dec 2026, head-on rb…6952: 996 and 1110
+    // against 991-992 and 1106 by eye, the pose 993 and 1107, which made a 5.45 / 3.33 kr/s pair); across
+    // the hall this rule reads 98/109 touchdowns within a frame, always the pose 94, always the pass 97
+    return m && m[1] > s.td ? { ...s, td: m[0] - s.td <= 2 ? m[0] : s.td, to: m[1], motion: true } : { ...s };
   });
   return out.map((s, i) => ({ ...s, contact: s.to != null ? (s.to - s.td + 1) / fps : null, air: i < out.length - 1 && s.to != null ? (out[i + 1].td - s.to - 1) / fps : null }));
 }
@@ -455,13 +458,40 @@ export function rozbehNumbers(result, sex, height, { legs = null, split = null, 
   const takeC = boardContact(j, result.motionSteps, m.contactTO != null ? m.contactTO / 1000 : null);
   const near = (r, td) => Number.isInteger(td) && !r.missing && Math.abs(r.td - td) <= 3;
   const steps = back.map(r => ({ foot: r.foot, contact: near(r, j.takeoff?.td) && takeC != null ? takeC : r.contact, air: r.air, td: r.td, missing: !!r.missing }));
-  const penRow = steps.find(r => near(r, j.pen?.td));
+  let penRow = steps.find(r => near(r, j.pen?.td));
+  // The board itself not seen (4 Dec 2026, Miška rb…5840): the pose lost her feet on the plate and the
+  // named take-off was the contact before, 3 m short (1193; board 1222-1225 by eye). The cones say so:
+  // the hips pass the board cone (0.2 m) within about 0.1 s of the touchdown, and that moment follows
+  // from the last two cones passed at their own 5 m pace (the stretch of the picture is in both). When
+  // the take-off comes more than 0.12 s before it and the clip runs past it, the board goes in as a
+  // step not captured, so the steps count from the real board; its contact and angles are not shown.
+  let boardUnseen = null;
+  const tAt = i => res.ts?.[i] ?? i / j.fps;
+  if (!ct.error && Number.isInteger(j.takeoff?.td) && !ct.crossings.some(c => c.cone === 0.2)) {
+    const cr = [...ct.crossings].sort((a, b) => a.cone - b.cone), a = cr[0], b = cr[1];
+    if (a && b && Math.abs(a.cone - 5.2) < 0.01 && Math.abs(b.cone - a.cone - 5) < 0.01 && b.t < a.t) {
+      const tBoard = a.t + (a.t - b.t) - 0.02, tTake = tAt(j.takeoff.td), period = steps.length >= 3 ? (tAt(back.at(-1).td) - tAt(back.at(-3).td)) / 2 : 0.26;
+      const N = res.ts?.length ?? res.clean.length, end = tAt(Math.min(res.last ?? N - 1, N - 1));
+      if (tBoard - tTake > 0.12 && tBoard - tTake < 1.6 * period && end > tBoard + 0.05) {
+        let f = j.takeoff.td; while (f + 1 < N && tAt(f + 1) <= tBoard) f++;
+        if (Math.abs(tAt(f + 1) - tBoard) < Math.abs(tAt(f) - tBoard) && f + 1 < N) f++;
+        const last = steps.at(-1);
+        // the named take-off is now the last step before the board: its own contact, no take-off pieces
+        steps[steps.length - 1] = { ...last, contact: back.at(-1).contact, air: (f - back.at(-1).to - 1) / j.fps };
+        steps.push({ foot: last.foot === 'l' ? 'r' : last.foot === 'r' ? 'l' : null, contact: null, air: null, td: f, missing: true });
+        penRow = steps.at(-2);
+        boardUnseen = { td: f, t: +tBoard.toFixed(3), named: j.takeoff.td };
+      }
+    }
+  }
+  const bTD = boardUnseen ? boardUnseen.td : j.takeoff?.td;
   return {
     steps,
-    ts: back.map(r => res.ts?.[r.td] ?? r.td / j.fps),
-    stepCount: j.stepCount?.count ?? null, stepSeen: !!j.stepCount?.seen,
-    pen: { contact: penRow?.contact ?? (m.contactPen != null ? m.contactPen / 1000 : null), knee: m.penKnee },
-    take: { contact: takeC, kneeTD: m.kneeTD, kneeTO: m.kneeTO, angle: m.takeoffAngle },
+    ts: steps.map(r => res.ts?.[r.td] ?? r.td / j.fps),
+    stepCount: j.stepCount?.count != null ? j.stepCount.count + (boardUnseen ? 1 : 0) : null, stepSeen: !!j.stepCount?.seen,
+    pen: boardUnseen ? { contact: penRow?.contact ?? null, knee: null } : { contact: penRow?.contact ?? (m.contactPen != null ? m.contactPen / 1000 : null), knee: m.penKnee },
+    take: boardUnseen ? { contact: null, kneeTD: null, kneeTO: null, angle: null } : { contact: takeC, kneeTD: m.kneeTD, kneeTO: m.kneeTO, angle: m.takeoffAngle },
+    ...(boardUnseen ? { boardUnseen } : {}),
     speeds: g ? { third: sp('third'), pen: sp('pen'), take: sp('take') } : null,
     // 1-6 and 6-11 m only from a cone seen at the 6 m mark (ground.js): without one the mark came
     // out 1.8 m off on IMG_4677 (2026-11-14), too loose to split anything
@@ -475,11 +505,12 @@ export function rozbehNumbers(result, sex, height, { legs = null, split = null, 
     // the frames around its passing (frame pixels of the server's W)
     overlay: ct.error ? null : { t0, W: result.W ?? null, marks: Object.fromEntries(Object.entries(ct.marks).map(([k, v]) => [k, +(v - t0).toFixed(4)])),
       gates: ct.crossings.map(c => ({ mark: c.mark, at: (c.at ?? []).map(([i, x, y]) => [+((res.ts?.[i] ?? i / j.fps) - t0).toFixed(4), Math.round(x), Math.round(y)]) })) },
-    tdT: Number.isInteger(j.takeoff?.td) ? +(((res.ts?.[j.takeoff.td] ?? j.takeoff.td / j.fps) - t0)).toFixed(4) : null,
-    frames: { penTD: j.pen?.td ?? null, TD: j.takeoff?.td ?? null, TO: j.takeoff?.to ?? null },
+    tdT: Number.isInteger(bTD) ? +((tAt(bTD) - t0)).toFixed(4) : null,
+    frames: boardUnseen ? { penTD: j.takeoff.td, TD: boardUnseen.td, TO: null } : { penTD: j.pen?.td ?? null, TD: j.takeoff?.td ?? null, TO: j.takeoff?.to ?? null },
     // a flight that lands in the pit: the clip is a jump filmed as a run-up (4 Dec 2026, rb…5566)
     flightS: Number.isInteger(j.landing) && Number.isInteger(j.takeoff?.to) && j.landing > j.takeoff.to ? +((res.ts?.[j.landing] ?? j.landing / j.fps) - (res.ts?.[j.takeoff.to] ?? j.takeoff.to / j.fps)).toFixed(3) : null,
-    runup: runupOf(j.runupSteps),
+    // with the board unseen the measured steps are one further from it than the analysis counted
+    runup: (() => { const R = runupOf(j.runupSteps); return R && boardUnseen ? { ...R, steps: R.steps.map(x => ({ ...x, n: x.n + 1 })) } : R; })(),
   };
 }
 

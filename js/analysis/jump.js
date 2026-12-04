@@ -346,7 +346,7 @@ function stepLengths(smooth, times, contacts, ev, flight, fps, { sex, height, le
   // the feet are named the wrong way round in this clip, or the take-off is a contact off: five of
   // the 24 + 30 Nov readings, one of them a run-through (3 Dec). The lengths stay, with a note.
   const footOdd = !!takeoffFoot && seq.at(-1).foot != null && seq.at(-1).foot !== takeoffFoot;
-  return { ref: R.ref, est: R.est, lam: R.lam, speed: R.edge != null ? +R.edge.toFixed(3) : null, speedOff: R.speedOff, side: R.side, behind: R.behind, change, footOdd, steps: R.steps };
+  return { ref: R.ref, est: R.est, lam: R.lam, lrPm: R.lrPm ?? null, speed: R.edge != null ? +R.edge.toFixed(3) : null, speedOff: R.speedOff, side: R.side, behind: R.behind, change, footOdd, steps: R.steps };
 }
 
 // The foot lower in the picture over frames a..b (heels and toes), or null.
@@ -388,6 +388,30 @@ export function checkNamedTakeoff(track, e, takeoffFoot, sex = 'male') {
   return null;
 }
 
+// A board toe-off named while the foot is already in the air (2026-12-04, Stanley 14:50, 6,70 m: TO
+// named 1121, on zoomed frames the toe is on the board through 1116 and clearly up from 1117). The
+// pose swapped his legs for 1110-1114 in the middle of that contact, so the lower foot of the two is
+// read, whichever its label: in the contact's first half it holds a level (the ground). Only a toe-off
+// with the foot more than 0.3 torso above it is moved (there 0.70; 1796387549 0.33, named 1013, toe on
+// the board by eye to 1009-1010; on the other 24 clips at most 0.19, and 1796391423's 0.19 is the phone
+// tilting while the toe is still down, by eye to 806, named 804). It moves to the last frame the foot
+// is within 0.12 torso of the level: 1116 and 1009, both on the hand frames. Named late, the arc starts
+// after the rise (there vy -0.18 m/s and the jump was refused) and the middle of the "contact" falls on
+// the free leg.
+export function lateToeOff(track, e) {
+  if (!e || !Number.isInteger(e.TD) || !Number.isInteger(e.TO) || e.TO - e.TD < 8) return e;
+  const low = i => { const kp = track[i]; if (!kp) return NaN; const ys = ['lheel', 'lbigtoe', 'rheel', 'rbigtoe'].filter(n => has(kp, n)).map(n => P(kp, n)[1]); return ys.length ? Math.max(...ys) : NaN; };
+  const mid = Math.round((e.TD + e.TO) / 2);
+  const lv = []; for (let i = e.TD; i <= mid; i++) if (Number.isFinite(low(i))) lv.push(low(i));
+  lv.sort((a, b) => a - b);
+  const t = track[mid] && has(track[mid], 'lsho', 'rsho', 'lhip', 'rhip') ? torsoLength(track[mid]) : NaN;
+  if (lv.length < 3 || !(t > 0)) return e;
+  const level = lv[lv.length >> 1];
+  if (!(level - low(e.TO) > 0.3 * t)) return e;
+  let to = e.TO; while (to > mid && !(low(to) >= level - 0.12 * t)) to--;
+  return e.TO - to >= 2 && to > mid ? { ...e, TO: to } : e;
+}
+
 // preGround: the server's pass before the runway is measured; the horizontal-speed floor waits for it.
 // trustTakeoff: the take-off the server named stands even when the flight's speeds look wrong
 // (Rozbeh only, 2026-11-19: a run-up has no flight to measure; Miška's IMG_4655 read vx −11 m/s
@@ -415,7 +439,7 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   // frame or two late (IMG_5166, 2026-11-20: 986 named, 987 refined, 985 by hand): the named board
   // touchdown stands there.
   if (refined && result.ground?.lineM != null && Number.isInteger(claudeFixed.events.TD)) refined.events.TD = claudeFixed.events.TD;
-  const named = refined ? refined.events : null;
+  const named = refined ? lateToeOff(clean, refined.events) : null;
   const detected = detectContacts(clean, result.first, result.last, fps);
   let contacts = withEvents(clean, detected, named, fps, takeoffFoot);
   let ev = keyFrames(clean, contacts, fps, sex, { events: named, height, runup: trustTakeoff });
@@ -525,15 +549,29 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   // hall, the phone following the jumper: the arc read −81, 14.5 and 15.4 m/s on three real jumps
   // that Freelap timed at 8.7, 8.85 and 8.06 m/s, and the jumps were refused as "no take-off").
   const freelapV = split > 0.8 && split < 2.5 ? 10 / split : null;
-  const vxSeen = ground && !ground.error && Number.isFinite(ground.vxTO) ? ground.vxTO : freelapV ?? air.vxTO;
+  // No runway, and the phone following the jumper (2026-12-04, Stanley's 14:50 jump, 6,70 m, analysed
+  // on the phone before its Freelap time): it tilts and pans with him, his hips held one height in the
+  // picture for 0,4 s of a 0,7 s flight, and the arc read vx -11,9 and vy -0,18 m/s (with the toe-off
+  // named 5 frames late; 12,5 and 1,04 with it right). Two camera-free readings stand in for the arc
+  // then: the time in the air, vy = (g·T²/2 - 0,6) / T as for the Freelap estimate below, and the
+  // video's own 1-11 m on the body's scale (videosplit.js: 1,084 s there for Freelap's 1,08). Only for
+  // a jump whose landing the server named, 0,45-1,1 s after the toe-off: a sprint read as a jump
+  // (IMG_4866) has no landing, and a running stride's flight is a tenth of that. A run-through's
+  // pop-up keeps its own rules below.
+  const popUp = result.events?.kind === 'runthrough';
+  const T0 = Number.isInteger(result.events?.landing) && Number.isFinite(times?.[ev.landing]) && Number.isFinite(times?.[ev.takeoff?.to]) ? times[ev.landing] - times[ev.takeoff.to] : NaN;
+  const timed = !(ground && !ground.error) && !popUp && result.events?.kind === 'jump' && T0 >= 0.45 && T0 <= 1.1;
+  const vsplit = air.error ? null : videoSplit(smooth, times, ev.contacts ?? contacts, ev.takeoff, { sex, dir, height });
+  const videoV = timed && vsplit?.s1to11 > 0 ? 10 / vsplit.s1to11 : null;
+  const vxSeen = ground && !ground.error && Number.isFinite(ground.vxTO) ? ground.vxTO : freelapV ?? videoV ?? air.vxTO;
+  const vySeen = timed && Number.isFinite(air.vyTO) && air.vyTO < 0.5 ? (9.81 * T0 * T0 / 2 - 0.6) / T0 : air.vyTO;
   // A run-through's arc is too short and low to read the vertical speed from (2026-11-19, two server
   // runs of Miška's IMG_1084: vy 0.59 and −0.19 m/s), so only the horizontal floor holds there.
-  const popUp = result.events?.kind === 'runthrough';
   // a run-up's own pick stands too (events.js runup rule): a run-through's pop-up has no arc to judge
   const keepTakeoff = trustTakeoff;
-  if (!keepTakeoff && !air.error && Number.isFinite(air.vyTO) && Number.isFinite(vxSeen) && ((!popUp && air.vyTO < 0.5) || (!(preGround && !result.ground) && vxSeen < 2.5))) {
-    if (air.vyTO >= 0.5 && !result.ground) return { error: 'Skok sa nedá zmerať: v zábere chýba doska alebo čiary dráhy.', noTakeoff: { vx: vxSeen, vy: air.vyTO } };
-    return { error: 'V zázname sa nenašiel odraz.', noTakeoff: { vx: vxSeen, vy: air.vyTO } };
+  if (!keepTakeoff && !air.error && Number.isFinite(vySeen) && Number.isFinite(vxSeen) && ((!popUp && vySeen < 0.5) || (!(preGround && !result.ground) && vxSeen < 2.5))) {
+    if (vySeen >= 0.5 && !result.ground) return { error: 'Skok sa nedá zmerať: v zábere chýba doska alebo čiary dráhy.', noTakeoff: { vx: vxSeen, vy: vySeen } };
+    return { error: 'V zázname sa nenašiel odraz.', noTakeoff: { vx: vxSeen, vy: vySeen } };
   }
   // Where the video's metres can be wrong (2026-11-14, IMG_4677): not on the runway, where the
   // Freelap cones came out exactly 10.0 m apart on the board's scale, but in the air over the sand,
@@ -558,7 +596,6 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   // Without Freelap the video's own 1-11 m on the body's scale (videosplit.js, ±1 % on 4 of 5 Freelap
   // jumps) comes before the cones read off the runway (±15 % on Miška's 24 Nov clips: the 10.2 m cone
   // is 6-10 px from a phone at the board).
-  const vsplit = air.error ? null : videoSplit(smooth, times, ev.contacts ?? contacts, ev.takeoff, { sex, dir, height });
   const typedOk = split > 0.8 && split < 2.5, vOk = vsplit?.s1to11 > 0;
   const sUse = typedOk ? split : vOk ? vsplit.s1to11 : ground && !ground.error ? ground.splits?.s1to11 ?? null : null;
   const from = typedOk ? 'freelap' : vOk ? 'video' : 'cones';
@@ -624,7 +661,7 @@ export function analyzeJump(result, sex, ts, { height = null, pb = null, runup =
   // server's first pass could measure the runway); its metres stay hidden by the scale checks.
   // A Freelap time stands in for the arc there (freelapV above), and it is checked instead.
   const vxTrusted = (ground && !ground.error) || !(popUp || (preGround && !result.ground));
-  const vxCheck = ground && !ground.error ? flight.vxTO : freelapV ?? flight.vxTO;
+  const vxCheck = ground && !ground.error ? flight.vxTO : freelapV ?? videoV ?? flight.vxTO;
   if (!keepTakeoff && !flight.error && ((flight.angleOk || flight.apexOk) && flight.vyTO > 4.5 || (vxTrusted && vxCheck > 13))) {
     return { error: 'V zázname sa nenašiel odraz.', noTakeoff: { vx: flight.vxTO, vy: flight.vyTO } };
   }

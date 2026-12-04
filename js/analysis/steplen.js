@@ -59,9 +59,17 @@ const median = a => { const s = a.filter(Number.isFinite).sort((x, y) => x - y);
 // 4676 by the board's scale ran 8.5-9.3 m/s against the stretch's 9.1), the body's scale 4 % (rms
 // 3.0 % against Freelap on six side-on jumps, plus the same unseen shape), the board's scale 6 %
 // (five clips against Freelap: +4.9, +3.0, -2.4, +3.3, +10.6 %). base: the instants and the view term.
+// lamSd: how far the clip's own view term can be from the one used (2026-12-04). A clip's own sums
+// are 0.0003-0.002 against ridge 0.03, so a jump's lam is the runner's usual value, but the clip's
+// real one moves: sprint.js MID measured Stanley's 0.17-0.63 from clip to clip, and on the 12 jumps of
+// 4 Dec the lam that gives each runner's known left/right step difference ran 0.37-0.87 (Stanley) and
+// 0.10-0.58 (Miška). A step's length moves by lam x its two instants' view shift x the speed, so a
+// step seen from the front-side carries lamSd x |c2 - c1| x speed in its pm (Stanley's far steps:
+// up to 13 cm, a left/right difference 10-18 cm). Those steps go over the screen's 0.15 m and are
+// hidden rather than shown with a left/right pattern the view can make on its own.
 export const STEPLEN = { minPts: 5, half: 0.042, rms: 0.1, lam0: 0.35, ridge: 0.03, near: 0.4, even: 0.3, lamRange: [-0.2, 0.9], tdFrames: [0, 1, 2], tdSlope: [-1, 0, 1, 2, 3], tdJitter: 1.5, tdNear: 3, tdNearPm: 0.3, tdFar: 2, step: [0.15, 0.45],
   sideBack: 5, sideOn: 0.9, sideRel: 0.02, off: 0.08,
-  noGates: 3, rel: { freelap2: 0.015, freelap: 0.03, body: 0.04, board: 0.06, video: 0.06 }, base: 0.02 };
+  noGates: 3, rel: { freelap2: 0.015, freelap: 0.03, body: 0.04, board: 0.06, video: 0.06 }, base: 0.02, lamSd: 0.2 };
 // torso + hip-knee-ankle as a share of standing height (Drillis & Contini 1966; flight.js lastStepByBody)
 const BODY_OF_HEIGHT = 0.288 + 0.245 + 0.246;
 
@@ -240,7 +248,7 @@ export function runupSteps(track, seq, ts, { gates = null, speed = null, toeToLi
   const tors = []; for (let i = nB; i >= Math.max(0, nB - o.sideBack); i--) if (inst[i]) tors.push(inst[i].tor);
   const torB = inst[nB]?.tor ?? median([0, 1, 2, 3].map(q => (track[seq[nB].td + q] && has(track[seq[nB].td + q], 'lsho', 'rsho', 'lhip', 'rhip') ? torsoLength(track[seq[nB].td + q]) : NaN)));
   const behind = tors.length && torB > 0 ? Math.min(1, torB / Math.max(...tors)) : 1;
-  const steps = [];
+  const steps = [], dLam = [];
   for (let i = 0; i < nB; i++) {
     const c = seq[i], nx = seq[i + 1], a = inst[i], t1 = at(i), t2 = at(i + 1), n = num[i];
     const tdStep = ts[nx.td] - ts[c.td], gap = !!a?.gap || !(tdStep >= o.step[0] && tdStep <= o.step[1]) || nx.foot === c.foot;
@@ -299,10 +307,22 @@ export function runupSteps(track, seq, ts, { gates = null, speed = null, toeToLi
       // the two lines' own misfit as metres of run, and the board touchdown frame for the last step
       // (read at the frames 0 / 0-2 / 1-3 after the touchdown it moves 2.5 cm rms on 47 jumps)
       const fitM = st.lengthBy === 'td' ? 0 : Math.hypot(...[inst[i], st.lengthBy === 'mid' ? inst[i + 1] : null].map(q => (q ? (q.rms / q.k) * st.speed : 0)));
-      st.pm = +Math.hypot(rel * st.length, o.base, tdM, reach, fitM, st.lengthBy === 'board' ? Math.max(0.025, st.tdPm ?? 0) : 0).toFixed(3);
+      // the view term's own uncertainty (lamSd above): the board step's start instant only, a step
+      // between two instants both of them (the board toe's own side shift is left out)
+      const viewM = st.lengthBy === 'mid' && inst[i] && inst[i + 1] ? o.lamSd * Math.abs(inst[i + 1].c - inst[i].c) * st.speed
+        : st.lengthBy === 'board' && inst[i] ? o.lamSd * Math.abs(inst[i].c) * st.speed : 0;
+      if (viewM > 0) st.viewPm = +viewM.toFixed(3);
+      if (st.lengthBy === 'mid' && inst[i] && inst[i + 1]) dLam.push([st.foot, -(inst[i + 1].c - inst[i].c) * st.speed]);
+      st.pm = +Math.hypot(rel * st.length, o.base, tdM, reach, fitM, viewM, st.lengthBy === 'board' ? Math.max(0.025, st.tdPm ?? 0) : 0).toFixed(3);
       st.length = +st.length.toFixed(3); st.speed = +st.speed.toFixed(3);
     }
     steps.push(st);
   }
-  return { steps, lam: +lam.toFixed(2), fit, ref, est: !gs.length, side, behind: +behind.toFixed(2), speedOff: off > o.off ? +off.toFixed(3) : null, edge: X?.edge ?? null, far: Number.isFinite(far) ? far : null, tBoard: tB, inst };
+  // lrPm: the left/right difference of the step lengths moves with lam too, every left step one way and
+  // every right one the other, so it is no smaller than the steps' own pm: lamSd x how much the mean
+  // left minus the mean right step changes per unit of lam (null with one foot's steps missing)
+  const mean = a => a.reduce((t, x) => t + x, 0) / a.length;
+  const dl = f => dLam.filter(q => q[0] === f).map(q => q[1]);
+  const lrPm = dl('l').length && dl('r').length ? +(o.lamSd * Math.abs(mean(dl('l')) - mean(dl('r')))).toFixed(3) : null;
+  return { steps, lam: +lam.toFixed(2), lrPm, fit, ref, est: !gs.length, side, behind: +behind.toFixed(2), speedOff: off > o.off ? +off.toFixed(3) : null, edge: X?.edge ?? null, far: Number.isFinite(far) ? far : null, tBoard: tB, inst };
 }

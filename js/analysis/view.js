@@ -312,7 +312,7 @@ function stepsHtml(jump) {
     </table>
     <details class="inote"><summary>Došľap a ťažisko v cm: chodidlo pred ťažiskom pri dopade, ťažisko pred chodidlom pri odlepení. Ťukni pre viac.</summary><div>
       <p>${instants
-        ? `Krok je dĺžka od špičky po špičku ďalšieho dotyku: dráha tela od chvíle, keď je nad jednou špičkou, po chvíľu nad ďalšou, ${REF_TEXT[jump.runupSteps?.ref] ?? 'pri rýchlosti rozbehu'}.${pm ? ` Dĺžka je presná na ${pm}` : ''}${pm ? ', rozdiel medzi susednými krokmi na 1–2 cm.' : ''}${L.some(x => x.est) ? ' ≈ pri dĺžke: rýchlosť je odhad z videa.' : ''}`
+        ? `Krok je dĺžka od špičky po špičku ďalšieho dotyku: dráha tela od chvíle, keď je nad jednou špičkou, po chvíľu nad ďalšou, ${REF_TEXT[jump.runupSteps?.ref] ?? 'pri rýchlosti rozbehu'}.${pm ? ` Dĺžka je presná na ${pm}` : ''}${pm ? (jump.runupSteps?.lrPm > 0 ? `, rozdiel ľavá a pravá na ±${Math.round(jump.runupSteps.lrPm * 100)} cm (uhol pohľadu kamery).` : '.') : ''}${L.some(x => x.est) ? ' ≈ pri dĺžke: rýchlosť je odhad z videa.' : ''}`
         : 'Krok je dĺžka od špičky po špičku ďalšieho dotyku. ≈ pri 3. kroku od konca: je ďaleko od dosky, dĺžka asi ±0,15 m.'}
         Zem je čas na zemi, let čas od odlepenia jednej nohy po dotyk druhej. Pri odraze je let celý let skoku.</p>
       <p>Rýchlosť je rýchlosť ťažiska v tom istom úseku, pri 3. kroku od konca asi ±0,3 m/s (≈). Došľap je päta pred ťažiskom pri dotyku; pri 3. kroku od konca sa neukazuje, lebo je ďaleko od dosky. Časy sú presné na snímku.</p>
@@ -341,7 +341,7 @@ function runStepsHtml(jump) {
       ${S.map(tr).join('')}
     </table>
     <details class="inote"><summary>Krok 1 je posledný krok na dosku, noha je tá, z ktorej krok vychádza. Ťukni pre viac.</summary><div>
-      <p>Dĺžka je dráha tela od chvíle, keď je nad jednou špičkou, po chvíľu nad ďalšou, ${REF_TEXT[R.ref] ?? 'pri rýchlosti rozbehu'}.${pm ? ` Presnosť ${pm}; rozdiel medzi susednými krokmi (ľavá a pravá, dlhý predposledný a krátky posledný) je presný na 1–2 cm.` : ''}${R.est ? ' ≈: rýchlosť je odhad z videa, s časom z Freelapu sa dĺžky spresnia.' : ''}</p>
+      <p>Dĺžka je dráha tela od chvíle, keď je nad jednou špičkou, po chvíľu nad ďalšou, ${REF_TEXT[R.ref] ?? 'pri rýchlosti rozbehu'}.${pm ? ` Presnosť ${pm}.${R.lrPm > 0 ? ` Rozdiel ľavá a pravá je presný len na ±${Math.round(R.lrPm * 100)} cm: posúva ho uhol pohľadu kamery, ktorý sa z jedného skoku nedá zmerať.` : ''}` : ''}${R.est ? ' ≈: rýchlosť je odhad z videa, s časom z Freelapu sa dĺžky spresnia.' : ''}</p>
       ${shownLen.length < S.length ? `<p>Dĺžka je len pri krokoch, kde ju vieme na ±0,15 m alebo lepšie${R.ref === 'freelap' || R.ref === 'freelap2' ? ': v úseku, ktorý meral Freelap' : ': bez Freelapu pri posledných troch'}.${gaps ? ' Kde medzi dvoma dotykmi jeden chýba, dĺžka ani let sa neukazujú.' : ''}</p>` : ''}
       ${R.footOdd ? '<p>V tomto zázname vyšiel odraz z druhej nohy, než z ktorej skáčeš. Ľavá a pravá sú tu zrejme zamenené, alebo je odraz o jeden dotyk inde: dĺžky ber ako približné.</p>' : ''}
       <p>Zem a let sú v ms. Krok ms je čas od tela nad jednou špičkou po telo nad ďalšou; kr/s je z neho. Ťukni na riadok a video skočí na ten dotyk.</p>
