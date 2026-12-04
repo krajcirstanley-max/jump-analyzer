@@ -15,6 +15,7 @@ import { coneTimes } from './analysis/conetimes.js';
 import { rozbehTimeline, hudOverlay } from './hud.js';
 import { burnAndSave } from './burn.js';
 import { scrubAttr } from './scrub.js';
+import { whenIdle } from './idle.js';
 import { analyzeInCloud, resumeCloudJob, cloudReady, pendingCloudJob, askAboutJump } from './cloud.js';
 // the same steps as every other analysis on its way (progress-steps.js)
 const rbSteps = rec => analysisSteps({ hasClip: rec.hasClip, stage: rec.stage, error: rec.error, find: 'Hľadám kroky a odraz', result: 'Rytmus, posledné kroky, odraz',
@@ -689,14 +690,6 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
   }
   // After iOS closed the app: jobs on the server are followed again, clips that never left go now.
   async function resume() {
-    // read again with today's code from the stored answer (no new upload)
-    for (const r of load().filter(x => !x.pending && (x.hasPose || x.error) && (x.algo ?? 1) < RB_ALGO)) {
-      const pose = await loadPose?.(r.id).catch(() => null);
-      if (!pose) continue;
-      const a = athletes[r.who] ?? getAthlete();
-      const nums = rozbehNumbers(pose, a.sex, a.height, gatesFor(r));
-      patch(r.id, x => Object.assign(x, nums.error ? { error: 'Odraz sa vo videu nenašiel. Ťukni a skús znova.', algo: RB_ALGO } : { ...nums, runupSig: runupSig(r), error: null, hasPose: true, algo: RB_ALGO }));
-    }
     for (const r of load().filter(x => x.pending)) {
       if (inFlight.has(r.id)) continue;
       // a job already on the server is followed first: it is the nearest to done
@@ -706,6 +699,17 @@ export function initRozbeh({ root, athletes, freelap, getAthlete, roster, inspec
       else patch(r.id, x => { x.pending = false; x.stage = null; x.error = 'Video sa v telefóne nenašlo. Nahraj ho znova.'; });
     }
     pump();
+    // read again with today's code from the stored answer (no new upload), one at a time while his
+    // finger is off the screen (4 Dec 2026: all of them in one go held the taps for many seconds)
+    for (const r of load().filter(x => !x.pending && (x.hasPose || x.error) && (x.algo ?? 1) < RB_ALGO)) {
+      await whenIdle();
+      const pose = await loadPose?.(r.id).catch(() => null);
+      if (!pose) { patch(r.id, x => { x.algo = RB_ALGO; }); continue; }
+      const a = athletes[r.who] ?? getAthlete();
+      let nums;
+      try { nums = rozbehNumbers(pose, a.sex, a.height, gatesFor(r)); } catch { patch(r.id, x => { x.algo = RB_ALGO; }); continue; }
+      patch(r.id, x => Object.assign(x, nums.error ? { error: 'Odraz sa vo videu nenašiel. Ťukni a skús znova.', algo: RB_ALGO } : { ...nums, runupSig: runupSig(r), error: null, hasPose: true, algo: RB_ALGO }));
+    }
   }
   async function retry(id) {
     const r = load().find(x => x.id === id);

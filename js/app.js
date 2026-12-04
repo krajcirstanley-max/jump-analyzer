@@ -30,6 +30,7 @@ import { initRecap, recapButtons } from './recap-view.js';
 import { sessionContext, fitContext } from './session-ctx.js';
 import { CLOUD_URL } from './config.js';
 import { md } from './md.js';
+import { whenIdle } from './idle.js';
 import { cloudReady, getCloudToken, setCloudToken, analyzeInCloud, enableNotifications, pendingCloudJob, resumeCloudJob, warmCloud, askAboutJump, askStart, askResult } from './cloud.js';
 import { whatIf, idealTakeoff } from './analysis/whatif.js';
 import { jumpTimeline, hudOverlay } from './hud.js';
@@ -40,7 +41,7 @@ initScrub();
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.54.2';
+const APP_VERSION = '0.54.3';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -838,29 +839,13 @@ async function resumeHeld() {
   // closed before its upload went out: it goes now, in the background, from the stored clip
   if (clip && !h.jobId) { releaseHeld(); background.set(h.id, null); return void runQueue([{ id: h.id, file: clip, clip: { file: h.file, recordedAt: h.recordedAt }, athlete: h.athlete }]); }
   if (!clip || !job) { held = h; dropHeld(); return; }
-  const run = ++runId;
-  clearResult();
-  setWho(h.athlete);
-  openResultTab();
-  showProgress('Preberám analýzu');
-  try {
-    const r = await inspectClip(clip, mb, { name: h.file.name });
-    if (run !== runId) { r.input.dispose?.(); return; }
-    r.readMs = 0;
-    current = r;
-    currentFile = clip;
-    currentClip = { file: h.file, recordedAt: h.recordedAt };
-    hold(clipId && clipId !== h.id ? { ...h, clipId } : h);
-    if (clipId && clipId !== h.id) staleClip = clipId;   // dropped once the attempt is saved under h.id
-    screenJob = job.jobId;
-    await openPlayer(r, () => run === runId, clip);
-    if (run !== runId || !player) return;
-    setBusy(true);
-    followCloud(run, opts => resumeCloudJob(job.jobId, opts));
-  } catch (e) {
-    console.warn('Resume failed', e);
-    showMsg('bad', 'Analýzu sa nepodarilo prevziať', 'Spusti ju znova.');
-  }
+  // The job finishes in the background and the jump lands in the list: the screen stays where he is
+  // (4 Dec 2026: on every start the app opened "Preberám analýzu" and then the jump over whatever he
+  // had tapped, so Späť looked dead). The clip under another athlete's id goes with the next twin sweep.
+  releaseHeld();
+  const ctx = { id: h.id, athlete: h.athlete, file: clip, clip: { file: h.file, recordedAt: h.recordedAt } };
+  bgSet(h.id, { athlete: h.athlete, clip: ctx.clip, at: Date.parse(h.recordedAt) || Date.now(), stage: 'server počíta', error: false });
+  await followBackground(ctx, opts => resumeCloudJob(job.jobId, opts));
 }
 
 // Local path: the pose pipeline in a fresh worker per clip (Safari keeps WASM memory otherwise).
@@ -2508,9 +2493,12 @@ async function rereadJumps() {
   for (const a of Object.keys(ATHLETES)) {
     const who = ATHLETES[a], list = (await hist.listAttempts(a)).filter(r => (r.algo ?? 0) < JUMP_ALGO && r.media?.pose && !r.jump?.error);
     const done = [];
+    // one that can't be read with today's code is marked too, or it was read again on every start
+    const skip = r => hist.patchAttempt(r.id, { algo: JUMP_ALGO }).catch(() => {});
     for (const r of list) {
+      await whenIdle();   // his taps first (4 Dec 2026)
       const p = await hist.loadPose(r.id);
-      if (!p?.ts) continue;
+      if (!p?.ts) { await skip(r); continue; }
       const old = r.jump ?? {};
       // a Freelap pairing that doesn't end at the take-off goes (0.34.1)
       let split = r.split ?? null, runKey = r.runKey ?? null;
@@ -2518,12 +2506,11 @@ async function rereadJumps() {
       if (run && Number.isFinite(t0) && Number.isFinite(p.ts?.[old.takeoff?.td]) && !runFits(run, t0 + p.ts[old.takeoff.td] * 1000)) { runOwner.delete(runKey); split = null; runKey = null; }
       let j;
       try { j = analyzeJump(p, who.sex, p.ts, { height: who.height, takeoffFoot: who.takeoffFoot, pb: profiles[a].pb, runup: r.runup ?? null, tape: r.measured ?? null, tapeFrom: r.tapeFrom ?? null, split, edges: old.edges ?? null,
-        legs: pairedLegs({ runKey }, split), sideLam: who.sideLam ?? null }); } catch { continue; }
-      if (j.error) continue;
+        legs: pairedLegs({ runKey }, split), sideLam: who.sideLam ?? null }); } catch { await skip(r); continue; }
+      if (j.error) { await skip(r); continue; }
       const coach = coachFits(old.coach, j.metrics) || old.coach == null ? old.coach ?? null : coaching(j.metrics, who.sex, { name: who.name });
       Object.assign(j, { coach, feel: old.feel ?? r.feel ?? null, measured: r.measured ?? null, split, runKey, tapeFrom: r.tapeFrom ?? null, runup: r.runup ?? null, edges: old.edges ?? null });
       done.push({ r, j });
-      await new Promise(res => setTimeout(res, 0));   // let the screen breathe between jumps
     }
     if (!done.length) continue;
     // each jump's result half against the athlete's other jumps, all read with today's code
