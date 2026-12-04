@@ -30,6 +30,7 @@ export const STEP = {
   runInGap: 0.4,   // torso lengths: the run-up from the mark lifts the feet at least this much more
   markPeak: 1.0,   // torso lengths: the first phase this high is the mark contact
   lateStart: 0.1,  // s: a phase starting this soon after the track does may be cut by it (a step is 0.22-0.33)
+  cutPeak: 0.35,   // torso lengths: a one-frame phase at a gap in the track counts only this far apart
 };
 
 // Phases of one foot being clearly lower, up to the board touchdown.
@@ -89,7 +90,10 @@ export function countSteps(track, { td, foot, fps, first = 0 }, o = STEP) {
   // Flickers where the feet only just come apart (IMG_4677 at 399 and 409, as the far athlete
   // becomes readable) are not contacts. A phase cut by missing frames (IMG_4676 at 85-92, before
   // a hole) or by the touchdown (the board) is short for that reason, so it stays.
-  const kept = all.filter((p, i) => i === all.length - 1 || p.cutBefore || p.cutAfter || (p.b - p.a + 1) / fps >= o.blip);
+  // A one-frame flicker at a gap is still noise (2026-12-04, Miška 1796389736: l 612 at peak 0.22 next to
+  // a dropped frame split the chain, and "8 steps, start seen" showed where she ran 14).
+  const cutKept = p => (p.cutBefore || p.cutAfter) && (p.b > p.a || p.peak >= o.cutPeak);
+  const kept = all.filter((p, i) => i === all.length - 1 || cutKept(p) || (p.b - p.a + 1) / fps >= o.blip);
   // A dropped flicker leaves the contact it cut through in two pieces of the same foot: one contact
   // again (2026-12-04, Miška's sprint-1795549785: a 4-frame leg swap at 826-829 split the third
   // contact from the board into r 813-825 + r 830-841, and the count stopped there at "2 kroky").
