@@ -227,7 +227,7 @@ test('where the speed stops rising: rising, holding from a mark, easing off, kno
   assert.equal(shapeSay(hold), 'Zrýchľuješ do 11 m pred doskou, potom rýchlosť držíš.');
   const rise = speedShape(P(9.0, 9.3, 9.6)); assert.equal(rise.kind, 'rise'); assert.equal(shapeSay(rise), 'Zrýchľuješ až do dosky.');
   const drop = speedShape(P(8.4, 8.62, 8.5)); assert.equal(drop.kind, 'drop'); assert.equal(drop.from, 6); assert.ok(Math.abs(drop.dv - 0.12) < 1e-9);
-  assert.equal(shapeSay(drop), 'Zrýchľuješ do 6 m pred doskou, v posledných 5 m je rezerva 0,12 m/s.');
+  assert.equal(shapeSay(drop), 'Zrýchľuješ do 6 m pred doskou, v posledných 5 m je rezerva 0,02 s na 10 m.');   // 10/8.5 - 10/8.62
   // all three alike: built before the gates see it
   const flat = speedShape(P(9.5, 9.52, 9.5)); assert.equal(flat.kind, 'hold'); assert.equal(flat.from, 21);
   assert.match(shapeSay(flat), /celých posledných 21 m/);

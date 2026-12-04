@@ -24,8 +24,10 @@ const KEY = 'jump.curveMetric';
 const METRICS = {
   freq: { name: 'Frekvencia', unit: 'kr/s', val: p => p.freq, fmt: n2, avg: rateOf, min: 0.8,
     how: 'Kde čiara stúpa, zrýchľuješ frekvenciou; kde je rovná, držíš.' },
-  speed: { name: 'Rýchlosť', unit: 'm/s', val: p => p.speed, fmt: x => Number(x).toFixed(1).replace('.', ','), min: 1.5, byStretch: true,
-    how: 'Freelap meria celú desiatku, preto jedna rýchlosť na desiatku.' },
+  // shown as the time over 10 m, Freelap's way (Stanley 4 Dec 2026: "9,6 m/s je 1,04 s"); plotted as
+  // speed so faster still sits higher
+  speed: { name: 'Čas na 10 m', short: 'Čas/10 m', unit: 's', val: p => p.speed, fmt: x => (x > 0 ? n2(10 / x) : '–'), min: 1.5, byStretch: true,
+    how: 'Freelap meria celú desiatku, preto jeden čas na desiatku. Vyššie je rýchlejšie.' },
   length: { name: 'Dĺžka kroku', short: 'Dĺžka', unit: 'm', val: p => p.length, fmt: n2, min: 0.4,
     how: 'Rýchlosť desiatky z Freelapu krát čas kroku z videa.' },
   contact: { name: 'Na zemi', unit: 'ms', val: p => (p.contact != null ? p.contact * 1000 : null), fmt: x => String(Math.round(x)), min: 60,
