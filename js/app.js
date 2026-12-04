@@ -41,7 +41,7 @@ initScrub();
 import * as hist from './history.js';
 import { sessions, sessionPlace, skoky } from './sessions.js';
 
-const APP_VERSION = '0.54.9';
+const APP_VERSION = '0.55.0';
 let inBatch = false;   // a later clip of several picked at once: its screen does not open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -2512,15 +2512,30 @@ if (splash) setTimeout(() => { splash.classList.add('gone'); setTimeout(() => sp
 // Saved jumps are read again with today's code from their stored pose, as Rozbeh does, so the list's
 // scores follow every fix without opening each jump (2026-11-25, Stanley: "znovu dať analýzy by malo
 // byť aj pri skokoch"). On the phone, from the stored pose: no server, no upload. Bumped with the reading.
-const JUMP_ALGO = 12;   // 12 (2026-12-04): a take-off named on a run-up step is dropped, dropped names take their "výbeh" along, a far step is never the board, no take-off clears old numbers (14:08, 14:19, 13:53); 11 (2026-12-04): a sand frame well before gravity's landing no longer pulls the landing to the tucked feet (Miška 14:43, flight 0,39 for 0,58 s); 10 (2026-12-04): the other foot down too soon before the first step leaves the start unseen; 9 (2026-12-04): a one-frame flicker at a gap no longer splits the step count; 8 (2026-12-04): a toe-off named with the foot in the air moved back (lateToeOff), camera-free take-off check with a following phone, left/right ± in step lengths; 7: 7 (2026-12-04): named take-off checked (left foot falls back), runway range gate, distance withheld without the board line, step count cut at the clip's start, pixel contact edges; 6: 6 (2026-12-04): the step count survives a leg-swap flicker (Miška's "2 kroky"); 5 (2026-12-01): a landing read on someone else after the take-off is left out; Freelap + flight estimates without the runway;  4 (2026-11-27): 1-11 m from the video's steps with the phone's angle; 3 (2026-11-25): last-step speed from the body scale without the runway; 2 (2026-11-25): the Let tile is the result, phases from 2 numbers; 1 (2026-11-25): one score, the board touchdown never moved later, Freelap at the take-off only
+const JUMP_ALGO = 13;   // 13 (2026-12-04): the same reading, run once more so the new progress line shows it; 12 (2026-12-04): a take-off named on a run-up step is dropped, dropped names take their "výbeh" along, a far step is never the board, no take-off clears old numbers (14:08, 14:19, 13:53); 11 (2026-12-04): a sand frame well before gravity's landing no longer pulls the landing to the tucked feet (Miška 14:43, flight 0,39 for 0,58 s); 10 (2026-12-04): the other foot down too soon before the first step leaves the start unseen; 9 (2026-12-04): a one-frame flicker at a gap no longer splits the step count; 8 (2026-12-04): a toe-off named with the foot in the air moved back (lateToeOff), camera-free take-off check with a following phone, left/right ± in step lengths; 7: 7 (2026-12-04): named take-off checked (left foot falls back), runway range gate, distance withheld without the board line, step count cut at the clip's start, pixel contact edges; 6: 6 (2026-12-04): the step count survives a leg-swap flicker (Miška's "2 kroky"); 5 (2026-12-01): a landing read on someone else after the take-off is left out; Freelap + flight estimates without the runway;  4 (2026-11-27): 1-11 m from the video's steps with the phone's angle; 3 (2026-11-25): last-step speed from the body scale without the runway; 2 (2026-11-25): the Let tile is the result, phases from 2 numbers; 1 (2026-11-25): one score, the board touchdown never moved later, Freelap at the take-off only
+// The re-read shows on the Tréning screen (Stanley, 4 Dec 2026: "otvorím appku a nič nevidím že sa
+// robí"): how far it is, then how many jumps it changed. Its line is cleared only while it is still its own.
+let rereadNote = '';
+function rereadSay(t) {
+  const cur = $('train-progress')?.textContent || '';
+  if (t || cur === rereadNote) trainProgress(t);
+  rereadNote = t;
+}
 async function rereadJumps() {
+  const lists = {};
+  for (const a of Object.keys(ATHLETES)) lists[a] = (await hist.listAttempts(a)).filter(r => (r.algo ?? 0) < JUMP_ALGO && r.media?.pose);
+  const total = Object.values(lists).reduce((n, l) => n + l.length, 0);
+  let seen = 0, changed = 0;
+  const differs = (o, j) => !!o?.error !== !!j?.error || o?.takeoff?.td !== j?.takeoff?.td || o?.timeline?.landingFrame !== j?.timeline?.landingFrame || Math.round(o?.score?.score ?? -1) !== Math.round(j?.score?.score ?? -1);
+  if (total) rereadSay(`Prepočítavam uložené skoky novou verziou… 0/${total}`);
   for (const a of Object.keys(ATHLETES)) {
-    const who = ATHLETES[a], list = (await hist.listAttempts(a)).filter(r => (r.algo ?? 0) < JUMP_ALGO && r.media?.pose);
+    const who = ATHLETES[a], list = lists[a];
     const done = [];
     // one that can't be read with today's code is marked too, or it was read again on every start
     const skip = r => hist.patchAttempt(r.id, { algo: JUMP_ALGO }).catch(() => {});
     for (const r of list) {
       await whenIdle();   // his taps first (4 Dec 2026)
+      rereadSay(`Prepočítavam uložené skoky novou verziou… ${++seen}/${total}`);
       const p = await hist.loadPose(r.id);
       if (!p?.ts) { await skip(r); continue; }
       const old = r.jump ?? {};
@@ -2534,7 +2549,7 @@ async function rereadJumps() {
       // today's code finds no take-off where an older one did (2026-12-04, Stanley 13:53: a run-up step far
       // up the runway read as the board, score 37): the old numbers go, the row says so
       if (j.error) {
-        if (!old.error && old.takeoff) await hist.patchAttempt(r.id, { metrics: {}, score: null, phases: [], jump: { error: j.error }, algo: JUMP_ALGO }).catch(() => {});
+        if (!old.error && old.takeoff) { changed++; await hist.patchAttempt(r.id, { metrics: {}, score: null, phases: [], jump: { error: j.error }, algo: JUMP_ALGO }).catch(() => {}); }
         else await skip(r);
         continue;
       }
@@ -2547,10 +2562,15 @@ async function rereadJumps() {
     outcomeHist[a] = [...done.map(({ r, j }) => historyPoint({ id: r.id, ...hist.attemptNumbers(j), split: j.split })), ...outcomeHist[a].filter(h => !done.some(d => d.r.id === h.id))].filter(h => h.T != null);
     for (const { r, j } of done) {
       scoreJump(j, a, r.id);
+      if (differs(r.jump, j)) changed++;
       await hist.patchAttempt(r.id, { ...hist.attemptNumbers(j), jump: j, split: j.split, runKey: j.runKey, algo: JUMP_ALGO }).catch(() => {});
     }
   }
   renderLists();
+  if (!total) return;
+  const msg = `Hotovo: ${total} ${total === 1 ? 'skok prepočítaný' : total < 5 ? 'skoky prepočítané' : 'skokov prepočítaných'}, ${changed ? `zmenené ${changed}` : 'nič sa nezmenilo'}.`;
+  rereadSay(msg);
+  setTimeout(() => { if (rereadNote === msg) rereadSay(''); }, 8000);
 }
 setTimeout(() => { rereadJumps().catch(e => console.warn('Re-reading saved jumps failed', e)); }, 2500);
 window.__appReady = true; // index.html shows a red bar if this line is never reached
