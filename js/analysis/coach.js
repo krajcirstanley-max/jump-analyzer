@@ -431,7 +431,11 @@ export function unifiedScore(jump, { sex = 'male', V = null, history = [] } = {}
   const fl = (jump.metrics ?? []).find(m => m.key === 'flight' && m.status !== 'hidden');
   const out = jump.kind === 'runthrough' ? null : outcomeScore({ T: fl ? fl.value / 1000 : null, V, sex, history });
   const parts = [out?.score, tech].filter(x => x != null);
-  jump.score = { ...jump.score, technique: tech ?? null, outcome: out, score: parts.length ? parts.reduce((s, x) => s + x, 0) / parts.length : null };
+  // A jump whose flight the video doesn't show (landing behind a hurdle or out of the picture) gets no
+  // total: the run-up and take-off alone gave Miška's 14:08 a 96, the day's best, with half the jump
+  // unseen (Stanley, 2026-12-04). Its phases still show; a run-through is scored on its run-up as before.
+  const unseen = jump.kind !== 'runthrough' && !fl;
+  jump.score = { ...jump.score, technique: tech ?? null, outcome: out, unseen, score: unseen || !parts.length ? null : parts.reduce((s, x) => s + x, 0) / parts.length };
   // the Let tile: the jump's result
   for (const ph of jump.phases ?? []) if (ph.id === 'flight') { ph.score = out ? out.score : null; ph.result = !!out; delete ph.thin; }
   return jump;

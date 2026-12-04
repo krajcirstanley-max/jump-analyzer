@@ -299,9 +299,18 @@ test('one score: the result against its expectation and the technique; a missing
   const j = { metrics: [{ key: 'flight', value: 742, status: 'info' }], score: { score: 90, phases: [] }, kind: 'jump' };
   unifiedScore(j, { history: H });
   assert.equal(j.score.technique, 90); assert.ok(j.score.outcome && j.score.score > 85 && j.score.score < 100);
-  const k = { metrics: [], score: { score: 80, phases: [] }, kind: 'jump' };
+  // a flight time with no history to judge it: the technique stands alone
+  const f = { metrics: [{ key: 'flight', value: 700, status: 'info' }], score: { score: 80, phases: [] }, kind: 'jump' };
+  unifiedScore(f, { history: [] });
+  assert.equal(f.score.outcome, null); assert.equal(f.score.score, 80);
+  // no flight in the video (Miška 14:08, 2026-12-04: 96 from the run-up alone): no total, the phases stay
+  const k = { metrics: [], score: { score: 96, phases: [] }, kind: 'jump' };
   unifiedScore(k, { history: H });
-  assert.equal(k.score.outcome, null); assert.equal(k.score.score, 80);
+  assert.equal(k.score.score, null); assert.equal(k.score.unseen, true); assert.equal(k.score.technique, 96);
+  // a run-through has no flight by nature and keeps its run-up score
+  const r = { metrics: [], score: { score: 77, phases: [] }, kind: 'runthrough' };
+  unifiedScore(r, { history: H });
+  assert.equal(r.score.score, 77);
 });
 
 // 2026-12-04: a stored server text was titled „Predposledný ide príliš hlboko": fault first, and about a

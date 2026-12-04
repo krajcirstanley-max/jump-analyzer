@@ -25,7 +25,7 @@ export function jumpSummary(r, athletes) {
   return {
     kind: 'skok', id: r.id, who: r.athlete, at: Date.parse(r.recordedAt || r.analysedAt), order: Date.parse(r.analysedAt) || 0, uploads: r.uploads ?? 1,
     title: `${athletes[r.athlete]?.name ?? ''} · skok${r.runup ? ` z ${r.runup} krokov` : ''}`,
-    sub: r.jump?.error ? 'odraz sa vo videu nenašiel' : weak ? `najviac rezervy: ${PHASE[weak.id] ?? weak.id} ${Math.round(weak.score)}` : '',
+    sub: r.jump?.error ? 'odraz sa vo videu nenašiel' : r.jump?.score?.unseen ? 'let a dopad vo videu nevidno, skóre sa neráta' : weak ? `najviac rezervy: ${PHASE[weak.id] ?? weak.id} ${Math.round(weak.score)}` : '',
     air: airLabel(r),   // time in the air, first on the line (Stanley, 2026-11-23)
     value: Number.isFinite(r.score) ? String(Math.round(r.score)) : '–', valueSub: r.measured > 0 ? `${num(r.measured, 2)} m` : Number.isFinite(est) ? `≈ ${num(est, 2)} m` : 'skóre',   // the tape without ≈
   };
