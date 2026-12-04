@@ -400,7 +400,10 @@ export function keyFrames(track, contacts, fps, sex = 'male', opts = {}) {
   // the sand is the landing (2026-11-19, Miška's IMG_1084: sand 1067, moved to 1105 in the running
   // out, and the flight fit over it gave a 4.5° take-off for about 17°).
   const popUp = o.events?.kind === 'runthrough' && named != null;
-  if (!popUp && named != null && physLanding != null && (named < physLanding - Math.round(0.1 * fps) || named > physLanding + near)) named = null;
+  // 0.075 s, not 0.1 (2026-12-04, Miška 14:43: sand 934, gravity 946, by eye 946-948 with her still in the
+  // air at 943; kept at 0.1 s, the feet's stop searched before 934 found the tuck at 923 and the flight
+  // showed 0,39 s for 0,58 s). Right sand frames sat at most 6 frames before gravity's (IMG_5163 765/771).
+  if (!popUp && named != null && physLanding != null && (named < physLanding - Math.round(0.075 * fps) || named > physLanding + near)) named = null;
   let landing = named ?? physLanding;
   const tight = Math.round(0.05 * fps);
   if (apex != null && !popUp) {

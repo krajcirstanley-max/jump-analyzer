@@ -36,6 +36,8 @@ export function checkJump(c) {
   if (c.tape != null) out.distance = v == null || Math.abs(v - c.tape) <= TAPE_TOL ? null : `shows ${v.toFixed(2)} m, tape ${c.tape}`;
   if (c.hand?.td != null) out.td = Math.abs(j.takeoff.td - c.hand.td) <= 1 ? null : `board touchdown ${j.takeoff.td}, hand ${c.hand.td}`;
   if (c.hand?.to != null) { const [lo, hi] = [].concat(c.hand.to, c.hand.to).slice(0, 2); out.to = j.takeoff.to >= lo - 1 && j.takeoff.to <= (hi ?? lo) + 1 ? null : `toe-off ${j.takeoff.to}, hand ${c.hand.to}`; }
+  // the landing seen by eye: the shown one within 4 frames (0.03 s of flight), or none shown
+  if (c.hand?.land != null) { const L = j.timeline?.landingFrame ?? null; out.land = L == null || Math.abs(L - c.hand.land) <= 4 ? null : `landing ${L}, hand ${c.hand.land}`; }
   return out;
 }
 export function checkRunup(c) {
@@ -57,9 +59,9 @@ for (const s of sets) {
       if (!existsSync(new URL(c.pose, root))) continue;
       let res = null;
       const get = () => (res ??= check(c));
-      for (const k of kind === 'jump' ? ['found', 'steps', 'distance', 'td', 'to'] : ['found', 'steps']) {
+      for (const k of kind === 'jump' ? ['found', 'steps', 'distance', 'td', 'to', 'land'] : ['found', 'steps']) {
         if ((k === 'distance' && c.tape == null) || (k === 'steps' && c.steps == null)) continue;
-        if ((k === 'td' && c.hand?.td == null) || (k === 'to' && c.hand?.to == null)) continue;
+        if ((k === 'td' && c.hand?.td == null) || (k === 'to' && c.hand?.to == null) || (k === 'land' && c.hand?.land == null)) continue;
         const id = `${name(c.pose)} ${k}`;
         test(`${s.date} ${kind} ${c.who} ${id}`, KNOWN.has(id) ? { todo: 'known failure' } : {}, () => {
           const r = get();
